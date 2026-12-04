@@ -42,7 +42,7 @@ async function measure(target, route, viewport, transformed) {
   assert(measurements.scrollWidth <= viewport.width, `Overflow: ${route} ${viewport.width}`);
   assert(measurements.button.bottom <= viewport.height, `Prompt below fold: ${route}`);
   assert(measurements.logos.every((logo) => logo.loaded && logo.bottom <= viewport.height));
-  assert.deepEqual(measurements.logos.map((logo) => logo.name), ['Codex', 'Claude Code', 'Cursor']);
+  assert.deepEqual(measurements.logos.map((logo) => logo.name), ['Codex', 'Claude Code', 'Grok Build']);
   if (transformed) assert(measurements.styles > 0);
   const slug = route === '/' ? 'landing' : 'docs';
   await target.screenshot({ path: path.join(output, `${slug}-${viewport.width}${transformed ? '-dark-reader' : ''}.png`) });
