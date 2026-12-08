@@ -199,3 +199,10 @@ test('film adapter is exact, preserves missing assets and rejects oversized owne
   } });
   assert.equal(await untouched.text(), 'Existing asset');
 });
+
+test('robots.txt keeps crawlers off the POST-only MCP endpoint and nothing else', async () => {
+  const response = await handleRequest(new Request('https://cappy.uppercut-labs.com/robots.txt', { headers: { 'User-Agent': 'Googlebot' } }), assets);
+  assert.equal(response.status, 200);
+  const lines = (await response.text()).split('\n').filter(Boolean);
+  assert.deepEqual(lines, ['User-agent: *', 'Disallow: /mcp']);
+});
