@@ -357,6 +357,45 @@ describe("protocol violations", () => {
     expect(!outcome.ok && outcome.error.code).toBe("PROTOCOL_INVALID_MESSAGE");
   });
 
+  it("fails a scenario request at once when the scenario list breaks its schema", async () => {
+    const server = await listen();
+    // A hand-rolled adapter whose scenario list carries a field the protocol does not define.
+    const socket = new WebSocket(server.endpoint);
+    socket.on("message", (data) => {
+      if ((JSON.parse(data.toString()) as { type: string }).type === "list_scenarios") {
+        socket.send(JSON.stringify({ type: "scenarios", scenarios: [{ id: "boss_intro", name: "Boss intro", description: "not a scenario field" }] }));
+      }
+    });
+    await new Promise((resolve) => socket.once("open", resolve));
+    socket.send(
+      JSON.stringify({
+        type: "hello",
+        protocol: { min: 1, max: 1 },
+        token: server.token,
+        adapter: { name: "wordy", version: "1.0.0" },
+        game: { id: "wordy" },
+        capabilities: ["scenarios"],
+      }),
+    );
+    const accepted = await server.accept(1_000);
+    if (!accepted.ok) {
+      throw new Error(accepted.error.message);
+    }
+    const started = Date.now();
+    const listed = await accepted.value.listScenarios(10_000);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(listed).toMatchObject({ ok: false, error: { code: "PROTOCOL_INVALID_MESSAGE", message: expect.stringContaining("description") } });
+    socket.close();
+  });
+
+  it("keeps a scenario request waiting through an invalid message of another kind", async () => {
+    const server = await listen();
+    const { simulator, connection } = await connect(server);
+    const listed = connection.listScenarios(2_000);
+    simulator.sendRaw(JSON.stringify({ type: "ready", op: "op_stray", extra: true }));
+    expect(await listed).toMatchObject({ ok: true });
+  });
+
   it("records violations that arrive while idle", async () => {
     const server = await listen();
     const { simulator, connection } = await connect(server);

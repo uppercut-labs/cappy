@@ -64,6 +64,15 @@ class Deferred<T> {
   }
 }
 
+/** Whether a message that failed validation was meant as the scenario list. */
+function claimsScenarios(text: string): boolean {
+  try {
+    return (JSON.parse(text) as { type?: unknown } | null)?.type === "scenarios";
+  } catch {
+    return false;
+  }
+}
+
 function inlineDigestMatches(replay: ReplayHandoff): boolean {
   if (replay.kind !== "inline") {
     return true;
@@ -249,7 +258,7 @@ export class AdapterOperation {
 export class AdapterConnection {
   private active: AdapterOperation | undefined;
   private registered: readonly Scenario[] = [];
-  private scenarioWaiters: Deferred<readonly Scenario[]>[] = [];
+  private scenarioWaiters: Deferred<Result<readonly Scenario[]>>[] = [];
   private sequence = 0;
   private closedWith: CappyError | undefined;
   private readonly closed = new Deferred<CappyError>();
@@ -308,16 +317,16 @@ export class AdapterConnection {
     if (this.closedWith !== undefined) {
       return err(this.closedWith);
     }
-    const waiter = new Deferred<readonly Scenario[]>();
+    const waiter = new Deferred<Result<readonly Scenario[]>>();
     this.scenarioWaiters.push(waiter);
     this.send({ type: "list_scenarios" });
     const timeout = new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), timeoutMs).unref());
-    const outcome = await Promise.race([waiter.promise, timeout, this.closed.promise]);
+    const outcome = await Promise.race([waiter.promise, timeout, this.closed.promise.then((reason) => err(reason))]);
     this.scenarioWaiters = this.scenarioWaiters.filter((entry) => entry !== waiter);
     if (outcome === "timeout") {
       return err(protocolError("OPERATION_TIMEOUT", `adapter did not list scenarios within ${timeoutMs} ms`));
     }
-    return Array.isArray(outcome) ? ok(outcome) : err(outcome as CappyError);
+    return outcome;
   }
 
   /** Ask the adapter to prepare an authored scenario and wait until it is ready. */
@@ -402,7 +411,15 @@ export class AdapterConnection {
     }
     const parsed = parseAdapterMessage(text);
     if (!parsed.ok) {
-      return this.violation(protocolError("PROTOCOL_INVALID_MESSAGE", parsed.reason));
+      const error = protocolError("PROTOCOL_INVALID_MESSAGE", parsed.reason);
+      // A scenario list that breaks its schema never arrives, so whoever asked for it hears why now, not at the timeout.
+      if (claimsScenarios(text)) {
+        for (const waiter of this.scenarioWaiters) {
+          waiter.resolve(err(error));
+        }
+        this.scenarioWaiters = [];
+      }
+      return this.violation(error);
     }
     const message = parsed.message;
     switch (message.type) {
@@ -414,7 +431,7 @@ export class AdapterConnection {
       case "scenarios":
         this.registered = message.scenarios;
         for (const waiter of this.scenarioWaiters) {
-          waiter.resolve(message.scenarios);
+          waiter.resolve(ok(message.scenarios));
         }
         this.scenarioWaiters = [];
         return;
