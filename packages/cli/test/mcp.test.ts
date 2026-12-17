@@ -88,6 +88,10 @@ describe("local MCP", () => {
     await connect();
     expect(await call("cappy_doctor")).toMatchObject({ ok: true });
     expect(await call("cappy_scenarios")).toMatchObject({ ok: true, data: { scenarios: expect.arrayContaining([expect.objectContaining({ id: "boss_intro" })]) } });
+    expect(await call("cappy_run", { scenario: "boss_intro", parameters: { difficulty: 3 }, noCapture: true })).toMatchObject({
+      ok: true,
+      data: { captured: false, status: "completed", scenario: { id: "boss_intro", parameters: { difficulty: 3 } } },
+    });
     const captured = await call("cappy_run", { scenario: "boss_intro", parameters: { difficulty: 3 } });
     expect(captured.ok).toBe(true);
     const captureA = z.string().parse(captured.data?.["captureId"]);

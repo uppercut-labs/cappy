@@ -245,9 +245,22 @@ A batch (`cappy batch jobs.json --out summary.json`) with a movie scenario job (
 
 Suites on this host: typecheck and lint passed; `npm test` passed (329 tests, 27 skipped); `npm run model:check` passed; `npm run package:check` passed for `@uppercut-labs/cappy@0.2.0` (local and global installs, scenario discovery, record and replay without capture, cancellation) once the check accepted npm 12's `npm pack --json` output. Node.js 25 is newer than the documented Node.js 24 requirement, and npm 12 warns about it. `CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 npx vitest run --maxWorkers=2` passed (352 tests, 4 skipped: the OBS smoke tests), including headless Godot and Godot Movie Maker. At the default Windows concurrency of four workers, three existing real-FFmpeg processing tests and one record test timed out once while Godot ran beside them; they pass on their own and with two workers.
 
+## Frame-exact capture on the 1.0.3 line (2026-12-17)
+
+The frame-exact branch above was cut before 1.0.1. It was merged onto the published 1.0.3 source and checked again on Linux, the first host other than Windows to run the movie recorder.
+
+Ubuntu 24.04.5 LTS in a container (Linux 6.18, x64), Node.js 24.24.0, npm 11.21.3, FFmpeg 6.1.1, Godot 4.7.2.stable.official. No OBS. The container has no GPU, so Godot ran on a virtual display (`xvfb-run -a -s "-screen 0 1280x720x24"`), found no Vulkan surface, and fell back to its OpenGL 3 renderer on Mesa's software rasterizer.
+
+- `npm run typecheck`, `npm run lint`, `npm run model:check`, and `npm run site:check` passed. `npm test` passed (348 tests, 25 skipped).
+- `CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 xvfb-run ... npx vitest run` passed (371 tests, 2 skipped: the two real-OBS smoke tests). That run includes the real-FFmpeg movie master and the "Godot Movie Maker" test, which renders `orb_launch` twice through the real CLI and compares frame hashes.
+- `npm run build:distribution` and `npm run package:check` passed for `@uppercut-labs/cappy@1.0.3` (local and global installs, scenario discovery, record and replay without capture, cancellation).
+- End to end through the built CLI with the assembled demo, `game.args` `["--path", "<demo>", "--position", "-10000,-10000"]`, and a preset with `recorder: { kind: "movie", fps: 30, lossless: true, launchArgs: ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"] }` plus a still at `SETTLED`: two runs of `run orb_launch -pa power=4` each kept game frames 4 to 73 as 69 master frames (2300 ms, 960x540) with identical per-frame hashes (first `3257235324b2d9ae7e5c52d9793571cc12e781928fbe284fbb54c7cbbbf68a66`, last `a202380e4a6ced2206b0dab732dc37773368c156264524d4b9435829e579f1d9`) and byte-identical masters (`a7c7c5df748f019a7e93e1eeb35f35cbbbf715d553b2b39b8c3bd437eb1ab98d`). The master read back as h264 High, yuv420p, tv range, bt709, 30/1, 69 frames. The timeline put `LAUNCH` on frame 0 and `SETTLED` on frame 69 with `sync.reference: "movie_frames"`.
+
+The pixel hashes differ from the Windows record above, as expected from a different renderer: frames are identical from run to run on one host and renderer, not across them.
+
 ## Remaining limitations
 
-- The movie recorder is verified on Windows with Godot 4.7.2 only. macOS and Linux were not run, and a headless host cannot use Movie Maker, which needs a real renderer.
+- The movie recorder is verified with Godot 4.7.2 on Windows (Vulkan) and on Linux (OpenGL 3 on a software rasterizer, under a virtual display). macOS was not run. Movie Maker needs a renderer, so `--headless` cannot use it; a host without a display needs a virtual one.
 
 - Real OBS capture on Linux is unverified (see above).
 - The visual-regression check with real OBS was verified on macOS only. Windows ran the same flow against a color-source scene.
