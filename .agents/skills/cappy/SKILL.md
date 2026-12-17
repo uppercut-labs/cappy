@@ -1,6 +1,6 @@
 ---
 name: cappy
-description: Set up, run, and troubleshoot Cappy, a local tool that captures reproducible game footage by launching an instrumented game, recording through OBS, cutting FFmpeg derivatives, and writing verified manifests. Use when installing the Cappy Godot addon, writing cappy.config.json or capture presets, registering scenarios or replay providers, running cappy doctor, scenarios, run, record, replay, compare, compare-builds, timeline export, or clean, or reading a Cappy error code. Not for general screen recording, video editing, or OBS configuration.
+description: Set up, run, and troubleshoot Cappy, a local tool that captures reproducible game footage by launching an instrumented game, recording through OBS, cutting FFmpeg derivatives, and writing verified manifests. Use when installing the Cappy Godot addon, writing a Node adapter for an emulator, native game, or renderer, writing cappy.config.json or capture presets, registering scenarios or replay providers, running cappy doctor, scenarios, run, record, replay, compare, compare-builds, timeline export, or clean, or reading a Cappy error code. Not for general screen recording, video editing, or OBS configuration.
 ---
 
 # Cappy
@@ -51,7 +51,7 @@ user's game, OBS, or files. Use local MCP or the CLI for capture. The readable
 
 Cappy needs an adapter in the game. For Godot 4.x, copy the `addons/cappy/` folder that ships with Cappy into the game's `addons/` and enable the **Cappy** plugin (it registers the `Cappy` autoload). Then register at least one scenario or a replay provider. See [the Godot adapter reference](references/godot-adapter.md) for the API and patterns.
 
-Other engines speak the same versioned protocol; point the user at Cappy's adapter protocol reference rather than inventing an adapter.
+For anything else (a game in an emulator, a native or custom-engine game, an offline renderer, a tool such as Blender), write a small Node adapter that Cappy launches as the game, using the npm package `@uppercut-labs/cappy-adapter`. See [the Node adapter reference](references/node-adapter.md). Do not hand-roll the protocol messages.
 
 ### 3. Write `cappy.config.json`
 

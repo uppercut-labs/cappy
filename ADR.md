@@ -328,3 +328,13 @@ requires an assembled-preview approval before final export.
 **Rationale:** Video pipelines render many variants of one moment (looks, parameters, builds). Composing the standalone commands, as `compare-builds` does, keeps every capture an ordinary item with its own take, manifest, log, and run lock, and adds no new storage area.
 
 **Consequences:** A batch has no item of its own in the workspace; its captures are cleaned like any others. A summary file belongs to the user and is never overwritten.
+
+## ADR-032 - Adapters beyond Godot are Node scripts on the published client package
+
+**Status:** Accepted (2026-12-17, post-V1).
+
+**Decision:** A game that is not a Godot game connects through a Node adapter: a script that Cappy launches as the game, written with the npm package `@uppercut-labs/cappy-adapter`. That package is the protocol client (handshake, heartbeat, scenario registry, operation state, replay handoffs) and is released on its own, outside this repository. This repository documents the route (`adapters/README.md`, `adapters/node/README.md`, and a skill reference), carries one complete example (`adapters/node/example/`), and runs that example through the CLI in `npm test`. The client package is a development dependency for that test only; nothing Cappy ships depends on it. `adapter.expectedAdapter`, a configuration key since V1 that was never checked, is now enforced at the handshake (`ADAPTER_UNEXPECTED`).
+
+**Rationale:** Projects had already connected emulated games, a native-engine template, offline frame renderers, and a tool this way, each with a hand-rolled copy of the protocol, while the repository listed Godot as the only adapter. Per-engine adapters inside this repository would repeat the handshake and operation rules once per engine; a script on a shared client keeps those rules in one place and leaves each project only the part that is about its game. Running the example in the test suite makes the published client and this controller a tested pair, so neither can change a message the other depends on without a failing test. Launch scripts name their adapter, so the expected-adapter check stops a wrong command or path from capturing the wrong game.
+
+**Consequences:** `adapters/` lists two routes, the Godot addon and Node adapters. The example exercises scenarios, freeform recording and replay, and the movie recorder, so it must keep working with every protocol change. A change to the protocol that the published client cannot speak needs a client release first. Adapters that live inside an engine or an emulator without a scripting route stay in [Ideas.md](Ideas.md).

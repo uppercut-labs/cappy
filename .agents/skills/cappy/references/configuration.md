@@ -9,7 +9,7 @@
 | `schemaVersion` | yes | Always `1`. |
 | `project` | yes | `{ "id", "name" }`. The ID ties sessions and captures to this project. |
 | `game` | yes | `{ "command", "args", "cwd", "env" }`. How to launch the game. Prefer absolute paths. `env` adds environment variables. |
-| `adapter` | no | `{ "host", "port", "requiredCapabilities" }`. The host must be loopback; `port: 0` picks a free port. |
+| `adapter` | no | `{ "host", "port", "requiredCapabilities", "expectedAdapter" }`. The host must be loopback; `port: 0` picks a free port. `expectedAdapter` is the adapter name the game must report (`cappy-godot` for the Godot addon); a launch that reaches another adapter fails with `ADAPTER_UNEXPECTED`. |
 | `obs` | for OBS capture | `{ "url", "passwordEnv", "scene", "switchScene" }`. Not needed when every capture uses the movie recorder. |
 | `tools` | no | `{ "ffmpeg", "ffprobe" }` paths when they are not on PATH. |
 | `workspace` | no | `{ "root" }` to move the managed `.cappy/` folder. |

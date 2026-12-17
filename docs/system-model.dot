@@ -13,7 +13,7 @@ digraph Cappy {
   sessions [label="Sessions\nsession.json + replay.bin + timeline.json"];
   logs [label="Correlated Logs + Run Locks\nlogs/, cache/running/"];
   protocol [label="Versioned Loopback\nWebSocket Protocol\n(session token)"];
-  adapter [label="Game Adapter\n(capability owner)\ne.g. Godot addon"];
+  adapter [label="Game Adapter\n(capability owner)\nGodot addon, or a Node adapter script"];
   game [label="Instrumented Game"];
   replay [label="Opaque Replay Payload"];
   timeline [label="Timeline\non the master clock"];

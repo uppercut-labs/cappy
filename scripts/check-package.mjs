@@ -115,6 +115,7 @@ try {
     "package/dist/cappy.js",
     "package/.agents/skills/cappy/SKILL.md",
     "package/.agents/skills/cappy/references/godot-adapter.md",
+    "package/.agents/skills/cappy/references/node-adapter.md",
     "package/addons/cappy/cappy_adapter.gd",
     "package/addons/cappy/cappy_operation.gd",
     "package/addons/cappy/plugin.cfg",

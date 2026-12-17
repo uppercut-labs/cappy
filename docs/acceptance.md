@@ -258,6 +258,15 @@ Ubuntu 24.04.5 LTS in a container (Linux 6.18, x64), Node.js 24.24.0, npm 11.21.
 
 The pixel hashes differ from the Windows record above, as expected from a different renderer: frames are identical from run to run on one host and renderer, not across them.
 
+### Node adapters (CAP-042 and CAP-043)
+
+Same host. The Node example adapter in `adapters/node/example/` ran through the built CLI against `@uppercut-labs/cappy-adapter` 1.0.0 from npm, with no OBS and no display.
+
+- `npm test` passed (360 tests, 26 skipped), and the real-tool run above passed with the example included (384 tests, 2 skipped: the two real-OBS smoke tests). `npm run package:check` passed with the Node adapter reference in the tarball (16 files).
+- `run ball_drop` twice with the movie recorder at 30 fps: 37 master frames each from source frames 2 to 39 (the two lead-in frames trimmed), 160x90, identical frame hashes, byte-identical masters, events `DROP`, `BOUNCE`, `BOUNCE`, `SETTLED` on frames 0, 8, 16, and 21, and no warnings.
+- `record --duration 2.2`, then `replay --no-capture`: the same seven events at the same times. The movie replay of that session kept 67 frames with every event on its frame.
+- No Node adapter was captured in real time through OBS here.
+
 ## Remaining limitations
 
 - The movie recorder is verified with Godot 4.7.2 on Windows (Vulkan) and on Linux (OpenGL 3 on a software rasterizer, under a virtual display). macOS was not run. Movie Maker needs a renderer, so `--headless` cannot use it; a host without a display needs a virtual one.

@@ -21,6 +21,7 @@ Maintained and published by Uppercut Labs. Created and maintained by Devin Thoma
 - Capture presets and event anchors: [docs/presets.md](docs/presets.md)
 - Host acceptance status: [docs/acceptance.md](docs/acceptance.md)
 - Configuration example: [cappy.config.example.json](cappy.config.example.json)
+- Adapters (Godot addon, Node adapters): [adapters/](adapters/README.md)
 - Adapter protocol reference: [docs/protocol.md](docs/protocol.md)
 - Tickets: [tickets/](tickets/)
 - Agent skill for using Cappy: [.agents/skills/cappy](.agents/skills/cappy/SKILL.md)
@@ -113,9 +114,12 @@ CAPPY_OBS_SMOKE=1 CAPPY_OBS_SCENE=Capture npm test   # a running OBS with WebSoc
 npm run model:check                                  # validate docs/system-model.dot (Graphviz via WebAssembly)
 ```
 
-## Godot
+## Adapters
 
-The Godot addon lives in [adapters/godot](adapters/godot/README.md). `npm run godot:demo` assembles the demo fixture with the addon into `.godot-demo/`.
+[adapters/](adapters/README.md) lists the ways a game connects to Cappy.
+
+- **Godot.** The addon lives in [adapters/godot](adapters/godot/README.md) and ships in the npm package. `npm run godot:demo` assembles the demo fixture with the addon into `.godot-demo/`.
+- **Everything else.** A game in an emulator, a native game, an offline renderer, or a tool connects through a small Node script written with the npm package `@uppercut-labs/cappy-adapter`. [adapters/node](adapters/node/README.md) explains how, and [adapters/node/example](adapters/node/example/adapter.mjs) is a complete adapter that the test suite runs through the CLI.
 
 ## MCP
 

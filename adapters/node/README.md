@@ -1,0 +1,126 @@
+# Node adapters
+
+A Node adapter connects anything that is not a Godot game to Cappy: a game running in an emulator, a native or custom-engine game, an offline renderer, a tool such as Blender. It is a small Node script that Cappy launches as the game. The script starts or drives the real thing and speaks the [adapter protocol](../../docs/protocol.md) for it.
+
+The protocol part comes from the npm package `@uppercut-labs/cappy-adapter`: the handshake, the heartbeat, the scenario registry, the operation state Cappy checks, replay payload handoffs, and a child-process runner that stops what it started. You write the handler that runs the game.
+
+```bash
+npm install --save-dev @uppercut-labs/cappy @uppercut-labs/cappy-adapter
+```
+
+It needs Node.js 22 or newer; Cappy itself needs 24.
+
+## A minimal adapter
+
+`capture/adapter.mjs`:
+
+```js
+import process from "node:process";
+import { ProcessSupervisor, runAdapter } from "@uppercut-labs/cappy-adapter";
+
+const supervisor = new ProcessSupervisor();
+
+process.exit(
+  await runAdapter({
+    adapter: { name: "my-game-capture", version: "1.0.0" },
+    game: { id: "my-game", name: "My Game" },
+    capabilities: ["scenarios"],
+    scenarios: [
+      {
+        id: "title_screen",
+        name: "Title screen",
+        parameters: { seconds: { type: "integer", default: 5, minimum: 1, maximum: 60 } },
+        requiredCapabilities: ["scenarios"],
+      },
+    ],
+    supervisor,
+    handler: {
+      prepareScenario({ parameters }) {
+        return {
+          async start(context) {
+            context.started();
+            context.event("TITLE_SHOWN", 0);
+            await supervisor.run("my-emulator", ["--rom", "game.rom", "--seconds", String(parameters.seconds)]);
+            return { result: { seconds: parameters.seconds } };
+          },
+          dispose: () => supervisor.killAll(),
+        };
+      },
+    },
+  }),
+);
+```
+
+`cappy.config.json` launches the script as the game:
+
+```json
+{
+  "schemaVersion": 1,
+  "project": { "id": "my-game", "name": "My Game" },
+  "game": { "command": "node", "args": ["capture/adapter.mjs"] },
+  "adapter": { "port": 0, "expectedAdapter": "my-game-capture" },
+  "obs": { "url": "ws://127.0.0.1:4455", "passwordEnv": "CAPPY_OBS_PASSWORD", "scene": "Capture" },
+  "presets": { "master-only": {} },
+  "defaultPreset": "master-only"
+}
+```
+
+Check it without OBS:
+
+```bash
+npx cappy scenarios
+npx cappy run title_screen --no-capture
+```
+
+## The handler
+
+| Handler method | Cappy asks for | What you return |
+| --- | --- | --- |
+| `prepareScenario({ scenario, parameters, presentation })` | A scenario, with parameters already checked against your specs. | An operation. Build the state, then let Cappy start it. |
+| `startRecording(request, context)` | A freeform recording. Needs the `freeform_recording` capability. | An operation whose `stop` returns the replay payload. Call `context.started()` yourself. |
+| `prepareReplay({ bytes, handoff, presentation })` | A stored session to play back. The payload's SHA-256 is already checked. | An operation. |
+
+An operation has three optional methods: `start(context)` runs when Cappy says start, `stop(context)` when Cappy asks a recording or replay to end, and `dispose(reason)` once however it ends. Return `{ result, replay }` from `start` or `stop` to complete the operation, or throw a `CappyAdapterError` with a code to fail it.
+
+`context` has `started()`, `event(name, t, payload)`, `completed(result, replay)`, `failed(code, message)`, and `signal`, an `AbortSignal` that aborts when the operation ends. The package's own README covers the rest: error codes, replay handoffs by file, and the process supervisor.
+
+## Rules that make captures repeat
+
+- **Time comes from the game.** `t` in `context.event` is operation-relative presented time in milliseconds. Compute it from the simulation tick or the frame number the game reports, never from `Date.now()`.
+- **The build names what ran.** For a ROM or an ELF, send its SHA-256 as `build`, so a manifest records exactly which binary was captured.
+- **Stop what you started.** Start child processes through the `ProcessSupervisor` you hand to `runAdapter`; it stops them when Cappy disconnects.
+- **Leave the recorder to Cappy.** An adapter never talks to OBS or FFmpeg.
+- **Extra values go in the event payload.** Cappy refuses a message with a field the protocol does not define.
+
+## Frame-exact adapters and the movie recorder
+
+When the game can render offline, every frame at a fixed rate, use the [movie recorder](../../docs/presets.md#movie-offline-and-frame-exact): no OBS, and the same frames on every run. Pass the movie folder to the script in the preset:
+
+```json
+"movie": { "recorder": { "kind": "movie", "fps": 60, "launchArgs": ["--movie-dir", "{movieDir}"] } }
+```
+
+Under a movie launch the adapter:
+
+1. reads the folder with `optionValue(process.argv.slice(2), "--movie-dir")` and the rate from the `CAPPY_FRAME_RATE` environment variable;
+2. advertises the `frame_exact` capability;
+3. writes frame n as `frame<n as 8 digits>.png` in that folder (and audio, if any, as `frame.wav`);
+4. reports frame numbers: `context.started({ frame })` with the frame that shows the operation's time zero, `context.event(name, t, payload, { fields: { frame } })` with the first frame that shows each event, and `fields: { frame }` on the result with the first frame after the operation.
+
+Cappy keeps exactly the frames from the first to the last of the operation, so lead-in frames, such as an emulator's boot, never reach the master.
+
+## The example
+
+[`example/adapter.mjs`](example/adapter.mjs) is a complete adapter with no game behind it: a ball in a box, stepped at 60 Hz. It has a scenario with parameters and a validation rule, a freeform recording that replays the same events, a build hash, and offline frames for the movie recorder. From this repository:
+
+```bash
+npm install && npm run build
+cd adapters/node/example
+node ../../../packages/cli/bin/cappy.js scenarios
+node ../../../packages/cli/bin/cappy.js run ball_drop --no-capture
+node ../../../packages/cli/bin/cappy.js run ball_drop                  # a frame-exact movie; needs FFmpeg
+node ../../../packages/cli/bin/cappy.js record --duration 3            # prints the session ID
+node ../../../packages/cli/bin/cappy.js replay <session-id>
+```
+
+`tests/integration/node-adapter.test.ts` runs the example through the CLI on every change, which also keeps the published client package and Cappy's controller on the same protocol.

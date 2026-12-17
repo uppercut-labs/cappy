@@ -12,8 +12,9 @@ A first step was designed on 2026-09-25 and deferred by the owner: `cappy ui`, a
 
 - Unity adapter.
 - Unreal adapter.
-- Native/custom-engine adapter templates.
-- Emulator-specific adapters for systems such as DuckStation or Dolphin.
+- Adapters that live inside an emulator, such as a DuckStation or Dolphin plugin or script.
+
+Games in emulators, native and custom-engine games, offline renderers, and tools no longer wait on these: they connect through a Node adapter, a script Cappy launches as the game (ADR-032, [adapters/node](adapters/node/README.md)). What remains here is an adapter inside an engine or emulator that has no scripting route to one.
 
 V1 preserves adapter boundaries without implementing these merely to prove generality. Titan, the owner's Windows machine, has Unity 2022.3.44f1 and Unreal Engine 5.2 installed, so a Unity adapter is feasible there; Unreal needs a C++ plugin and long builds.
 

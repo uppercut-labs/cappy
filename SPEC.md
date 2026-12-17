@@ -1,7 +1,7 @@
 # Cappy Implementation Specification
 
 **Status:** Build-ready  
-**Version:** 0.4 (V1 plus the post-V1 increments in sections 25 and 28)\
+**Version:** 0.5 (V1 plus the post-V1 increments in sections 25, 28, and 29)\
 **Date:** 2026-10-03  
 **Context:** [Context.md](Context.md)  
 **Decisions:** [ADR.md](ADR.md)  
@@ -132,6 +132,8 @@ Required conceptual fields:
 Secrets such as an OBS WebSocket password must be supplied through environment variables or an untracked local override mechanism and must never be written into manifests. In V1, `obs.passwordEnv` names the environment variable that holds the OBS password; a literal `obs.password` is rejected by config validation.
 
 `adapter.port` may be `0` to let each launch pick a free loopback port.
+
+`adapter.expectedAdapter` names the adapter the launched game must report in its handshake. A launch that reaches any other adapter is rejected with `ADAPTER_UNEXPECTED` before any operation starts, so a wrong command or path never captures the wrong game.
 
 Named builds (post-V1). `builds` maps a build name (same syntax as a preset name) to a `game` override: `{ "builds": { "v1": { "game": { "args": [...] } }, "v2": { "game": { "command": "...", "args": [...] } } } }`. Each field a build gives (`command`, `args`, `cwd`) replaces that field of the base `game`; the others come from the base. `run`, `replay`, `record`, and `scenarios` accept `--build <name>` (`-b`) to launch that build instead of the base game; an unknown name fails with `BUILD_NOT_FOUND` (exit 2) before anything launches. `doctor` checks the base game command and every build's command (check IDs `game` and `game.<name>`). Without `--build`, the base `game` is used, exactly as in V1.
 
@@ -1322,3 +1324,16 @@ Driven by a consumer that renders motion graphics and moving backgrounds from a 
 - `cappy batch` (section 11.11).
 
 They keep every V1 rule on ownership, safety, and engine neutrality: the shared packages know nothing about any engine, so engine flags live in the project's `launchArgs`. Real OBS behavior is unchanged, and existing configurations and manifests stay valid.
+
+## 29. Adapters beyond Godot (post-V1)
+
+**Status:** Implemented on 2026-12-17 (not published).
+**Decision:** ADR-032.
+**Tickets:** CAP-042 and CAP-043.
+
+- `adapters/README.md` lists the routes to an adapter: the Godot addon, and Node adapters written with the npm package `@uppercut-labs/cappy-adapter` for everything else. `adapters/node/README.md` is the guide, and the agent skill has a matching reference.
+- `adapters/node/example/` is a complete Node adapter with no game behind it. It registers a parameterized scenario, records and replays a freeform session, reports a build hash, and renders offline frames for the movie recorder. `tests/integration/node-adapter.test.ts` runs it through the CLI, with the fake media tools by default and real FFmpeg under `CAPPY_REAL_TOOLS=1`.
+- `adapter.expectedAdapter` is enforced: a handshake from an adapter with another name is rejected with `ADAPTER_UNEXPECTED` (section 6).
+- A scenario list that breaks its schema fails the request for it at once with `PROTOCOL_INVALID_MESSAGE`, not at the timeout.
+
+The shared packages stay engine-neutral: nothing in `packages/` imports the client package or the example.

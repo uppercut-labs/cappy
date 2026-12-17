@@ -2,6 +2,8 @@
 
 Version 1. This is the contract a game adapter implements to be driven by Cappy. The schemas in `packages/protocol/src/messages.ts` (private workspace `@uppercut-labs/cappy-internal-protocol`) are authoritative; this page explains them.
 
+Two implementations exist, so most games never write these messages by hand: the [Godot addon](../adapters/godot/README.md), and the npm package `@uppercut-labs/cappy-adapter` for [Node adapters](../adapters/node/README.md), which covers anything that is not a Godot game.
+
 ## Transport
 
 - Cappy listens on a loopback WebSocket (`127.0.0.1` by default). It refuses to bind anything else.
@@ -31,7 +33,7 @@ The adapter's first message is `hello`:
 Cappy replies with one of:
 
 - `{ "type": "welcome", "protocol": 1, "controller": { "name": "cappy", "version": "1.0.3" } }`: negotiation succeeded, at the highest shared version.
-- `{ "type": "reject", "code": "...", "message": "..." }`, followed by a close. Codes include `PROTOCOL_UNAUTHENTICATED` (wrong token), `PROTOCOL_VERSION_INCOMPATIBLE`, `PROTOCOL_INVALID_MESSAGE`, `CAPABILITY_MISSING`, and `OPERATION_BUSY` (another adapter is already connected).
+- `{ "type": "reject", "code": "...", "message": "..." }`, followed by a close. Codes include `PROTOCOL_UNAUTHENTICATED` (wrong token), `PROTOCOL_VERSION_INCOMPATIBLE`, `PROTOCOL_INVALID_MESSAGE`, `CAPABILITY_MISSING`, `ADAPTER_UNEXPECTED` (the project's `adapter.expectedAdapter` names another adapter), and `OPERATION_BUSY` (another adapter is already connected).
 
 Unknown hello fields and unknown capability names are accepted, so newer adapters work with older controllers. A missing capability fails the handshake only when the project requires it.
 

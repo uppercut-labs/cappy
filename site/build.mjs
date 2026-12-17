@@ -43,6 +43,7 @@ const pages = [
   ['getting-started', 'First capture', 'site/content/first-capture.md'],
   ['cli', 'CLI', 'docs/cli.md'],
   ['godot', 'Godot addon', 'adapters/godot/README.md'],
+  ['node-adapter', 'Node adapters', 'adapters/node/README.md'],
   ['configuration', 'Configuration', '.agents/skills/cappy/references/configuration.md'],
   ['presets', 'Presets & event anchors', 'docs/presets.md'],
   ['mcp', 'MCP', 'site/content/mcp.md'],
@@ -55,6 +56,8 @@ const pages = [
 const nav = `<aside class="docs-nav"><nav aria-label="Documentation">${pages.map(([slug, label]) => `<a href="/cappy/${slug}/">${label}</a>`).join('')}</nav><a href="https://github.com/uppercut-labs/cappy">View source</a></aside>`;
 const linkMap = {
   '../../docs/protocol.md': '/cappy/protocol.md', '../adapters/godot/README.md': '/cappy/godot.md',
+  '../adapters/node/README.md': '/cappy/node-adapter.md', '../../docs/presets.md#movie-offline-and-frame-exact': '/cappy/presets.md#movie-offline-and-frame-exact',
+  'example/adapter.mjs': 'https://github.com/uppercut-labs/cappy/blob/main/adapters/node/example/adapter.mjs',
   '../README.md': 'https://github.com/uppercut-labs/cappy', '../cappy.config.example.json': 'https://raw.githubusercontent.com/uppercut-labs/cappy/main/cappy.config.example.json',
 };
 function publicMarkdown(text) {

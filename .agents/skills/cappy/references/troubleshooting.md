@@ -21,6 +21,7 @@ Run the failing command again with `--json` and read `error.code`, `error.messag
 | `GAME_EXITED` | The game quit before its adapter connected. | Run the same command and arguments by hand and read the engine's error. A wrong `--path` is common. |
 | `ADAPTER_CONNECT_TIMEOUT` | The game started but never connected. | The addon is missing or disabled, the autoload is not named `Cappy`, the command launched the editor or another project, or it launched a release export without `cappy/allow_release_builds` (see the Godot adapter reference). A slow first import may need a larger `timeouts.connectMs`. |
 | `CAPABILITY_MISSING` | The game did not advertise a capability the command, preset, or `adapter.requiredCapabilities` needs. | Register a scenario (`scenarios`), a replay provider (`replay`), or declare `time_scale` and `alternate_cameras` for presentation. Register during startup, before the handshake. |
+| `ADAPTER_UNEXPECTED` | The adapter that connected is not the one `adapter.expectedAdapter` names. | The command launched a different game or adapter. Fix `game.command` and `game.args`, or correct the name in `adapter.expectedAdapter`. |
 | `SCENARIO_NOT_FOUND` | The scenario ID is not registered. | Run `cappy scenarios` and use an ID it lists. |
 | `PARAMETER_INVALID` | A `--param` value fails the scenario's spec or its validate hook. | Check types and ranges shown by `cappy scenarios`. |
 | `OPERATION_TIMEOUT` | The game never called `mark_ready()`, `complete()`, or `fail()`. | Make every operation end exactly once, including on error paths. |

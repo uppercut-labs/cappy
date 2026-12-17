@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "project": { "id": "ball-in-a-box", "name": "Ball in a Box" },
+  "game": { "command": "node", "args": ["adapter.mjs"] },
+  "adapter": { "port": 0, "expectedAdapter": "cappy-node-example" },
+  "presets": {
+    "movie": {
+      "recorder": { "kind": "movie", "fps": 30, "launchArgs": ["--movie-dir", "{movieDir}"] }
+    }
+  },
+  "defaultPreset": "movie"
+}
