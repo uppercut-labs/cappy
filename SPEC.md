@@ -1309,7 +1309,7 @@ local MCP functionality as available in the registry.
 
 ## 28. Frame-exact capture (post-V1)
 
-**Status:** Implemented on 2026-10-03 as release candidate 0.2.0, and merged onto 1.0.3 on 2026-12-17 (not published).
+**Status:** Implemented on 2026-10-03 as release candidate 0.2.0, and brought onto the 1.0.3 line on 2026-12-17 for release in 1.1.0.
 **Decisions:** ADR-029 to ADR-031.
 **Tickets:** CAP-036 to CAP-041.
 
