@@ -1,4 +1,5 @@
 import type { CappyError, CommandResult } from "@uppercut-labs/cappy-internal-core";
+import type { BatchReport } from "./commands/batch.js";
 import type { CleanReport } from "./commands/clean.js";
 import type { CompareBuildsReport } from "./commands/compare-builds.js";
 import type { CompareReport } from "./commands/compare.js";
@@ -6,6 +7,7 @@ import type { DoctorReport } from "./commands/doctor.js";
 import type { RecordReport } from "./commands/record.js";
 import type { ReplayReport } from "./commands/replay.js";
 import type { RunReport } from "./commands/run.js";
+import type { CaptureReport } from "./capture-job.js";
 import type { ScenariosReport } from "./commands/scenarios.js";
 
 /** Plain-text renderers for human mode. No ANSI styling is ever emitted. */
@@ -102,10 +104,21 @@ export function renderReplay(report: ReplayReport): string {
 }
 
 export function renderRun(result: CommandResult<RunReport>): string {
-  return result.data === undefined ? "" : renderCapture(result.data);
+  const report = result.data;
+  if (report === undefined) {
+    return "";
+  }
+  if ("captured" in report && !report.captured) {
+    const lines = [`Ran scenario ${report.scenario.id} without capture: session ${report.sessionId} ${report.status}, ${report.events.length} event(s)`];
+    for (const event of report.events) {
+      lines.push(`  ${String(event.t).padStart(8)} ms  ${event.type}`);
+    }
+    return `${lines.join("\n")}\n`;
+  }
+  return renderCapture(report as CaptureReport);
 }
 
-function renderCapture(report: RunReport): string {
+function renderCapture(report: CaptureReport): string {
   const subject =
     report.scenario !== undefined
       ? `${report.scenario.id}${
@@ -120,7 +133,7 @@ function renderCapture(report: RunReport): string {
         : "capture";
   const lines = [
     `Capture ${report.captureId}: ${subject}${report.take === undefined ? "" : `, take ${report.take}`}, preset ${report.preset}, ${report.state}`,
-    `OBS ${report.obs.version}${report.obs.scene === undefined ? "" : `, scene "${report.obs.scene}"`}; ${report.events.length} game event(s)`,
+    `${recorderLine(report)}; ${report.events.length} game event(s)`,
   ];
   for (const artifact of report.artifacts) {
     lines.push(`  ${artifact.role.padEnd(10)} ${artifact.path} (${artifact.bytes} bytes, sha256 ${artifact.sha256})`);
@@ -130,6 +143,17 @@ function renderCapture(report: RunReport): string {
   }
   lines.push(`Log: ${report.log}`);
   return `${lines.join("\n")}\n`;
+}
+
+function recorderLine(report: CaptureReport): string {
+  if (report.movie !== undefined) {
+    const { movie } = report;
+    return `Movie ${movie.frameCount} frame(s) at ${movie.fps} fps, ${movie.width}x${movie.height} (game frames ${movie.sourceFrames.start}-${movie.sourceFrames.end - 1})`;
+  }
+  if (report.obs !== undefined) {
+    return `OBS ${report.obs.version}${report.obs.scene === undefined ? "" : `, scene "${report.obs.scene}"`}`;
+  }
+  return report.recorder === "movie" ? "Movie recorder" : "OBS";
 }
 
 function formatBytes(bytes: number): string {
@@ -219,6 +243,25 @@ export function renderCompare(result: CommandResult<CompareReport>): string {
   }
   if (report.manifest !== undefined) {
     lines.push(`Manifest: ${report.manifest}`);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+export function renderBatch(result: CommandResult<BatchReport>): string {
+  const report = result.data;
+  if (report === undefined) {
+    return "";
+  }
+  const { counts } = report;
+  const lines = [`Batch ${report.file}: ${counts.succeeded} of ${counts.total} job(s) succeeded${counts.failed === 0 ? "" : `, ${counts.failed} failed`}${counts.cancelled === 0 ? "" : `, ${counts.cancelled} cancelled`}${counts.skipped === 0 ? "" : `, ${counts.skipped} skipped`}`];
+  for (const job of report.jobs) {
+    const subject = job.name ?? (job.kind === "scenario" ? `scenario ${job.scenario ?? ""}` : `replay of ${job.session ?? ""}`);
+    const outcome = job.captureId === undefined ? "" : ` ${job.captureId}${job.take === undefined ? "" : ` take ${job.take}`}`;
+    const error = job.error === undefined ? "" : ` [${job.error.code}] ${job.error.message}`;
+    lines.push(`  ${String(job.index).padStart(3)}  ${job.status.padEnd(9)}  ${subject}${outcome}${error}`);
+  }
+  if (report.out !== undefined) {
+    lines.push(`Summary: ${report.out}`);
   }
   return `${lines.join("\n")}\n`;
 }

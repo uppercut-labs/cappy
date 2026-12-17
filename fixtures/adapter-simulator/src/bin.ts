@@ -23,6 +23,13 @@ const extra = {
   ...(flagIndex === -1 ? {} : (JSON.parse(process.argv[flagIndex + 1] ?? "{}") as SimulatorProcessOptions)),
 };
 
+// Offline rendering, like an engine's movie writer: `--movie <file>` plus the rate Cappy sets.
+const movieIndex = process.argv.indexOf("--movie");
+const movieFile = movieIndex === -1 ? undefined : process.argv[movieIndex + 1];
+const frameRate = Number(process.env["CAPPY_FRAME_RATE"]);
+const movie =
+  movieFile === undefined || !Number.isInteger(frameRate) || frameRate <= 0 ? undefined : { file: movieFile, fps: frameRate, ...extra.movie };
+
 try {
   const simulator = await AdapterSimulator.connect({
     endpoint,
@@ -37,6 +44,9 @@ try {
     ...(extra.omitReplay === undefined ? {} : { omitReplay: extra.omitReplay }),
     ...(extra.timeScale === undefined ? {} : { timeScale: extra.timeScale }),
     ...(extra.scenarios === undefined ? {} : { scenarios: extra.scenarios }),
+    ...(movie === undefined ? {} : { movie }),
+    ...(extra.omitFrames === undefined ? {} : { omitFrames: extra.omitFrames }),
+    ...(extra.respondToPings === undefined ? {} : { respondToPings: extra.respondToPings }),
   });
   const stop = (): void => simulator.close();
   process.once("SIGTERM", stop);

@@ -78,8 +78,13 @@ Captures an authored scenario.
 | `-pa, --param key=value` | Scenario parameter; repeatable. Parsed and validated against the adapter's schema; defaults are applied. |
 | `-p, --preset <name>` | Capture preset (default: `defaultPreset`, or a master-only preset). See [presets.md](presets.md) for derivatives and event anchors. |
 | `-t, --take <n>` | Explicit take number. Fails with `TAKE_EXISTS` if that take already succeeded. |
+| `-nc, --no-capture` | Run the scenario without recording anything: no OBS, no FFmpeg, no capture or take. The scenario session is still stored, with its `timeline.json`. |
 
 Pipeline: preflight (config, preset options, FFmpeg/ffprobe, workspace, OBS scene and idle state) before the game launches; scenario and parameter validation; take allocation; scenario session record; `ready`; confirmed OBS start; scenario start; events; completion; confirmed OBS stop; verified master moved into `captures/<capture-id>/`; ffprobe; derivatives; manifest. `data.state` is `succeeded` only when everything passed. Ctrl+C cancels (exit 130) and stops the recording Cappy started.
+
+With a preset whose recorder is `movie` ([presets.md](presets.md#recorders)), there is no OBS: the game renders every frame offline, and after the scenario Cappy keeps exactly its frames, hashes them, and encodes the master itself. `data.recorder` is `movie`, and `data.movie` reports the frame rate, frame count, size, and the game's frames the master holds.
+
+With `--no-capture`, `data` is `{ captured: false, sessionId, scenario, status, events, timeline, log }`, and `--take` is refused. The preset's presentation and required capabilities still apply; its recorder and derivatives do not.
 
 ## `cappy record`
 
@@ -89,7 +94,7 @@ Records a freeform, replayable session while you play.
 | --- | --- |
 | `-d, --duration <seconds>` | Stop automatically. |
 | `-ca, --capture` | Also record an OBS master into the session. |
-| `-p, --preset <name>` | Preset whose scene `--capture` uses. |
+| `-p, --preset <name>` | Preset whose scene `--capture` uses. An OBS preset only: a movie preset fails with `USAGE_INVALID`. |
 
 Press Enter to stop and keep the session; Ctrl+C cancels it (status `cancelled`, exit 130). The adapter's replay payload is stored byte-for-byte in `sessions/<session-id>/replay.bin`.
 
@@ -159,6 +164,7 @@ What `compare` does:
 ```
 
 - Each field a build gives (`command`, `args`, `cwd`) replaces the base `game`'s field.
+- A build's `env` is merged over `game.env`, so builds can differ only in their environment: `"look-n64": { "env": { "LOOK": "n64" } }`. Neither may set `CAPPY_ENDPOINT`, `CAPPY_SESSION_TOKEN`, or `CAPPY_FRAME_RATE`, which Cappy sets for every launch (`CONFIG_INVALID`, exit 3).
 - `-b, --build <name>` on `run`, `replay`, `record`, and `scenarios` launches that build. `base` means the plain `game`, and no build may be named `base`.
 - An unknown build fails with `BUILD_NOT_FOUND` (exit 2) before anything launches.
 - A capture's manifest records the build as `build.name`, next to the `gameBuild` the adapter reports.
@@ -179,6 +185,38 @@ cappy compare-builds boss_intro base v2 -pa difficulty=3
 - `data` holds `builds`, `a`, `b`, and `comparison`. The exit code is the comparison's (0, or 1 when it regresses).
 - The first failed capture stops the command, with that capture's error and exit code.
 - The two build names must differ, and `--build` and `--no-capture` do not apply.
+
+## `cappy batch <file.json>`
+
+Captures a list of scenarios and replays one after another, each with its own parameters, preset, and build:
+
+```json
+{
+  "continueOnFailure": false,
+  "defaults": { "preset": "background", "params": { "seconds": 10 } },
+  "jobs": [
+    { "name": "ps1 dusk", "scenario": "flyover", "params": { "look": "ps1", "time": "dusk" } },
+    { "name": "n64 noon", "scenario": "flyover", "params": { "look": "n64" }, "build": "n64" },
+    { "session": "ses_…", "preset": "trailer" }
+  ]
+}
+```
+
+```bash
+cappy batch renders.json --keep-going --out renders-summary.json
+```
+
+| Option | Meaning |
+| --- | --- |
+| `-kg, --keep-going` | Run every job even when one fails (the file's `continueOnFailure` does the same). |
+| `-o, --out <path>` | Also write the summary as a new file, relative to the project. It is never overwritten (`EXPORT_TARGET_EXISTS`). |
+
+- A file is a list of jobs, or an object with `jobs`, optional `defaults` (`preset`, `build`, and `params`, merged under each job's), and `continueOnFailure`.
+- A job is a `scenario` with `params`, or a `session` to replay; `name` labels it in the summary.
+- Each job is the ordinary `run` or `replay`, so it gets its own capture, take, manifest, log, and correlation ID.
+- The file is validated, and every preset and build checked, before anything launches: `BATCH_INVALID`, `PRESET_NOT_FOUND`, or `BUILD_NOT_FOUND` (exit 2). `--param`, `--preset`, `--build`, `--take`, and `--no-capture` belong in the file and are refused on the command line.
+- By default the first failed job stops the batch and the rest are `skipped`. A cancelled job (Ctrl+C) always stops it, with exit 130.
+- `data` is the summary: `batchVersion`, `file`, `counts` (total, succeeded, failed, cancelled, skipped), and per job its status, capture ID, take, manifest, and any error. Any failed job makes the command exit 1 with `BATCH_INCOMPLETE`.
 
 ## `cappy timeline export <capture-id | session-id>`
 
@@ -221,4 +259,4 @@ Deletes captures, sessions, comparisons, and logs that Cappy created, at once. S
 
 ## Logs and correlation
 
-`record`, `run`, and `replay` write `logs/<correlation-id>.jsonl` in the managed workspace. The same correlation ID is in the JSON result, the session, the manifest, and every timeline event.
+`record`, `run`, and `replay` write `logs/<correlation-id>.jsonl` in the managed workspace. A batch's jobs each write their own. The same correlation ID is in the JSON result, the session, the manifest, and every timeline event.

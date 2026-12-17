@@ -48,6 +48,13 @@ Run the failing command again with `--json` and read `error.code`, `error.messag
 | `EXPORT_TARGET_EXISTS` | `timeline export --out` names an existing file. | Choose a new path; Cappy never overwrites exports. |
 | `CLEAN_INCOMPLETE` | Some selected files were refused. | Cappy removed what it could prove it owns; `data.refused` says why the rest stayed. |
 | `WORKSPACE_REGISTRY_INVALID` | `.cappy/cappy-workspace.json` is unreadable. | Cappy refuses to guess ownership. Ask the user before touching the workspace. |
+| `ADAPTER_UNRESPONSIVE` | The game stopped answering heartbeats for `timeouts.livenessMs`. | A frozen or very slow main loop. Raise `timeouts.livenessMs` for heavy loading; movie captures already allow 5 minutes. |
+| `MOVIE_FRAMES_UNREPORTED` | A movie capture's adapter did not report the operation's start or end frame. | Update the addon to one that reports frames, or use an OBS preset. |
+| `MOVIE_FRAMES_MISSING`, `MOVIE_FRAMES_INVALID` | The game did not write every frame of the operation, or wrote frames of different or odd sizes. | Check that `launchArgs` start offline rendering into `{movieFile}`, and that the window size does not change during the operation. |
+| `MOVIE_FRAMES_BLANK` | Every sampled frame is a flat colour. | The game did not render: it ran with `--headless`, its camera saw nothing, or the renderer failed. |
+| `MOVIE_ENCODE_FAILED` | FFmpeg could not hash or encode the frames, or the master did not match them. | `error.details.stderr` has FFmpeg's message. A timeout means `timeouts.processMs` is too small for the render. |
+| `BATCH_INVALID` | The batch file is missing, not JSON, or has an invalid job (exit 2). | `error.details.issues` lists every problem. Set params, presets, and builds in the file, not as flags. |
+| `BATCH_INCOMPLETE` | At least one batch job failed (exit 1). | `data.jobs` gives each job's status and error; rerun with `--keep-going` to run the rest anyway. |
 | `OPERATION_CANCELLED` | Ctrl+C (exit 130). | Cappy stopped any recording it started; `clean --failed --dry-run` shows leftovers. |
 
 ## Symptoms without a code

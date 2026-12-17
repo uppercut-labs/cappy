@@ -82,6 +82,27 @@ func _replay_prepare(op: CappyOperation) -> void:
 
 Keep passing simulation time to `op.event()`. Cappy's timeline needs presented time, meaning what is on screen, so at a time scale other than 1 the addon sends `t / time_scale()` and adds `simT` (the simulation time) to a dictionary payload. `op.elapsed_msec()` returns simulation time as well. Put the time scale back to 1 when the operation ends.
 
+## Movie Maker: frame-exact capture
+
+With a capture preset whose recorder is `movie`, Godot renders offline with Movie Maker and Cappy builds the master from exactly the operation's frames. The preset's `launchArgs` start Movie Maker:
+
+```json
+"game": { "command": "godot", "args": ["--path", "/absolute/path/to/my-game", "--position", "-10000,-10000"] },
+"presets": {
+  "background": {
+    "recorder": { "kind": "movie", "fps": 30, "launchArgs": ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"] }
+  }
+}
+```
+
+Movie Maker needs a real renderer, so do not pass `--headless`; a window position far off-screen keeps the window out of the way. Godot puts engine arguments before `--`, and Cappy inserts `launchArgs` there.
+
+When `Engine.get_write_movie_path()` is set, the addon is frame-exact. It advertises `frame_exact` and stamps `started`, every `op.event()`, and `op.complete()` with the current Movie Maker frame. The operation covers the frames from the one on which it started up to, but not including, the one on which it completed. `Cappy.frame_rate()` is the rate (`CAPPY_FRAME_RATE` from Cappy, otherwise the `editor/movie_writer/fps` setting), `Cappy.current_frame()` is the frame being produced, and `op.elapsed_frames()` counts frames since the start. `op.elapsed_msec()` counts rendered frames (frames x 1000 / rate) instead of wall-clock time, so games that time their events with it stay exact. Games that time events by their physics tick, like the demo, already are.
+
+Frame numbering, measured with Godot 4.7.2 (Windows, Forward+ on Vulkan, at 30 and 60 fps): Movie Maker writes the frame drawn at the end of main-loop iteration N as `frame<N as 8 digits>.png`, starting at 0 with the first iteration. Throughout iteration N, in `_physics_process` and `_process` alike, `Engine.get_process_frames()` is N, and `Engine.get_frames_drawn()` read in `_process` is N too (it counts up once the frame is drawn). So the frame on which the addon handles Cappy's `start` shows the game's state right after the scenario's start callback, and frame N + k shows k frames of simulation later. Engine command-line arguments such as `--fixed-fps` do not appear in `OS.get_cmdline_args()`, which is why Cappy passes the rate in `CAPPY_FRAME_RATE`. Movie Maker also writes `frame.wav` (48 kHz, 1600 samples per frame at 30 fps), which Cappy trims to the same frames.
+
+Determinism: the operation's frames depend only on what the game draws from the start frame on. Two renders of the demo's `orb_launch` started on different Movie Maker frames (4 and 5) produced identical per-frame hashes and byte-identical masters. Anything that reads the wall clock, unseeded randomness, or work that finishes on another thread can still differ from run to run.
+
 ## Demo
 
 `fixtures/godot-demo` is the acceptance fixture: a deterministic orb-launch scenario with a validation hook, and a runner whose jumps are recorded and replayed exactly. Assemble a runnable copy with the addon included:

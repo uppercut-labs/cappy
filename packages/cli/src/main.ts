@@ -9,6 +9,7 @@ import {
   newCorrelationId,
   serializeCommandResult,
 } from "@uppercut-labs/cappy-internal-core";
+import { type BatchReport, batch } from "./commands/batch.js";
 import { type CleanReport, clean } from "./commands/clean.js";
 import { type CompareBuildsReport, compareBuilds } from "./commands/compare-builds.js";
 import { type CompareReport, compare } from "./commands/compare.js";
@@ -20,7 +21,7 @@ import { type RunReport, run } from "./commands/run.js";
 import { type ScenariosReport, scenarios } from "./commands/scenarios.js";
 import { type CliIO, type CommandContext, noInterrupts } from "./context.js";
 import { parseOptions, translateShorthands } from "./flags.js";
-import { renderClean, renderCompare, renderCompareBuilds, renderDoctor, renderError, renderRecord, renderReplay, renderRun, renderScenarios } from "./render.js";
+import { renderBatch, renderClean, renderCompare, renderCompareBuilds, renderDoctor, renderError, renderRecord, renderReplay, renderRun, renderScenarios } from "./render.js";
 
 export const HELP = `Usage: cappy <command> [options]
 
@@ -34,6 +35,7 @@ Commands:
   compare <a> <b>      Compare two captures of the same source: triptych video and SSIM/PSNR
   compare-builds <session|scenario> <build-a> <build-b>
                        Capture one session or scenario with two named builds, then compare them
+  batch <file.json>    Capture a list of scenarios and replays one after another, with a summary
   timeline export <id> Export a capture's or session's timeline as JSON, CSV, or WebVTT
   clean [<id>...]      Delete captures, sessions, comparisons, or logs Cappy created (--dry-run previews)
 
@@ -44,7 +46,8 @@ Command options:
   -t,  --take <n>            run, replay: explicit take number; never overwrites an existing take
   -ca, --capture             record: also record an OBS master
   -d,  --duration <seconds>  record: stop automatically after this many seconds
-  -nc, --no-capture          replay: verify playback without recording video
+  -nc, --no-capture          run, replay: run without recording video (the session and timeline are kept)
+  -kg, --keep-going          batch: run every job even when one fails
   -f,  --failed              clean: failed, cancelled, and interrupted captures and sessions
   -ot, --older-than <age>    clean: only items older than an age such as 90m, 12h, 7d, 2w
   -l,  --logs                clean: command logs
@@ -54,7 +57,7 @@ Command options:
   -mdm, --max-drift-ms <ms>  compare: regress when a matched game event drifts more than ms
   -rse, --require-same-events  compare: regress when any game event type occurs a different number of times
   -fo, --format <format>     timeline export: json (default), csv, or vtt
-  -o,  --out <path>          timeline export: write a new file instead of standard output
+  -o,  --out <path>          timeline export, batch: write a new file (never overwrites)
   -dr, --dry-run             clean: report what would be removed without deleting anything
 
 Options:
@@ -108,6 +111,10 @@ const COMMANDS: Record<string, Command<unknown>> = {
     run: timeline,
     render: (result) => (result.ok ? ((result.data as TimelineExportReport).content ?? `Wrote ${(result.data as TimelineExportReport).events} event(s) to ${(result.data as TimelineExportReport).path ?? ""}\n`) : ""),
   } as Command<unknown>,
+  batch: {
+    run: batch,
+    render: (result) => renderBatch(result as CommandResult<BatchReport>),
+  } as Command<unknown>,
   "compare-builds": {
     run: compareBuilds,
     render: (result) => renderCompareBuilds(result as CommandResult<CompareBuildsReport>),
@@ -115,7 +122,7 @@ const COMMANDS: Record<string, Command<unknown>> = {
 };
 
 /** Commands that take positional arguments after their name. */
-const TAKES_ARGUMENTS = new Set(["replay", "run", "clean", "compare", "compare-builds", "timeline"]);
+const TAKES_ARGUMENTS = new Set(["replay", "run", "clean", "compare", "compare-builds", "timeline", "batch"]);
 
 /** Run the CLI in-process and return the exit code. */
 export async function main(argv: readonly string[], io: CliIO): Promise<number> {

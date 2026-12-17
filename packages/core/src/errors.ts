@@ -71,6 +71,13 @@ export const ERROR_CODES = {
   COMPARISON_REGRESSED: "operation",
   TIMELINE_UNAVAILABLE: "operation",
   EXPORT_TARGET_EXISTS: "operation",
+  MOVIE_FRAMES_UNREPORTED: "operation",
+  MOVIE_FRAMES_MISSING: "operation",
+  MOVIE_FRAMES_INVALID: "operation",
+  MOVIE_FRAMES_BLANK: "operation",
+  MOVIE_ENCODE_FAILED: "operation",
+  BATCH_INVALID: "usage",
+  BATCH_INCOMPLETE: "operation",
   INTERNAL_ERROR: "internal",
 } as const satisfies Record<string, ErrorCategory>;
 

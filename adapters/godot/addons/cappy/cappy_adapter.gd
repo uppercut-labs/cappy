@@ -12,6 +12,11 @@ extends Node
 ## cappy/allow_release_builds is true. The endpoint must be a loopback address.
 ##
 ## The adapter knows nothing about recording video; the controller handles that.
+##
+## When the game renders offline with Movie Maker (--write-movie), the adapter
+## is frame-exact: it advertises the frame_exact capability, stamps started,
+## event, and completed messages with the movie frame that shows them, and
+## operation clocks count rendered frames instead of wall-clock time.
 
 signal connected
 signal disconnected
@@ -26,6 +31,8 @@ const PARAMETER_TYPES := ["string", "number", "integer", "boolean"]
 const PARAMETER_KEYS := ["type", "description", "required", "default", "enum", "minimum", "maximum"]
 const ALLOW_RELEASE_SETTING := "cappy/allow_release_builds"
 const LOOPBACK_HOSTS := ["127.0.0.1", "localhost", "::1"]
+const FRAME_RATE_ENV := "CAPPY_FRAME_RATE"
+const MOVIE_FPS_SETTING := "editor/movie_writer/fps"
 
 ## Quit the game when the controller disconnects (only applies when launched by Cappy).
 var quit_on_disconnect := true
@@ -42,6 +49,7 @@ var _scenarios := {}
 var _scenario_order: Array[String] = []
 var _replay_provider := {}
 var _operation: CappyOperation = null
+var _frame_rate := 0
 
 
 func _ready() -> void:
@@ -56,6 +64,7 @@ func _ready() -> void:
 	if not _is_loopback(endpoint):
 		push_error("Cappy: refusing non-loopback endpoint %s" % endpoint)
 		return
+	_frame_rate = _movie_frame_rate()
 	if game_name.is_empty():
 		game_name = str(ProjectSettings.get_setting("application/config/name", "Godot Game"))
 	if game_id.is_empty():
@@ -77,6 +86,35 @@ func _ready() -> void:
 ## True once the handshake with the controller has completed.
 func is_active() -> bool:
 	return _state == "active"
+
+
+## True when the game renders offline with Movie Maker, so every operation
+## time can be counted in rendered frames.
+func is_frame_exact() -> bool:
+	return _frame_rate > 0
+
+
+## The fixed rate Movie Maker renders at (CAPPY_FRAME_RATE from Cappy, else
+## the editor/movie_writer/fps setting), or 0 when not rendering a movie.
+func frame_rate() -> int:
+	return _frame_rate
+
+
+## The Movie Maker frame being produced now. Movie Maker writes the frame drawn
+## at the end of main-loop iteration N as file N, and Engine.get_process_frames()
+## is N throughout that iteration, in physics and process callbacks alike
+## (measured with Godot 4.7.2).
+func current_frame() -> int:
+	return Engine.get_process_frames()
+
+
+func _movie_frame_rate() -> int:
+	if Engine.get_write_movie_path().is_empty():
+		return 0
+	var configured := OS.get_environment(FRAME_RATE_ENV)
+	if configured.is_valid_int() and int(configured) > 0:
+		return int(configured)
+	return int(ProjectSettings.get_setting(MOVIE_FPS_SETTING, 60))
 
 
 ## Register an authored scenario.
@@ -162,6 +200,8 @@ func _capabilities() -> Array[String]:
 	var capabilities: Array[String] = _extra_capabilities.duplicate()
 	if not _scenarios.is_empty():
 		capabilities.append("scenarios")
+	if is_frame_exact() and not capabilities.has("frame_exact"):
+		capabilities.append("frame_exact")
 	if not _replay_provider.is_empty():
 		capabilities.append_array(["freeform_recording", "replay"])
 		if _replay_provider["deterministic"]:
@@ -276,9 +316,7 @@ func _record_start(message: Dictionary) -> void:
 	var operation := _begin(op, "freeform")
 	if operation == null:
 		return
-	operation._state = "running"
-	operation._started_msec = Time.get_ticks_msec()
-	_send({"type": "started", "op": op})
+	_mark_started(operation)
 	_replay_provider["record_start"].call(operation)
 
 
@@ -309,14 +347,25 @@ func _start(op: String) -> void:
 	var operation := _operation
 	if operation == null or operation.id != op or operation.done or operation._state != "ready":
 		return
-	operation._state = "running"
-	operation._started_msec = Time.get_ticks_msec()
 	# "started" goes out before the game runs so its events follow it.
-	_send({"type": "started", "op": op})
+	_mark_started(operation)
 	if operation.kind == "scenario":
 		_scenarios[operation.scenario_id]["start"].call(operation)
 	else:
 		_replay_provider["replay_start"].call(operation)
+
+
+## Start the operation's clock and tell the controller. A frame-exact adapter
+## reports the frame that shows the operation's time zero: the current one.
+func _mark_started(operation: CappyOperation) -> void:
+	operation._state = "running"
+	operation._started_msec = Time.get_ticks_msec()
+	operation._started_frame = current_frame()
+	operation._frame_rate = _frame_rate
+	var started := {"type": "started", "op": operation.id}
+	if is_frame_exact():
+		started["frame"] = operation._started_frame
+	_send(started)
 
 
 func _stop(op: String) -> void:

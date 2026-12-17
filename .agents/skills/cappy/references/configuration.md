@@ -8,15 +8,15 @@
 | --- | --- | --- |
 | `schemaVersion` | yes | Always `1`. |
 | `project` | yes | `{ "id", "name" }`. The ID ties sessions and captures to this project. |
-| `game` | yes | `{ "command", "args", "cwd" }`. How to launch the game. Prefer absolute paths. |
+| `game` | yes | `{ "command", "args", "cwd", "env" }`. How to launch the game. Prefer absolute paths. `env` adds environment variables. |
 | `adapter` | no | `{ "host", "port", "requiredCapabilities" }`. The host must be loopback; `port: 0` picks a free port. |
-| `obs` | for capture | `{ "url", "passwordEnv", "scene", "switchScene" }`. |
+| `obs` | for OBS capture | `{ "url", "passwordEnv", "scene", "switchScene" }`. Not needed when every capture uses the movie recorder. |
 | `tools` | no | `{ "ffmpeg", "ffprobe" }` paths when they are not on PATH. |
 | `workspace` | no | `{ "root" }` to move the managed `.cappy/` folder. |
 | `presets` | no | Named capture presets (below). |
 | `defaultPreset` | no | Preset used when `--preset` is not given. Without one, a capture keeps only the master. |
 | `builds` | no | Named alternative launch commands (below). |
-| `timeouts` | no | `connectMs`, `readyMs`, `obsMs`, `processMs`. Raise `connectMs` for a slow first import. |
+| `timeouts` | no | `connectMs`, `readyMs`, `obsMs`, `processMs`, `livenessMs`. Raise `connectMs` for a slow first import and `processMs` for long movie encodes. `livenessMs` is how long the game may go without answering a heartbeat (6 s, or 5 minutes with the movie recorder). |
 
 ## OBS
 
@@ -56,6 +56,22 @@ A preset names the OBS scene to expect and the derivatives FFmpeg makes from eac
 - An anchor with no matching event fails with `DERIVATIVE_ANCHOR_UNRESOLVED`. Make an anchored derivative optional when only some scenarios emit its event.
 - `presentation.timeScale` (0.1 to 4) needs the game's `time_scale` capability; `presentation.camera` needs `alternate_cameras`.
 
+## Movie recorder (offline, frame-exact)
+
+A preset with `"recorder": { "kind": "movie", ... }` does not use OBS. The game renders every frame offline at a fixed rate, and Cappy keeps exactly the operation's frames, hashes each frame, and encodes `master.mp4` itself (H.264, bt709). Use it for motion graphics, backgrounds, and anything that must be identical on every run.
+
+```json
+"background": {
+  "recorder": { "kind": "movie", "fps": 30, "launchArgs": ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"], "lossless": true }
+}
+```
+
+- `launchArgs` go into the game launch before the first `--` of `game.args`. `{movieFile}`, `{movieDir}`, and `{fps}` are filled in; the example starts Godot's Movie Maker. Movie Maker needs a real renderer: no `--headless`, and an off-screen window position keeps it out of the way.
+- Options: `crf` (default 16) and `preset` for the master, `audio` (default true), and `lossless` (also keep `sequence.mkv`, lossless).
+- The game's adapter must advertise `frame_exact`; the Godot addon does whenever Movie Maker is on.
+- The manifest's `movie` section holds the frame rate, frame count, the game's frames, and a SHA-256 per frame. Two runs of a deterministic scenario give identical hashes.
+- `record --capture` stays on OBS. Long renders may need a larger `timeouts.processMs` for the encode.
+
 ## Builds
 
 ```json
@@ -64,7 +80,7 @@ A preset names the OBS scene to expect and the derivatives FFmpeg makes from eac
 }
 ```
 
-Each field a build gives replaces the base `game` field. Select one with `--build <name>` (`-b`) on `run`, `replay`, `record`, and `scenarios`; `base` means the plain `game`. `compare-builds` takes two build names directly.
+Each field a build gives replaces the base `game` field, and a build's `env` is merged over `game.env` (`"n64": { "env": { "LOOK": "n64" } }`). `CAPPY_ENDPOINT`, `CAPPY_SESSION_TOKEN`, and `CAPPY_FRAME_RATE` are Cappy's and cannot be set. Select a build with `--build <name>` (`-b`) on `run`, `replay`, `record`, and `scenarios`; `base` means the plain `game`. `compare-builds` takes two build names directly, and batch files name one per job.
 
 ## Workspace
 

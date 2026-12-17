@@ -1,8 +1,8 @@
 # Cappy Implementation Specification
 
 **Status:** Build-ready  
-**Version:** 0.3 (V1 plus the post-V1 increments in section 25)\
-**Date:** 2026-09-25  
+**Version:** 0.4 (V1 plus the post-V1 increments in sections 25 and 28)\
+**Date:** 2026-10-03  
 **Context:** [Context.md](Context.md)  
 **Decisions:** [ADR.md](ADR.md)  
 **Deferred work:** [Ideas.md](Ideas.md)  
@@ -18,7 +18,7 @@ It connects an instrumented game to a controller that can:
 - record freeform replayable sessions;
 - replay prior sessions;
 - receive semantic game events;
-- synchronize OBS recording with game lifecycle events;
+- synchronize OBS recording with game lifecycle events, or (post-V1) build a frame-exact master from frames the game renders offline;
 - create media derivatives with FFmpeg;
 - write inspectable manifests and hashes for every successful capture.
 
@@ -135,6 +135,12 @@ Secrets such as an OBS WebSocket password must be supplied through environment v
 
 Named builds (post-V1). `builds` maps a build name (same syntax as a preset name) to a `game` override: `{ "builds": { "v1": { "game": { "args": [...] } }, "v2": { "game": { "command": "...", "args": [...] } } } }`. Each field a build gives (`command`, `args`, `cwd`) replaces that field of the base `game`; the others come from the base. `run`, `replay`, `record`, and `scenarios` accept `--build <name>` (`-b`) to launch that build instead of the base game; an unknown name fails with `BUILD_NOT_FOUND` (exit 2) before anything launches. `doctor` checks the base game command and every build's command (check IDs `game` and `game.<name>`). Without `--build`, the base `game` is used, exactly as in V1.
 
+Game environment (post-V1). `game.env` adds environment variables to every launch of the game, over the environment Cappy runs in, and `builds.<name>.env` is merged over `game.env` for that build (a build may give only `env`). Keys are environment variable names. `CAPPY_ENDPOINT`, `CAPPY_SESSION_TOKEN`, and `CAPPY_FRAME_RATE`, compared case-insensitively, are set by Cappy for every launch and are rejected by validation. Environment values never appear in manifests or logs.
+
+Recorders (post-V1). A preset's optional `recorder` chooses how its master is made: `{ "kind": "obs" }`, the default when absent, or `{ "kind": "movie", "fps", "launchArgs", "crf", "preset", "audio", "lossless" }` (section 12.1). A movie preset may not set `scene`.
+
+Timeouts. `timeouts` holds `connectMs` (30 s), `readyMs` (60 s), `obsMs` (10 s), `processMs` (5 minutes, for each FFmpeg or ffprobe run, including the movie recorder's encode), and, post-V1, `livenessMs`: how long the adapter may go without answering a heartbeat. Without it, the liveness timeout is 6 s, or 5 minutes when the movie recorder captures. It must be at least 1 s.
+
 Configuration validation fails before launching capture work when a required field is invalid.
 
 ## 7. Managed workspace and ownership
@@ -207,6 +213,7 @@ Initial capability vocabulary:
 - `alternate_cameras`
 - `time_scale` (post-V1: presentation slower or faster than real time)
 - `telemetry`
+- `frame_exact` (post-V1: the game renders offline at a fixed frame rate and the adapter reports frame numbers; section 12.1)
 
 Unknown future capabilities must not crash an older controller; unsupported required capabilities block the requested operation.
 
@@ -308,7 +315,7 @@ A concrete file with:
 - Versioned JSON messages.
 - One Cappy controller coordinates one active game connection per capture job in V1.
 - Message schemas are validated at runtime.
-- Cappy is the listener; the game adapter connects as a client. A launched game receives `CAPPY_ENDPOINT` and a random per-launch `CAPPY_SESSION_TOKEN`, which it echoes in its hello. Connections without the token are turned away (local-session isolation, ADR-010).
+- Cappy is the listener; the game adapter connects as a client. A launched game receives `CAPPY_ENDPOINT` and a random per-launch `CAPPY_SESSION_TOKEN`, which it echoes in its hello. Connections without the token are turned away (local-session isolation, ADR-010). A game launched for the movie recorder also receives `CAPPY_FRAME_RATE`.
 - The adapter-facing message reference is [docs/protocol.md](docs/protocol.md).
 
 ### 9.2 Handshake
@@ -335,7 +342,7 @@ The protocol must support:
 - timeline/event emission;
 - completion/failure reporting;
 - replay payload handoff by bounded file reference or bounded encoded payload;
-- heartbeat/liveness sufficient to detect a dead adapter.
+- heartbeat/liveness sufficient to detect a dead adapter. Cappy pings every 2 s and drops an adapter that has not answered within the liveness timeout (`timeouts.livenessMs`, section 6) with `ADAPTER_UNRESPONSIVE`.
 
 Large replay payloads should use managed file references rather than unbounded JSON blobs.
 
@@ -344,6 +351,8 @@ Large replay payloads should use managed file references rather than unbounded J
 Cappy assigns/records receipt order. Adapter events include session-relative monotonic time when available. Wall-clock timestamps alone are insufficient for media synchronization.
 
 Capture timelines are placed on the master's clock, measured on the controller's monotonic clock. `t = 0` is the moment OBS confirmed recording (`RECORDING_STARTED`). The adapter's operation clock starts at its `started` acknowledgement, so adapter events are shifted by `adapterOffsetMs` (confirmed-recording to started). Cappy adds `SCENARIO_STARTED`/`REPLAY_STARTED`, `SCENARIO_COMPLETED`/`REPLAY_COMPLETED`, and `RECORDING_STOPPED` lifecycle events, and renumbers `seq` in receipt order. The manifest's `timing.sync` records the reference, the offset, and `uncertaintyMs`, the gap between requesting and confirming the recording, within which the true first frame lies. Raw adapter times remain recoverable as `t - adapterOffsetMs`.
+
+With the movie recorder (post-V1, section 12.1), the master's first frame is the operation's time zero and frame n starts at n * 1000 / fps ms. `timing.sync` is `{ "reference": "movie_frames", "adapterOffsetMs": 0, "uncertaintyMs": 0, "fps" }`. `RECORDING_STARTED` and `<LABEL>_STARTED` are at 0, adapter events keep their `t`, `<LABEL>_COMPLETED` and `RECORDING_STOPPED` are at the master's end (frame count * 1000 / fps), and every event with a reported frame carries `frame`, its master frame index (an additive, optional timeline-event field).
 
 Presented time (post-V1). Adapter event times are presented time: milliseconds of what is shown on screen since the operation started, which is the recorder's clock. When presentation runs at a time scale other than 1 (slow motion), an adapter still reports presented time, so anchors, clips, and comparisons line up with the master at any speed. An adapter may add the simulation time to the event payload (for example `simT`). Before this rule, presented and simulated time were the same.
 
@@ -367,7 +376,7 @@ It must:
 
 Cappy does not prescribe a universal replay implementation inside Godot. The fixture implementation may use deterministic inputs/state suitable for demonstrating the contract.
 
-V1 implementation: the addon is `adapters/godot/addons/cappy/` (autoload `Cappy`; API documented in `adapters/godot/README.md`). It stays inert unless launched by Cappy, validates scenario parameters against their specs before the game's own validation hook, sends `started` before invoking the game so events follow it, and quits a Cappy-launched game when the controller disconnects. Scripts use `preload` rather than `class_name` so a freshly assembled project runs without an editor import. The demo (`fixtures/godot-demo`) derives every event time from the 60 Hz physics tick. Because Godot cannot load files outside its project, `scripts/assemble-godot-demo.mjs` combines the demo and addon into a runnable directory.
+V1 implementation: the addon is `adapters/godot/addons/cappy/` (autoload `Cappy`; API documented in `adapters/godot/README.md`). It stays inert unless launched by Cappy, validates scenario parameters against their specs before the game's own validation hook, sends `started` before invoking the game so events follow it, and quits a Cappy-launched game when the controller disconnects. Scripts use `preload` rather than `class_name` so a freshly assembled project runs without an editor import. The demo (`fixtures/godot-demo`) derives every event time from the 60 Hz physics tick. Post-V1, when Movie Maker is on (`Engine.get_write_movie_path()` is set), the addon is frame-exact: it advertises `frame_exact`, stamps `started`, events, and `completed` with `Engine.get_process_frames()` (measured equal to Movie Maker's file index for the frame drawn in that main-loop iteration, Godot 4.7.2), takes its frame rate from `CAPPY_FRAME_RATE` (else `editor/movie_writer/fps`), and `elapsed_msec()` counts rendered frames instead of wall-clock time. Because Godot cannot load files outside its project, `scripts/assemble-godot-demo.mjs` combines the demo and addon into a runnable directory.
 
 ## 11. CLI contract
 
@@ -424,7 +433,7 @@ Every long flag has a whole-token shorthand:
 | `--min-ssim <score>` | `-ms` | `--build <name>` | `-b` |
 | `--min-frame-ssim <score>` | `-mfs` | `--max-drift-ms <ms>` | `-mdm` |
 | `--require-same-events` | `-rse` | `--format <format>` | `-fo` |
-| `--out <path>` | `-o` | | |
+| `--out <path>` | `-o` | `--keep-going` | `-kg` |
 
 ### 11.2 `cappy doctor`
 
@@ -471,13 +480,17 @@ Workflow:
 
 A failure before successful recording must not create a successful capture. Partial data remains clearly marked failed/cancelled for diagnostics.
 
+With a movie preset (section 12.1), steps 2, 8, 11, and 12 are the movie recorder's: no OBS preflight, the game renders from launch, and the master is built from the frames the adapter reports.
+
+`--no-capture` (post-V1) runs steps 1 and 3 to 7, starts the scenario, and waits for completion without any recorder or media tools, with the preset's presentation and required capabilities. The scenario session is stored with status `completed`, `failed`, or `cancelled` and its `timeline.json`; no capture, take, or manifest is made, and `--take` is refused (`USAGE_INVALID`). The result is `{ captured: false, sessionId, scenario, status, events, timeline, log }`. It holds a run lock while the session is active.
+
 Scenario parameters are passed as repeated `--param key=value`, parsed and validated against the adapter-registered schema (type, enum, range, required), with schema defaults applied. `--preset` selects a capture preset (default: `defaultPreset`, or an empty implicit preset when none is configured).
 
 ### 11.5 `cappy record`
 
 Starts a freeform session and asks the adapter to record replay data.
 
-Default V1 behavior does **not** require OBS recording. Optional `--capture` runs the OBS master-capture path concurrently.
+Default V1 behavior does **not** require OBS recording. Optional `--capture` runs the OBS master-capture path concurrently. Live play is real time, so `--capture` always records with OBS; a movie preset fails with `USAGE_INVALID`.
 
 The operation ends when the developer requests stop, the adapter reports completion, or a fatal failure occurs.
 
@@ -638,6 +651,20 @@ Exports a timeline for other tools, without Cappy depending on them.
 - With `--out <path>` (relative to the project directory), Cappy writes a new file there. It never overwrites (`EXPORT_TARGET_EXISTS`, exit 1). The file is the user's, not managed, and Cappy never deletes it.
 - The published JSON Schemas, `docs/schemas/timeline-event.schema.json` and `docs/schemas/timeline-export.schema.json`, are generated from the runtime schemas. A test fails if the committed files differ from the generated ones.
 
+### 11.11 `cappy batch <file.json>` (post-V1)
+
+```text
+cappy batch <file.json> [--keep-going] [--out <path>]
+```
+
+Runs capture jobs one after another (ADR-031). The file, relative to the project, is a JSON array of jobs or `{ "batchVersion"?: 1, "continueOnFailure"?: false, "defaults"?: { "preset"?, "build"?, "params"? }, "jobs": [...] }`. A job is `{ "name"?, "scenario", "params"?, "preset"?, "build"? }` or `{ "name"?, "session", "preset"?, "build"? }`. A job without its own `preset` or `build` takes the default; its `params` are merged over the default params.
+
+- Before anything launches, the file must parse and validate (`BATCH_INVALID`, exit 2), and every job's preset and build must exist (`PRESET_NOT_FOUND`, `BUILD_NOT_FOUND`, exit 2). `--param`, `--preset`, `--build`, `--take`, and `--no-capture` are refused (`BATCH_INVALID`).
+- Each job is the standalone command: a scenario job is `cappy run <scenario>` with its params as `--param`, and a session job is `cappy replay <session>`, each with its own correlation ID, take, manifest, log, and run lock.
+- The first failed job stops the batch, and the jobs after it are `skipped`, unless `--keep-going` (`-kg`) or `continueOnFailure` is set. A cancelled job always stops it.
+- The result is the summary: `batchVersion`, `file`, `continueOnFailure`, `startedAt`, `endedAt`, `counts` (`total`, `succeeded`, `failed`, `cancelled`, `skipped`), and per job its index, name, kind, source, params, preset, build, status, exit code, capture ID, take, manifest, warnings, and error. Exit 0 when every job succeeded; otherwise exit 1 with `BATCH_INCOMPLETE`, or 130 when a job was cancelled.
+- `--out <path>` also writes the summary as a new file relative to the project. It is the user's, never managed, and never overwritten (`EXPORT_TARGET_EXISTS`).
+
 ## 12. OBS integration
 
 Use OBS WebSocket.
@@ -672,6 +699,29 @@ V1 implementation rules:
 - The master is the path OBS reports from `StopRecord` (or its `RecordStateChanged` event). It must be an absolute path to a regular, non-empty file modified after the recording was requested, with a size that has stopped changing.
 - The verified master was produced by a recording Cappy started, so Cappy moves it into the managed workspace (`captures/<capture-id>/master.<ext>`, or `sessions/<session-id>/master.<ext>` for `record --capture`) and registers it with SHA-256 and size. Cappy does not redirect OBS output directories, because that would change OBS configuration.
 - On cancellation or failure after recording started, Cappy stops the recording it started. Partial OBS output from a failed stop is left where OBS wrote it.
+
+### 12.1 Movie recorder (post-V1)
+
+A preset with `"recorder": { "kind": "movie", ... }` makes its master offline and frame-exact (ADR-029). It applies to `run`, `replay`, and batch jobs.
+
+Configuration: `fps` (integer, 1 to 240, required); `launchArgs` (default `[]`); `crf` (0 to 51, default 16) and `preset` (x264, default `medium`) for the master; `audio` (default `true`); `lossless` (default `false`).
+
+Launch. Cappy creates `captures/<capture-id>/.movie/` and launches the game with the preset's `launchArgs` inserted before the first `--` in `game.args`, or appended when there is none. In those and in `game.args`, `{movieFile}` becomes the absolute path `<.movie>/frame.png`, `{movieDir}` the directory, and `{fps}` the frame rate. At least one argument must name `{movieFile}` or `{movieDir}`, and a launch that is not a movie capture may not use the tokens; both are `CONFIG_INVALID` (exit 3) before anything launches. The game's environment also gets `CAPPY_FRAME_RATE`. The game writes frame n as `frame<n as 8 digits>.png` beside the movie file and may write `frame.wav`, with frame n's audio starting at sample n * rate / fps. OBS is neither checked nor used; FFmpeg and ffprobe are always required.
+
+Frames. After the handshake the adapter must advertise `frame_exact` (`CAPABILITY_MISSING` otherwise). Its `started` carries the frame that shows the operation's time zero, each event the frame that first shows it, and `completed` the first frame after the operation; a missing start or end frame fails with `MOVIE_FRAMES_UNREPORTED`, and an end not after the start with `MOVIE_FRAMES_INVALID`. The operation's frames are [start, end).
+
+Processing. When the operation completes, Cappy disconnects and gives the game 30 s to quit, so its frames and audio are complete. Then:
+
+1. Every frame in [start, end) must exist (`MOVIE_FRAMES_MISSING`) and be a PNG of one size with an even width and height (`MOVIE_FRAMES_INVALID`).
+2. Five frames spread from first to last are checked for blankness: a 64x36 greyscale thumbnail with a standard deviation under 2. All blank fails with `MOVIE_FRAMES_BLANK`; a blank first or last frame is a warning.
+3. Each frame's decoded pixels, as 8-bit RGBA, are hashed with SHA-256 (FFmpeg's `framehash`), in order.
+4. The master, `master.mp4`, is encoded from exactly those frames: H.264 high profile, yuv420p, bt709 primaries, transfer, and matrix in limited range (converted and tagged), constant `fps`, bit-exact flags, and, when `audio` is on and `frame.wav` is readable, the audio samples of the same frames as AAC (an unreadable WAV is a warning). ffprobe, counting frames, must read back exactly the frame count, size, codec, pixel format, `fps/1` rate, and bt709 tags (`MOVIE_ENCODE_FAILED` otherwise, as is any FFmpeg failure or timeout under `timeouts.processMs`). It is published as the `master` artifact, with `source.tool` `ffmpeg`, `durationMs` = frame count * 1000 / fps, and the frame size.
+5. With `lossless`, `sequence.mkv` (FFV1, all intra) is encoded from the same frames, and its decoded frames must hash identically, or it fails with `MOVIE_ENCODE_FAILED`. It is published as the `sequence` artifact.
+6. Derivatives follow as for any master, against the frame-exact timeline (section 9.4).
+
+The scratch directory is removed when the job ends, whatever its outcome; frames are never managed files. Partial encodes are written as `.master.<uuid>.partial.mp4` (or `.sequence.…`) and removed on failure.
+
+The manifest gains `movie`: `fps`, `sourceFrames` (`start`, `end`), `frameCount`, `width`, `height`, `audio`, and `frameHashes` (`algorithm: "sha256"`, `pixelFormat: "rgba"`, and one hash per frame); validation requires one hash per frame. It has no `tooling.obs`. The command result carries `recorder` (`obs` or `movie`) and, for movie captures, `movie` without the hashes. The liveness timeout defaults to 5 minutes for these launches.
 
 ## 13. FFmpeg integration
 
@@ -754,7 +804,7 @@ Cappy adds the capabilities these keys require to the preset's required capabili
 
 ## 15. Artifact manifest
 
-Each successful capture writes a versioned JSON manifest.
+Each successful capture writes a versioned JSON manifest. Post-V1 additions are additive and optional within manifest version 1: `timing.sync.reference` may be `movie_frames` with `fps`, timeline events may carry `frame`, and a movie capture has a `movie` section (section 12.1).
 
 Required categories:
 
@@ -938,7 +988,7 @@ Opt-in/local smoke tests cover:
 
 The normal automated suite must not require OBS GUI availability.
 
-V1 switches: `CAPPY_REAL_TOOLS=1` enables the real FFmpeg/ffprobe and headless Godot tests; `CAPPY_OBS_SMOKE=1` with `CAPPY_OBS_SCENE` (and optionally `CAPPY_OBS_URL`, `CAPPY_OBS_PASSWORD`) enables the real OBS capture. `npm run model:check` validates `docs/system-model.dot` with Graphviz and `npm run model:render` writes the derived `docs/system-model.svg`. Both use Graphviz compiled to WebAssembly (`@hpcc-js/wasm-graphviz`, a pinned dev dependency), so no system install is needed on any host; Graphviz is a documentation tool, never a runtime dependency. Per-host results are recorded in `docs/acceptance.md`; `scripts/acceptance/windows-ctrl-c.ps1` checks console Ctrl+C cancellation on Windows from an interactive console.
+V1 switches: `CAPPY_REAL_TOOLS=1` enables the real FFmpeg/ffprobe and headless Godot tests (post-V1, adding `CAPPY_GODOT_MOVIE=1` also runs Godot Movie Maker under the movie recorder, which needs a desktop session because Movie Maker needs a real renderer); `CAPPY_OBS_SMOKE=1` with `CAPPY_OBS_SCENE` (and optionally `CAPPY_OBS_URL`, `CAPPY_OBS_PASSWORD`) enables the real OBS capture. `npm run model:check` validates `docs/system-model.dot` with Graphviz and `npm run model:render` writes the derived `docs/system-model.svg`. Both use Graphviz compiled to WebAssembly (`@hpcc-js/wasm-graphviz`, a pinned dev dependency), so no system install is needed on any host; Graphviz is a documentation tool, never a runtime dependency. Per-host results are recorded in `docs/acceptance.md`; `scripts/acceptance/windows-ctrl-c.ps1` checks console Ctrl+C cancellation on Windows from an interactive console.
 
 ## 23. Fixture quality bar
 
@@ -982,6 +1032,8 @@ A second batch was promoted the same day (ADR-017 to ADR-022; tickets CAP-017 to
 - `cappy timeline export` with published JSON Schemas (section 11.10);
 - presentation parameters for replays, with slow motion and alternate cameras in the Godot adapter and demo (sections 9.4 and 14);
 - Linux as a supported host, with OBS capture unverified (section 21).
+
+A third batch, frame-exact capture, was added on 2026-10-03 (section 28).
 
 ## 26. Uppercut Labs ownership and npm distribution
 
@@ -1252,3 +1304,21 @@ branded prompts. Verify the final film's decoded frames, dimensions and duration
 a source composition alone does not establish a delivered video. Record release
 availability separately from source completion and do not advertise unpublished
 local MCP functionality as available in the registry.
+
+## 28. Frame-exact capture (post-V1)
+
+**Status:** Implemented on 2026-10-03 as release candidate 0.2.0, and merged onto 1.0.3 on 2026-12-17 (not published).
+**Decisions:** ADR-029 to ADR-031.
+**Tickets:** CAP-036 to CAP-041.
+
+Driven by a consumer that renders motion graphics and moving backgrounds from a large Godot world, where every frame must be rendered and identical on every run, however long it takes:
+
+- the movie recorder, an offline, frame-exact alternative to OBS chosen per preset (section 12.1);
+- the `frame_exact` capability and frame numbers in `started`, `event`, and `completed` (sections 8 and 9.4, and [docs/protocol.md](docs/protocol.md));
+- the Godot addon's frame clock under Movie Maker (section 10);
+- `timeouts.livenessMs`, with a 5-minute default for movie captures (sections 6 and 9.3);
+- `cappy run --no-capture` (section 11.4);
+- `game.env` and per-build `env` (section 6);
+- `cappy batch` (section 11.11).
+
+They keep every V1 rule on ownership, safety, and engine neutrality: the shared packages know nothing about any engine, so engine flags live in the project's `launchArgs`. Real OBS behavior is unchanged, and existing configurations and manifests stay valid.

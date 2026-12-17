@@ -95,7 +95,9 @@ async function waitForSession(project, timeoutMs) {
 try {
   if (tarball === undefined) {
     const packOutput = await checkedNpm(["pack", "--json", "--pack-destination", scratch, packageDir], { cwd: root });
-    const [packed] = jsonResult(packOutput.stdout, "npm pack");
+    // npm 11 reports an array of packed packages; npm 12 an object keyed by package name.
+    const report = jsonResult(packOutput.stdout, "npm pack");
+    const [packed] = Array.isArray(report) ? report : Object.values(report ?? {});
     assert(typeof packed?.filename === "string", "npm pack did not report a tarball filename");
     tarball = path.join(scratch, packed.filename);
   }

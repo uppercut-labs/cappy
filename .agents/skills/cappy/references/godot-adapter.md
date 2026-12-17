@@ -78,6 +78,10 @@ func _start_boss(op: CappyOperation) -> void:
 - `t_msec` is **simulation time in milliseconds since the operation started**, not wall-clock time. Derive it from the game's fixed tick (`tick * 1000.0 / 60.0`) so the same input gives the same timeline. `op.elapsed_msec()` is a fallback for games without a simulation clock.
 - Use stable UPPER_SNAKE names and small dictionary payloads. Presets can filter on payload fields with `where`.
 
+## Movie Maker (frame-exact capture)
+
+When the game runs with Movie Maker (`Engine.get_write_movie_path()` is set), the addon advertises `frame_exact` and stamps its messages with Movie Maker frame numbers, so Cappy's movie recorder can keep exactly the operation's frames. Nothing changes in your scenario code: time events by your simulation tick, or with `op.elapsed_msec()`, which counts rendered frames while Movie Maker runs. `op.elapsed_frames()`, `Cappy.current_frame()`, `Cappy.frame_rate()`, and `Cappy.is_frame_exact()` expose the frame clock. Frame N is the frame drawn at the end of the main-loop iteration in which `Engine.get_process_frames()` is N. Avoid wall-clock time, unseeded randomness, and anything else that differs between runs, or the frames will too.
+
 ## Freeform recording and replay
 
 ```gdscript

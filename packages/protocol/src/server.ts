@@ -19,6 +19,8 @@ export const LOOPBACK_HOSTS = ["127.0.0.1", "::1", "localhost"] as const;
 /** Environment variables a launched game reads to find and authenticate to Cappy. */
 export const ENDPOINT_ENV = "CAPPY_ENDPOINT";
 export const TOKEN_ENV = "CAPPY_SESSION_TOKEN";
+/** Set only for the movie recorder: the fixed frame rate the game renders at (SPEC 12.1). */
+export const FRAME_RATE_ENV = "CAPPY_FRAME_RATE";
 
 export interface AdapterServerOptions {
   /** Loopback host to bind. Defaults to 127.0.0.1; anything else is refused. */

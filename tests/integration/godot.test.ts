@@ -172,3 +172,66 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
     },
   );
 });
+
+/*
+ * Godot Movie Maker under the movie recorder. Opt-in with CAPPY_REAL_TOOLS=1
+ * and CAPPY_GODOT_MOVIE=1: Movie Maker needs a real renderer, so Godot opens
+ * a window (placed off-screen), which headless hosts cannot do.
+ */
+describe.runIf(godot !== undefined && process.env["CAPPY_GODOT_MOVIE"] === "1")("Godot Movie Maker", { timeout: 180_000 }, () => {
+  let demo: string;
+  let harness: Harness;
+
+  beforeAll(async () => {
+    const { assembleGodotDemo } = (await import(path.join(repoRoot, "scripts/assemble-godot-demo.mjs"))) as {
+      assembleGodotDemo: (destination: string) => string;
+    };
+    const holder = await createHarness("cappy-godot-movie-demo-");
+    demo = assembleGodotDemo(path.join(holder.project, "demo"));
+  });
+
+  afterAll(async () => {
+    await import("node:fs/promises").then(({ rm }) => rm(path.dirname(demo), { recursive: true, force: true }));
+  });
+
+  beforeEach(async () => {
+    harness = await createHarness("cappy-godot-movie-");
+    await configure(harness, {}, {
+      project: { id: "godot-demo", name: "Cappy Godot Demo" },
+      obs: undefined,
+      tools: {},
+      game: { command: godot, args: ["--path", demo, "--position", "-10000,-10000"] },
+      presets: {
+        movie: {
+          recorder: { kind: "movie", fps: 30, lossless: true, launchArgs: ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"] },
+          derivatives: [{ kind: "still", role: "settled", options: { at: { event: "SETTLED" } } }],
+        },
+      },
+      timeouts: { connectMs: 60_000, readyMs: 30_000, processMs: 120_000 },
+    });
+  });
+
+  afterEach(async () => {
+    await disposeHarness(harness);
+  });
+
+  it("renders the demo scenario frame-exactly, with identical frames every time", async () => {
+    const first = await runCli(harness, ["run", "orb_launch", "-pa", "power=4", "-p", "movie"]);
+    expect(first.code, JSON.stringify(first.result["error"])).toBe(0);
+    const second = await runCli(harness, ["run", "orb_launch", "-pa", "power=4", "-p", "movie"]);
+    expect(second.code, JSON.stringify(second.result["error"])).toBe(0);
+    const manifestOf = async (data: Record<string, any>) => JSON.parse(await readFile(path.join(harness.project, ".cappy", data["manifest"]), "utf8")) as Record<string, any>;
+    const [a, b] = await Promise.all([manifestOf(first.result["data"]), manifestOf(second.result["data"])]);
+    expect(a["build"]["capabilities"]).toContain("frame_exact");
+    expect(a["movie"]).toMatchObject({ fps: 30, width: 960, height: 540 });
+    expect(b["movie"]["frameCount"]).toBe(a["movie"]["frameCount"]);
+    expect(b["movie"]["frameHashes"]["frames"]).toEqual(a["movie"]["frameHashes"]["frames"]);
+    // The demo times events by its 60 Hz tick, two per frame, so every event lands on its frame exactly.
+    const events = (a["timing"]["timeline"] as { source: string; type: string; t: number; frame?: number }[]).filter((event) => event.source === "adapter");
+    expect(events[0]).toMatchObject({ type: "LAUNCH", t: 0, frame: 0 });
+    for (const event of events) {
+      expect(Math.abs(event.t - (event.frame ?? 0) * (1000 / 30))).toBeLessThan(1000 / 30);
+    }
+    expect(a["result"]["warnings"]).toEqual([]);
+  });
+});

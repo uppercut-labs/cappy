@@ -17,10 +17,29 @@ const idSchema = z
 
 const nonEmpty = z.string().trim().min(1);
 
+/**
+ * Environment variables Cappy sets for every launched game. Configuration may
+ * not override them: they carry the endpoint, the per-launch token, and the
+ * movie recorder's frame rate.
+ */
+export const RESERVED_GAME_ENV = ["CAPPY_ENDPOINT", "CAPPY_SESSION_TOKEN", "CAPPY_FRAME_RATE"] as const;
+
+const envSchema = z
+  .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "use an environment variable name"), z.string())
+  .superRefine((env, ctx) => {
+    for (const name of Object.keys(env)) {
+      if ((RESERVED_GAME_ENV as readonly string[]).includes(name.toUpperCase())) {
+        ctx.addIssue({ code: "custom", path: [name], message: `${name} is set by Cappy for every launch and cannot be configured` });
+      }
+    }
+  });
+
 const gameSchema = z.strictObject({
   command: nonEmpty,
   args: z.array(z.string()).default([]),
   cwd: nonEmpty.optional(),
+  /** Extra environment for the game, over the environment Cappy runs in. */
+  env: envSchema.optional(),
 });
 
 /** A named build overrides these fields of the base `game` (SPEC 6, ADR-019). */
@@ -76,6 +95,39 @@ const toolsSchema = z.strictObject({
 
 export const DERIVATIVE_KINDS = ["mp4", "clip", "thumbnail", "still"] as const;
 
+/** x264 speed presets, for the movie recorder's master and the H.264 derivatives. */
+export const X264_PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"] as const;
+
+/**
+ * How a preset records its master (SPEC 12, 12.1). `obs` (the default) records
+ * in real time through OBS. `movie` has the game render every frame offline at
+ * a fixed frame rate; Cappy trims the frames to the operation and encodes the
+ * master, so the timeline is exact.
+ */
+export const recorderSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("obs") }),
+  z.strictObject({
+    kind: z.literal("movie"),
+    /** Frames per second the game renders and the master plays at. */
+    fps: z.int().min(1).max(240),
+    /** x264 quality of the master; lower is better. */
+    crf: z.int().min(0).max(51).default(16),
+    preset: z.enum(X264_PRESETS).default("medium"),
+    /** Mux the game's trimmed audio (`frame.wav`) into the master when it wrote some. */
+    audio: z.boolean().default(true),
+    /** Also keep the trimmed frames losslessly, as `sequence.mkv` (FFV1). */
+    lossless: z.boolean().default(false),
+    /**
+     * Arguments added to the game launch, before its first `--` (or at the
+     * end), with movie tokens substituted. They tell the game to render
+     * offline into `{movieFile}` at `{fps}`.
+     */
+    launchArgs: z.array(z.string()).default([]),
+  }),
+]);
+export type RecorderConfig = z.output<typeof recorderSchema>;
+export type MovieRecorderConfig = Extract<RecorderConfig, { kind: "movie" }>;
+
 const derivativeSchema = z.strictObject({
   kind: z.enum(DERIVATIVE_KINDS),
   /** Role recorded in the manifest, unique within a preset. */
@@ -92,6 +144,8 @@ const presetSchema = z
     requiredCapabilities: z.array(capabilityNameSchema).default([]),
     /** Game-side presentation parameters, passed only when the adapter supports them. */
     presentation: z.record(z.string(), z.unknown()).default({}),
+    /** How the master is recorded; OBS when absent. */
+    recorder: recorderSchema.optional(),
   })
   .superRefine((preset, ctx) => {
     const { timeScale, camera } = preset.presentation;
@@ -100,6 +154,9 @@ const presetSchema = z
     }
     if (camera !== undefined && (typeof camera !== "string" || camera.trim() === "")) {
       ctx.addIssue({ code: "custom", path: ["presentation", "camera"], message: "use an adapter-defined camera name" });
+    }
+    if (preset.recorder?.kind === "movie" && preset.scene !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["scene"], message: "scene is an OBS setting; a preset with the movie recorder does not use OBS" });
     }
     const seen = new Set<string>();
     preset.derivatives.forEach((derivative, index) => {
@@ -114,8 +171,19 @@ const timeoutsSchema = z.strictObject({
   connectMs: z.int().positive().default(30_000),
   readyMs: z.int().positive().default(60_000),
   obsMs: z.int().positive().default(10_000),
+  /** Each FFmpeg or ffprobe run, including the movie recorder's master encode. */
   processMs: z.int().positive().default(300_000),
+  /**
+   * How long the adapter may go without answering a heartbeat before it is
+   * dropped. Defaults to 6 s, or 5 minutes with the movie recorder, whose
+   * frames can take far longer than real time to render.
+   */
+  livenessMs: z.int().min(1_000).optional(),
 });
+
+/** Default liveness timeouts (SPEC 9.3): real-time recording, and the offline movie recorder. */
+export const DEFAULT_LIVENESS_MS = 6_000;
+export const DEFAULT_MOVIE_LIVENESS_MS = 300_000;
 
 export const configSchema = z
   .strictObject({
@@ -127,8 +195,11 @@ export const configSchema = z
     obs: obsSchema.optional(),
     tools: toolsSchema.default({}),
     presets: z.record(idSchema, presetSchema).default({}),
-    /** Named game launch overrides, selected with `--build <name>`. */
-    builds: z.record(idSchema, z.strictObject({ game: gameOverrideSchema })).default({}),
+    /**
+     * Named game launch overrides, selected with `--build <name>`. Each `game`
+     * field replaces the base's; `env` is merged over `game.env`.
+     */
+    builds: z.record(idSchema, z.strictObject({ game: gameOverrideSchema.default({}), env: envSchema.optional() })).default({}),
     defaultPreset: idSchema.optional(),
     timeouts: timeoutsSchema.prefault({}),
   })
@@ -185,7 +256,73 @@ export function selectBuild(config: CappyConfig, name: string | undefined): Resu
       }),
     );
   }
-  return ok({ ...config, game: { ...config.game, ...build.game } });
+  const env = build.env === undefined ? config.game.env : { ...config.game.env, ...build.env };
+  return ok({ ...config, game: { ...config.game, ...build.game, ...(env === undefined ? {} : { env }) } });
+}
+
+/** The recorder a preset uses: OBS unless it names another. */
+export function recorderOf(preset: Pick<CapturePreset, "recorder">): RecorderConfig {
+  return preset.recorder ?? { kind: "obs" };
+}
+
+/** The heartbeat timeout for a launch: `timeouts.livenessMs`, or the recorder's default. */
+export function livenessTimeout(config: CappyConfig, recorder: RecorderConfig["kind"] = "obs"): number {
+  return config.timeouts.livenessMs ?? (recorder === "movie" ? DEFAULT_MOVIE_LIVENESS_MS : DEFAULT_LIVENESS_MS);
+}
+
+/** Template tokens the movie recorder substitutes in game arguments (SPEC 12.1). */
+export const MOVIE_TOKENS = ["{movieFile}", "{movieDir}", "{fps}"] as const;
+
+/** Where and how fast a game launched for the movie recorder writes its frames. */
+export interface MovieLaunch {
+  /** Absolute path of the movie, `<movieDir>/frame.png`; frame n is written as `frame<n as 8 digits>.png`. */
+  readonly movieFile: string;
+  /** Absolute directory that holds the frames. */
+  readonly movieDir: string;
+  readonly fps: number;
+  /** The recorder's `launchArgs`, before substitution. */
+  readonly launchArgs: readonly string[];
+}
+
+function usesMovieToken(arg: string): boolean {
+  return MOVIE_TOKENS.some((token) => arg.includes(token));
+}
+
+/**
+ * The game's launch arguments (SPEC 12.1). Without a movie launch, an
+ * argument that uses a movie token is a configuration error. With one, the
+ * recorder's `launchArgs` go before the first `--` of the game's arguments
+ * (or at the end), and tokens are substituted in both. One of them must name
+ * `{movieFile}` or `{movieDir}`, or nothing would tell the game where to
+ * write its frames.
+ */
+export function gameArguments(game: CappyConfig["game"], movie?: MovieLaunch): Result<string[]> {
+  if (movie === undefined) {
+    const used = game.args.find(usesMovieToken);
+    if (used !== undefined) {
+      return err(
+        cappyError("CONFIG_INVALID", `game argument "${used}" uses a movie token, which only the movie recorder provides`, "config.game", {
+          details: { argument: used, tokens: [...MOVIE_TOKENS], hint: "put the arguments in the movie preset's recorder.launchArgs" },
+          retryable: false,
+        }),
+      );
+    }
+    return ok([...game.args]);
+  }
+  const separator = game.args.indexOf("--");
+  const template =
+    separator === -1 ? [...game.args, ...movie.launchArgs] : [...game.args.slice(0, separator), ...movie.launchArgs, ...game.args.slice(separator)];
+  if (!template.some((arg) => arg.includes("{movieFile}") || arg.includes("{movieDir}"))) {
+    return err(
+      cappyError("CONFIG_INVALID", "the movie recorder needs the game to write its frames: name {movieFile} or {movieDir} in recorder.launchArgs or game.args", "config.game", {
+        details: { tokens: [...MOVIE_TOKENS] },
+        retryable: false,
+      }),
+    );
+  }
+  return ok(
+    template.map((arg) => arg.replaceAll("{movieFile}", movie.movieFile).replaceAll("{movieDir}", movie.movieDir).replaceAll("{fps}", String(movie.fps))),
+  );
 }
 
 /** Validate an already-parsed configuration object. */

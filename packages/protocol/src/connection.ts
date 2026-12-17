@@ -29,6 +29,8 @@ export interface OperationOutcome {
   readonly result?: Readonly<Record<string, unknown>>;
   readonly replay?: ReplayHandoff;
   readonly events: readonly TimelineEvent[];
+  /** frame_exact adapters: the first frame after the operation (its frames are [startedFrame, completedFrame)). */
+  readonly completedFrame?: number;
 }
 
 export interface HeartbeatOptions {
@@ -76,6 +78,7 @@ export class AdapterOperation {
   private readonly timeline: TimelineEvent[] = [];
   private readonly settled = new Deferred<Result<OperationOutcome>>();
   private waiter: { expect: "ready" | "started"; deferred: Deferred<Result<void>>; timer: NodeJS.Timeout } | undefined;
+  private reportedStartFrame: number | undefined;
 
   /** Resolves once the operation completes, fails, or is cancelled. */
   readonly completion: Promise<Result<OperationOutcome>> = this.settled.promise;
@@ -94,6 +97,11 @@ export class AdapterOperation {
 
   get events(): readonly TimelineEvent[] {
     return this.timeline;
+  }
+
+  /** frame_exact adapters: the frame that shows the operation's time zero, from its `started`. */
+  get startedFrame(): number | undefined {
+    return this.reportedStartFrame;
   }
 
   /** Begin a prepared scenario or replay and wait for the adapter to confirm. */
@@ -152,6 +160,7 @@ export class AdapterOperation {
           return this.violation(`"started" is not valid in state "${this.currentState}"`);
         }
         this.currentState = "running";
+        this.reportedStartFrame = message.frame;
         return this.acknowledge("started");
       case "event":
         this.timeline.push({
@@ -162,6 +171,7 @@ export class AdapterOperation {
           type: message.event,
           ...(message.durationMs === undefined ? {} : { durationMs: message.durationMs }),
           ...(message.payload === undefined ? {} : { payload: message.payload }),
+          ...(message.frame === undefined ? {} : { frame: message.frame }),
           correlationId: this.correlationId,
         });
         return;
@@ -177,6 +187,7 @@ export class AdapterOperation {
             ...(message.result === undefined ? {} : { result: message.result }),
             ...(message.replay === undefined ? {} : { replay: message.replay }),
             events: this.timeline,
+            ...(message.frame === undefined ? {} : { completedFrame: message.frame }),
           }),
         );
       case "failed":

@@ -224,7 +224,30 @@ retained the tested artifact and skipped publication. The first hosted Windows
 package check exposed GNU tar's drive-letter parsing under Git Bash; using the
 archive basename with its directory as the working directory fixed the check.
 
+## Frame-exact capture (2026-10-03, CAP-036 to CAP-041)
+
+Windows 11 Pro (10.0.26200), x64, Node.js 25.0.0, npm 12.1.0, FFmpeg 6.0 (gyan.dev essentials), Godot 4.7.2.stable.official (Forward+ on Vulkan, NVIDIA RTX 4090). No OBS was used or needed.
+
+Godot Movie Maker frame numbering was measured with a probe project that painted each frame with `Engine.get_process_frames()` and `Engine.get_frames_drawn()` (read in `_process`) and the process-frame count seen in `_physics_process`, at 30 and 60 fps, launched through Node with a hidden, off-screen window. Every `frameN.png` decoded to N in all three channels: Movie Maker writes the frame drawn in main-loop iteration N as file N, which is what the addon reports. `OS.get_cmdline_args()` does not include engine flags such as `--fixed-fps`. At 30 fps Movie Maker wrote 48 kHz audio, 1600 samples per frame.
+
+End to end, through the built CLI (`node packages/cli/bin/cappy.js`) with the assembled demo, `game.args` `["--path", "<demo>", "--position", "-10000,-10000"]`, and a preset with `recorder: { kind: "movie", fps: 30, lossless: true, launchArgs: ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"] }` plus still, clip, and mp4 derivatives:
+
+| Run | Tree | Game frames | Master frames | SHA-256 of the 69 frame hashes | Master SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `run orb_launch -pa power=4` #1 | before the 0.2.0 bump | 4-72 | 69 (2300 ms, 960x540) | `fd2284f6c8fda39cb3ed4edcaec2149c5becc9c0b641f00cddba8e54500649d7` | `3e5b8383e1878c20…` |
+| #2 | before the 0.2.0 bump | 5-73 | 69 | same | same |
+| #1 | 0.2.0 | 5-73 | 69 | same | `12a6862908fdfd6781a4571668ee7f1313931e8972c761105e9e08186449e291` |
+| #2 | 0.2.0 | 5-73 | 69 | same | same |
+
+In every run the first frame's pixel hash is `c32504b95bc5d54fc19793022f8a0b6150a13bb36e0457c15d001f8476323ac2` and the last frame's is `aee9c3737f2fec76aa4357063b118db82f6c535d2177120bce6e9bdb2fc7a9f8`. The master read back as h264 High, yuv420p, tv range, bt709 primaries, transfer, and matrix, 30/1, 69 frames, with 48 kHz AAC. The timeline: `LAUNCH` at 0 ms (frame 0), `BOUNCE` at 1166.67 ms (frame 35), 1800 (54), 2133.33 (64), and 2300 (69), and `SETTLED` at 2300 (69), with no clock warnings. The lossless sequence decoded to the same hashes, and the scratch frames were gone afterwards.
+
+A batch (`cappy batch jobs.json --out summary.json`) with a movie scenario job (`orb_launch` at power 2 and gravity 0.5: 99 frames) and a movie replay job (a 1.5 s recorded session: 45 frames) succeeded.
+
+Suites on this host: typecheck and lint passed; `npm test` passed (329 tests, 27 skipped); `npm run model:check` passed; `npm run package:check` passed for `@uppercut-labs/cappy@0.2.0` (local and global installs, scenario discovery, record and replay without capture, cancellation) once the check accepted npm 12's `npm pack --json` output. Node.js 25 is newer than the documented Node.js 24 requirement, and npm 12 warns about it. `CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 npx vitest run --maxWorkers=2` passed (352 tests, 4 skipped: the OBS smoke tests), including headless Godot and Godot Movie Maker. At the default Windows concurrency of four workers, three existing real-FFmpeg processing tests and one record test timed out once while Godot ran beside them; they pass on their own and with two workers.
+
 ## Remaining limitations
+
+- The movie recorder is verified on Windows with Godot 4.7.2 only. macOS and Linux were not run, and a headless host cannot use Movie Maker, which needs a real renderer.
 
 - Real OBS capture on Linux is unverified (see above).
 - The visual-regression check with real OBS was verified on macOS only. Windows ran the same flow against a color-source scene.

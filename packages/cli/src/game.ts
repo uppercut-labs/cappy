@@ -3,28 +3,46 @@ import {
   type CappyConfig,
   type ChildExit,
   ManagedProcess,
+  type MovieLaunch,
   type Result,
   cappyError,
   err,
+  gameArguments,
+  livenessTimeout,
   ok,
   resolveExecutable,
 } from "@uppercut-labs/cappy-internal-core";
-import { type AdapterConnection, AdapterServer, type HeartbeatOptions } from "@uppercut-labs/cappy-internal-protocol";
+import { type AdapterConnection, AdapterServer, DEFAULT_HEARTBEAT, FRAME_RATE_ENV, type HeartbeatOptions } from "@uppercut-labs/cappy-internal-protocol";
 
 /** A launched game with a negotiated adapter connection. */
 export interface GameSession {
   readonly connection: AdapterConnection;
   readonly process: ManagedProcess;
-  /** Disconnect, stop the game process tree, and close the listener. */
-  close(): Promise<ChildExit>;
+  /**
+   * Disconnect, stop the game process tree, and close the listener. The game
+   * gets `graceMs` (default 2 s) to exit on its own before it is stopped.
+   */
+  close(graceMs?: number): Promise<ChildExit>;
 }
 
 export interface LaunchOptions {
   readonly config: CappyConfig;
   readonly projectDir: string;
   readonly env: NodeJS.ProcessEnv;
+  /** Defaults to every 2 s, timing out after the configured liveness timeout. */
   readonly heartbeat?: HeartbeatOptions;
   readonly signal?: AbortSignal;
+  /** Launch for the movie recorder: substitute its tokens and tell the game its frame rate. */
+  readonly movie?: MovieLaunch;
+}
+
+/**
+ * The game's environment: Cappy's own, then `game.env` (with any build's
+ * `env` merged in), then the variables Cappy sets for this launch, which
+ * configuration cannot override.
+ */
+export function gameEnvironment(config: CappyConfig, env: NodeJS.ProcessEnv, launch: Readonly<Record<string, string>>): NodeJS.ProcessEnv {
+  return { ...env, ...config.game.env, ...launch };
 }
 
 export function gameWorkingDirectory(config: CappyConfig, projectDir: string): string {
@@ -43,6 +61,10 @@ export async function launchGame(options: LaunchOptions): Promise<Result<GameSes
     return cancelled();
   }
   const cwd = gameWorkingDirectory(config, projectDir);
+  const args = gameArguments(config.game, options.movie);
+  if (!args.ok) {
+    return args;
+  }
   const executable = await resolveExecutable(config.game.command, { cwd, env });
   if (executable === undefined) {
     return err(
@@ -57,7 +79,7 @@ export async function launchGame(options: LaunchOptions): Promise<Result<GameSes
     host: config.adapter.host,
     port: config.adapter.port,
     requiredCapabilities: config.adapter.requiredCapabilities,
-    ...(options.heartbeat === undefined ? {} : { heartbeat: options.heartbeat }),
+    heartbeat: options.heartbeat ?? { intervalMs: DEFAULT_HEARTBEAT.intervalMs, timeoutMs: livenessTimeout(config, options.movie === undefined ? "obs" : "movie") },
   });
   if (!listening.ok) {
     return listening;
@@ -70,7 +92,8 @@ export async function launchGame(options: LaunchOptions): Promise<Result<GameSes
 
   let game: ManagedProcess;
   try {
-    game = ManagedProcess.start(executable, config.game.args, { cwd, env: { ...env, ...server.launchEnvironment() } });
+    const launch = { ...server.launchEnvironment(), ...(options.movie === undefined ? {} : { [FRAME_RATE_ENV]: String(options.movie.fps) }) };
+    game = ManagedProcess.start(executable, args.value, { cwd, env: gameEnvironment(config, env, launch) });
   } catch (cause) {
     await server.close();
     return err(
@@ -123,9 +146,9 @@ export async function launchGame(options: LaunchOptions): Promise<Result<GameSes
   return ok({
     connection,
     process: game,
-    async close() {
+    async close(graceMs?: number) {
       connection.close();
-      const exit = await game.stop();
+      const exit = await game.stop(graceMs);
       await server.close();
       return exit;
     },

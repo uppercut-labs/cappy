@@ -8,6 +8,7 @@ Version 1. This is the contract a game adapter implements to be driven by Cappy.
 - The game connects as a client. When Cappy launches the game it sets two environment variables:
   - `CAPPY_ENDPOINT`: the WebSocket URL, for example `ws://127.0.0.1:47100`.
   - `CAPPY_SESSION_TOKEN`: a random per-launch token that the adapter echoes in its hello.
+  - `CAPPY_FRAME_RATE`: set only when a preset uses the movie recorder: the fixed frame rate the game renders at (see [Frame-exact adapters](#frame-exact-adapters)).
 - Every message is one UTF-8 JSON text frame with a `type` field. Binary frames are protocol violations.
 - A message may not exceed 4 MiB.
 
@@ -60,6 +61,8 @@ At most one operation is active at a time. Cappy creates an operation ID (`op`),
 
 `t` is operation-relative monotonic milliseconds, never wall-clock time. Cappy stamps each event with its receipt order (`seq`) and the operation's correlation ID.
 
+With the `frame_exact` capability, `started`, `event`, and `completed` also carry `frame` (see [Frame-exact adapters](#frame-exact-adapters)).
+
 `t` is presented time: what is on screen, which is the recorder's clock. It equals simulation time unless presentation changes the speed. At `timeScale` 0.5 an event 1000 ms into the simulation is sent with `t` 2000. An adapter may add the simulation time to the payload as `simT`.
 
 ### Presentation
@@ -77,6 +80,23 @@ Replay payloads belong to the adapter. Cappy stores and returns them without int
 
 - Inline: `{ "kind": "inline", "encoding": "base64", "data": "…", "sha256": "…", "format": "…" }`, up to 1 MiB decoded. Cappy verifies the SHA-256.
 - File: `{ "kind": "file", "path": "…", "sha256": "…", "bytes": 123, "format": "…" }`, for larger payloads. Adapter-supplied paths are untrusted and never grant deletion authority.
+
+## Frame-exact adapters
+
+An adapter whose game renders offline at a fixed frame rate (for example Godot's Movie Maker, `--write-movie` with `--fixed-fps`) advertises the `frame_exact` capability and numbers its frames. Cappy's movie recorder requires it (SPEC 12.1).
+
+- The game writes frame n as `frame<n as 8 digits>.png` (`frame00000042.png`) beside the movie file Cappy names, and, if it has audio, `frame.wav` beside it, with frame n's audio starting at sample n * rate / fps.
+- `started` carries `frame`: the frame that shows the operation's time zero.
+- Each `event` carries `frame`: the frame that first shows it.
+- `completed` carries `frame`: the first frame after the operation. The operation's frames are [`started.frame`, `completed.frame`), so an operation of D seconds at F fps is exactly D * F frames, and a loop repeats seamlessly.
+- Event `t` stays presented time. On the frame clock, frame k after the start shows time k * 1000 / fps ms, so `t` should be within one frame of the event's frame time; Cappy warns when it is not, because the game's clock then does not follow the rendered frames.
+- `CAPPY_FRAME_RATE` tells the adapter the rate Cappy asked for, so it can turn frames into milliseconds.
+
+```json
+{ "type": "started", "op": "op_…", "frame": 41 }
+{ "type": "event", "op": "op_…", "t": 1166.67, "event": "BOUNCE", "frame": 76 }
+{ "type": "completed", "op": "op_…", "frame": 110 }
+```
 
 ## Scenario registry
 
@@ -98,7 +118,7 @@ Parameter types are `string`, `number`, `integer`, and `boolean`, with optional 
 
 ## Liveness
 
-Cappy sends `{ "type": "ping", "nonce": "…" }` every 2 seconds. The adapter must answer `{ "type": "pong", "nonce": "…" }`. If no pong arrives for 6 seconds, the adapter is treated as unresponsive: the active operation fails and the connection is dropped.
+Cappy sends `{ "type": "ping", "nonce": "…" }` every 2 seconds. The adapter must answer `{ "type": "pong", "nonce": "…" }`. If no pong arrives within the liveness timeout, the adapter is treated as unresponsive: the active operation fails (`ADAPTER_UNRESPONSIVE`) and the connection is dropped. The timeout is `timeouts.livenessMs` in the project configuration; by default 6 seconds, or 5 minutes when the movie recorder captures, because an offline frame can take far longer than real time and the adapter answers only between frames.
 
 ## Failures
 

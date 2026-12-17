@@ -5,14 +5,15 @@ description: Set up, run, and troubleshoot Cappy, a local tool that captures rep
 
 # Cappy
 
-Cappy turns a moment in a game into repeatable, verifiable footage. It launches the game, talks to an adapter inside it over a loopback WebSocket, drives OBS to record, makes FFmpeg derivatives from the verified master, and writes a manifest with hashes, timing, and the game's event timeline.
+Cappy turns a moment in a game into repeatable, verifiable footage. It launches the game, talks to an adapter inside it over a loopback WebSocket, drives OBS to record (or has the game render every frame offline, for frame-exact masters), makes FFmpeg derivatives from the verified master, and writes a manifest with hashes, timing, and the game's event timeline.
 
 Help the user reach one verified capture (or one verified replay, if they have no OBS) with the smallest correct setup. Do not treat Cappy as a UI, test, or gameplay framework: the game owns its simulation, replay data, and cameras; Cappy owns launch, recording, media, and storage.
 
 ## Safety boundary
 
-- `doctor`, `scenarios`, `replay --no-capture`, `timeline export` to standard output, and `clean --dry-run` only read or play back. Run them freely.
-- `run`, `replay` (with capture), `record --capture`, and `compare-builds` record the screen through OBS. Confirm the scene shows only what the user intends before the first one.
+- `doctor`, `scenarios`, `run --no-capture`, `replay --no-capture`, `timeline export` to standard output, and `clean --dry-run` only read or play back. Run them freely.
+- A preset whose recorder is `movie` renders offline into the capture and never records the screen; it still launches the game in a window.
+- `run`, `replay` (with capture), `record --capture`, `compare-builds`, and `batch` record the screen through OBS unless the preset uses the movie recorder. Confirm the scene shows only what the user intends before the first one.
 - `clean` without `--dry-run` deletes files. Show the dry-run result and get approval first.
 - Never create, edit, or switch OBS scenes, profiles, or settings for the user. Cappy never does either; the user makes the scene.
 - Never write the OBS WebSocket password into `cappy.config.json`, a script, a log, or a commit. It lives only in the environment variable that `obs.passwordEnv` names. Do not print its value.
@@ -73,7 +74,7 @@ Start small and add presets later:
 - Add `.cappy/` to the project's `.gitignore`; `doctor` warns until it is ignored.
 - `adapter.requiredCapabilities` (for example `["scenarios"]`) makes every command that launches the game fail with `CAPABILITY_MISSING` until the game advertises that capability. Leave it out while the game is still being wired up.
 
-Presets, event-anchored clips, presentation (slow motion, named cameras), and named builds are in [the configuration reference](references/configuration.md).
+Presets, event-anchored clips, presentation (slow motion, named cameras), the offline movie recorder, named builds, and build environments are in [the configuration reference](references/configuration.md).
 
 ### 4. Check, then explore
 
@@ -104,6 +105,8 @@ npx cappy replay <session-id> -C <project-dir>                # then capture it
 
 - A capture is done only when `data.state` is `succeeded`. Its folder, `.cappy/captures/<capture-id>/`, holds the master, derivatives, and `manifest.json`.
 - Takes never overwrite. Run the command again for the next take, or pass `--take <n>`; an existing take fails with `TAKE_EXISTS`.
+- `npx cappy run <scenario> --no-capture` checks a scenario's events without recording anything.
+- `npx cappy batch <file.json>` captures a list of scenario and replay jobs, each with its own params, preset, and build; `--keep-going` runs the rest after a failure.
 - Only sessions made by `record` can be replayed. `--headless` in `game.args` is fine for `scenarios`, `record`, and `replay --no-capture`, but OBS needs a visible window to capture.
 - Ctrl+C cancels (exit 130) and stops any recording Cappy started. During `record`, Enter stops and keeps the session.
 

@@ -29,6 +29,9 @@ var done := false
 var _adapter: Object
 var _state := "preparing"
 var _started_msec := 0
+var _started_frame := 0
+## The Movie Maker frame rate when the adapter is frame-exact, else 0.
+var _frame_rate := 0
 
 
 func _init(adapter: Object, operation_id: String, operation_kind: String) -> void:
@@ -72,12 +75,28 @@ func event(name: String, t_msec: float, payload: Variant = null, duration_msec: 
 		payload = with_sim
 	if payload != null:
 		message["payload"] = payload
+	if is_frame_exact():
+		message["frame"] = Engine.get_process_frames()
 	_adapter.call("_send", message)
 
 
-## Simulation milliseconds since the operation started (wall-clock time
-## times the time scale), for games without a simulation clock of their own.
+## True when the game renders offline with Movie Maker: the operation's clock
+## counts rendered frames, and messages carry frame numbers.
+func is_frame_exact() -> bool:
+	return _frame_rate > 0
+
+
+## Frames rendered since the operation started; 0 on the frame that shows its start.
+func elapsed_frames() -> int:
+	return Engine.get_process_frames() - _started_frame
+
+
+## Simulation milliseconds since the operation started, times the time scale,
+## for games without a simulation clock of their own. Frame-exact operations
+## count rendered frames (frames x 1000 / frame rate); others use wall-clock time.
 func elapsed_msec() -> float:
+	if is_frame_exact():
+		return float(elapsed_frames()) * 1000.0 / float(_frame_rate) * time_scale()
 	return float(Time.get_ticks_msec() - _started_msec) * time_scale()
 
 
@@ -87,6 +106,9 @@ func complete(result: Dictionary = {}, replay: PackedByteArray = PackedByteArray
 		return
 	done = true
 	var message := {"type": "completed", "op": id}
+	if is_frame_exact():
+		# The first frame after the operation: it covered frames [started, this).
+		message["frame"] = Engine.get_process_frames()
 	if not result.is_empty():
 		message["result"] = result
 	if not replay.is_empty():

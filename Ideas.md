@@ -38,7 +38,14 @@ Run Cappy controllers or capture workers on another machine, CI host, or dedicat
 
 ## Additional recording backends
 
-Direct FFmpeg/window capture or platform-native capture APIs could become alternative recorders if OBS proves insufficient.
+Direct FFmpeg/window capture or platform-native capture APIs could become alternative recorders if OBS proves insufficient. The offline movie recorder (the engine renders its own frames) was promoted as ADR-029; live screen-capture alternatives to OBS remain ideas.
+
+## Movie recorder follow-ups
+
+- A managed `batches/` area so batch summaries become cleanable items instead of user-owned files.
+- Keeping the trimmed PNG frames themselves as managed files, which needs a batched registry write.
+- Engine presets that supply `launchArgs` (for example a Godot preset), kept out of the engine-neutral core.
+- Comparing two movie captures frame by frame by their hashes, without decoding.
 
 ## Managed tool binaries
 

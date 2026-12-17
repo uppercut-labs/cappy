@@ -32,7 +32,7 @@
 
 ## ADR-004 - OBS records; FFmpeg post-processes
 
-**Status:** Accepted
+**Status:** Accepted. Amended by ADR-029: OBS stays the default, real-time recorder, and a preset may choose the offline movie recorder instead.
 
 **Decision:** OBS controlled through OBS WebSocket is Cappy's primary V1 recording backend. FFmpeg/ffprobe handle post-processing, inspection, derivatives, and related media operations.
 
@@ -298,3 +298,33 @@ give humans and agents the same reliable product entry point.
 Keep private instructions, credentials, raw records and generated frame sequences
 out of public source. The twelve-second film uses approved existing footage and
 requires an assembled-preview approval before final export.
+
+## ADR-029 - An offline, frame-exact movie recorder beside OBS
+
+**Status:** Accepted (2026-10-03, post-V1). Amends ADR-004.
+
+**Decision:** A capture preset chooses its recorder: `"recorder": { "kind": "obs" }` (the default when absent) or `"recorder": { "kind": "movie", "fps": 30, "launchArgs": [...] }`. With `movie`, Cappy does not touch OBS. It creates a scratch directory inside the capture, adds the preset's `launchArgs` to the game launch (before the game's first `--`, or at the end), and substitutes the tokens `{movieFile}`, `{movieDir}`, and `{fps}` there and in `game.args`. The game renders every frame offline into `frame<n as 8 digits>.png`, and Cappy sets `CAPPY_FRAME_RATE` for it. A new capability, `frame_exact`, says an adapter reports frames: `started`, `event`, and `completed` carry `frame`, and the operation is frames [`started.frame`, `completed.frame`). Cappy keeps exactly those frames, checks them (present, one even size, not all blank), hashes each frame's decoded RGBA pixels with SHA-256 into the manifest, and encodes the master itself (H.264 high profile, yuv420p, bt709-tagged, constant frame rate, the game's trimmed audio as AAC), verifying the encode frame for frame. `lossless: true` also keeps an FFV1 `sequence.mkv` whose decoded frames must match the hashes. The timeline uses `timing.sync.reference: "movie_frames"`: frame n starts at n * 1000 / fps ms, so the offset and uncertainty are 0, and events carry their master frame.
+
+**Rationale:** Motion graphics and moving backgrounds need every frame, at an exact time, however long a frame takes to render, and the same frames on every run. Real-time recording cannot promise either: a slow frame is dropped or repeated, and OBS's start is only known within its confirmation latency. Engines already render offline at a fixed rate (Godot's Movie Maker), so the recorder only has to tell the game where and how fast to render and trust the adapter's frame numbers, not the wall clock. Launch tokens and `launchArgs` keep the shared packages engine-neutral (the package boundary test forbids engine knowledge there): the engine's flags live in the project's configuration, and any engine that can write a numbered PNG sequence fits. Hashing decoded pixels rather than PNG bytes makes the hashes independent of PNG compression and checkable against the lossless sequence.
+
+**Consequences:** Movie captures need `frame_exact` (`CAPABILITY_MISSING` otherwise) and FFmpeg even without derivatives. The liveness timeout defaults to 5 minutes for them, since a frame can take far longer than real time (`timeouts.livenessMs` sets it explicitly). `record --capture` stays on OBS. Raw frames are scratch output and are removed when the job ends, whatever its outcome; only the master, derivatives, optional sequence, and manifest remain. Godot's measured frame numbering is recorded in `adapters/godot/README.md`.
+
+## ADR-030 - Launch environment, liveness, and runs without capture are configurable
+
+**Status:** Accepted (2026-10-03, post-V1).
+
+**Decision:** `game.env` adds environment variables to every game launch and `builds.<name>.env` is merged over it; `CAPPY_ENDPOINT`, `CAPPY_SESSION_TOKEN`, and `CAPPY_FRAME_RATE` cannot be configured. `timeouts.livenessMs` sets the heartbeat timeout (default 6 s, or 5 minutes for the movie recorder). `cappy run --no-capture` runs a scenario without any recorder, as `replay --no-capture` already could, and stores the scenario session with its timeline.
+
+**Rationale:** Builds of one game often differ only in environment (a feature flag, a look, a data set), and the fixed 6 s heartbeat dropped games whose main loop stalls legitimately. Running a scenario without capture is the quickest way to check a scenario's events, and a stored timeline keeps that check reviewable.
+
+**Consequences:** Environment values are configuration, never written to manifests or logs. A scenario run without capture creates a session but no capture or take.
+
+## ADR-031 - Batches compose standalone captures
+
+**Status:** Accepted (2026-10-03, post-V1).
+
+**Decision:** `cappy batch <file.json>` runs a list of jobs in order: each job is a scenario (with `params`) or a session (a replay), with its own `preset` and `build`, as the standalone `run` or `replay` command. The batch stops at the first failed job unless `--keep-going` or the file's `continueOnFailure` is set; a cancelled job always stops it. Every preset and build is checked before anything launches. The summary is the command result, and `--out <path>` writes it as a new, user-owned file.
+
+**Rationale:** Video pipelines render many variants of one moment (looks, parameters, builds). Composing the standalone commands, as `compare-builds` does, keeps every capture an ordinary item with its own take, manifest, log, and run lock, and adds no new storage area.
+
+**Consequences:** A batch has no item of its own in the workspace; its captures are cleaned like any others. A summary file belongs to the user and is never overwritten.

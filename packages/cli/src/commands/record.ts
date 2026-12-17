@@ -8,6 +8,7 @@ import {
   commandFailure,
   commandSuccess,
   missingCapabilities,
+  recorderOf,
 } from "@uppercut-labs/cappy-internal-core";
 import type { ObsRecorder, RecordingStarted } from "@uppercut-labs/cappy-internal-obs";
 import type { AdapterOperation, OperationOutcome } from "@uppercut-labs/cappy-internal-protocol";
@@ -74,6 +75,15 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
     const selected = selectPreset(config, typeof context.flags["preset"] === "string" ? context.flags["preset"] : undefined);
     if (!selected.ok) {
       return commandFailure("record", selected.error, options);
+    }
+    if (recorderOf(selected.value.preset).kind !== "obs") {
+      return commandFailure(
+        "record",
+        cappyError("USAGE_INVALID", `record --capture records live play with OBS; preset "${selected.value.name}" uses the movie recorder, which captures run and replay`, "record", {
+          retryable: false,
+        }),
+        options,
+      );
     }
     const prepared = await prepareRecorder(config, selected.value.preset, context.env);
     if (!prepared.ok) {

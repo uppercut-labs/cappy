@@ -2,7 +2,7 @@
 
 <img src="assets/brand/cappy.svg" width="260" alt="Cappy, a movie camera mascot wearing a purple cap beside a purple C">
 
-Cappy is a local developer system for reproducible game capture: authored scenarios, replayable freeform sessions, OBS recording, FFmpeg derivatives, and verifiable capture manifests.
+Cappy is a local developer system for reproducible game capture: authored scenarios, replayable freeform sessions, OBS recording or frame-exact offline rendering, FFmpeg derivatives, and verifiable capture manifests.
 
 Maintained and published by Uppercut Labs. Created and maintained by Devin Thomas; licensed under MIT.
 
@@ -66,6 +66,9 @@ node packages/cli/bin/cappy.js record --duration 30
 node packages/cli/bin/cappy.js replay <session-id>              # capture the replay: OBS master, derivatives, manifest
 node packages/cli/bin/cappy.js replay <session-id> --no-capture # only play it back
 node packages/cli/bin/cappy.js run boss_intro --take 3          # explicit take; never overwrites an existing one
+node packages/cli/bin/cappy.js run boss_intro --no-capture      # run the scenario and keep its timeline, without recording
+node packages/cli/bin/cappy.js run flyover -p background        # a preset with the movie recorder: offline, frame-exact master
+node packages/cli/bin/cappy.js batch renders.json --keep-going  # capture a list of scenario and replay jobs, with a summary
 node packages/cli/bin/cappy.js run boss_intro -pa difficulty=3 -p trailer -j   # every flag has a whole-token shorthand
 node packages/cli/bin/cappy.js compare <capture-a> <capture-b> --min-ssim 0.97  # triptych video + SSIM/PSNR; exit 1 if regressed
 node packages/cli/bin/cappy.js compare-builds <session-id> v1 v2 -rse           # replay one session on two named builds and compare
@@ -105,6 +108,7 @@ Opt-in smoke tests against real tools:
 
 ```bash
 CAPPY_REAL_TOOLS=1 npm test                          # FFmpeg/ffprobe and Godot 4.x on PATH
+CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 npm test      # also Godot Movie Maker under the movie recorder (needs a desktop session)
 CAPPY_OBS_SMOKE=1 CAPPY_OBS_SCENE=Capture npm test   # a running OBS with WebSocket enabled
 npm run model:check                                  # validate docs/system-model.dot (Graphviz via WebAssembly)
 ```
