@@ -6,12 +6,16 @@ import { describe, expect, it } from "vitest";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const packagesDir = path.join(repoRoot, "packages");
 
+// Build output. `.agents` and `addons` are the copies of the agent skill and the Godot addon that
+// `npm run build:distribution` puts in the distribution package, which ships Godot material on purpose.
+const generated = new Set(["node_modules", "dist", ".agents", "addons"]);
+
 async function sourceFiles(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true, recursive: true });
   return entries
     .filter((entry) => entry.isFile() && /\.(ts|js|mjs|cjs|json)$/.test(entry.name))
     .map((entry) => path.join(entry.parentPath, entry.name))
-    .filter((file) => !file.split(path.sep).some((segment) => segment === "node_modules" || segment === "dist"));
+    .filter((file) => !file.split(path.sep).some((segment) => generated.has(segment)));
 }
 
 describe("package boundaries", () => {
