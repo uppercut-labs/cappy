@@ -48,6 +48,11 @@ Direct FFmpeg/window capture or platform-native capture APIs could become altern
 - Engine presets that supply `launchArgs` (for example a Godot preset), kept out of the engine-neutral core.
 - Comparing two movie captures frame by frame by their hashes, without decoding.
 
+## Adapter follow-ups
+
+- Let the OBS recorder point a capture input at the launched game's window, and refuse a black picture before it records. Adapters that stand in front of an emulator have had to do both themselves over OBS's WebSocket, which the adapter rules leave to the recorder ([adapters/README.md](adapters/README.md)).
+- Keep the adapter's `completed` result in the capture manifest. Today it is in the session and the command result; the manifest's own `result` holds the checks, warnings, and error.
+
 ## Managed tool binaries
 
 Optionally install/pin FFmpeg or other helper binaries rather than requiring them to be available on the host.
