@@ -27,6 +27,7 @@ export const ERROR_CODES = {
   PROTOCOL_INVALID_MESSAGE: "operation",
   PROTOCOL_OUT_OF_STATE: "operation",
   CAPABILITY_MISSING: "operation",
+  ADAPTER_UNEXPECTED: "operation",
   SCENARIO_NOT_FOUND: "operation",
   OPERATION_BUSY: "operation",
   OPERATION_TIMEOUT: "operation",

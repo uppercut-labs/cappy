@@ -79,6 +79,7 @@ export async function launchGame(options: LaunchOptions): Promise<Result<GameSes
     host: config.adapter.host,
     port: config.adapter.port,
     requiredCapabilities: config.adapter.requiredCapabilities,
+    ...(config.adapter.expectedAdapter === undefined ? {} : { expectedAdapter: config.adapter.expectedAdapter }),
     heartbeat: options.heartbeat ?? { intervalMs: DEFAULT_HEARTBEAT.intervalMs, timeoutMs: livenessTimeout(config, options.movie === undefined ? "obs" : "movie") },
   });
   if (!listening.ok) {

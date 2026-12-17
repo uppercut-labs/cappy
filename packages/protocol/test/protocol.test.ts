@@ -140,6 +140,21 @@ describe("handshake", () => {
     expect(!result.ok && result.error).toMatchObject({ code: "CAPABILITY_MISSING", details: { missing: ["replay"] } });
   });
 
+  it("rejects an adapter that is not the one the project expects", async () => {
+    const server = await listen({ expectedAdapter: "my-game-capture" });
+    const accepted = server.accept(2_000);
+    await expect(AdapterSimulator.connect({ endpoint: server.endpoint, token: server.token })).rejects.toBeInstanceOf(SimulatorRejectedError);
+    const result = await accepted;
+    expect(!result.ok && result.error).toMatchObject({
+      code: "ADAPTER_UNEXPECTED",
+      details: { expected: "my-game-capture", connected: "cappy-adapter-simulator" },
+    });
+
+    const named = await listen({ expectedAdapter: "cappy-adapter-simulator" });
+    const { connection } = await connect(named);
+    expect(connection.negotiated.adapter.name).toBe("cappy-adapter-simulator");
+  });
+
   it("turns away connections with the wrong session token and keeps waiting", async () => {
     const server = await listen();
     const accepted = server.accept(2_000);

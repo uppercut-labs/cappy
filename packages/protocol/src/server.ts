@@ -31,6 +31,8 @@ export interface AdapterServerOptions {
   readonly token?: string;
   /** Capabilities the adapter must advertise for the handshake to succeed. */
   readonly requiredCapabilities?: readonly string[];
+  /** The adapter name the handshake must report. Any adapter is accepted when omitted. */
+  readonly expectedAdapter?: string;
   readonly handshakeTimeoutMs?: number;
   readonly heartbeat?: HeartbeatOptions;
   readonly controller?: AdapterIdentity;
@@ -221,6 +223,18 @@ export class AdapterServer {
             OPERATION,
             { details: { adapter: hello.data.protocol, supported: SUPPORTED_PROTOCOL }, retryable: false },
           ),
+        );
+        return;
+      }
+
+      const expected = this.options.expectedAdapter;
+      if (expected !== undefined && hello.data.adapter.name !== expected) {
+        this.fail(
+          socket,
+          cappyError("ADAPTER_UNEXPECTED", `adapter "${hello.data.adapter.name}" connected, but the project expects "${expected}"`, OPERATION, {
+            details: { expected, connected: hello.data.adapter.name },
+            retryable: false,
+          }),
         );
         return;
       }

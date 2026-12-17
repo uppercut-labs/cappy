@@ -61,6 +61,7 @@ const adapterSchema = z.strictObject({
     .default("127.0.0.1"),
   /** Port for the adapter listener; 0 picks a free port for each launch. */
   port: z.int().min(0).max(65535),
+  /** The adapter name the launched game must report; a launch that reaches another adapter fails. */
   expectedAdapter: nonEmpty.optional(),
   requiredCapabilities: z.array(capabilityNameSchema).default([]),
 });
