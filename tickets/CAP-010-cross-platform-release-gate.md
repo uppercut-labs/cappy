@@ -49,4 +49,4 @@ Fixed during acceptance: the `cappy` bin is now a committed launcher (`packages/
 Validation:
 
 - macOS: `npm run typecheck`, `npm run lint`, `npm run model:check` passed; `npm test` 189 passed, 10 skipped; `CAPPY_REAL_TOOLS=1 CAPPY_OBS_SMOKE=1 CAPPY_OBS_SCENE=Capture npx vitest run` 199 passed; `git diff --check` passed.
-- Windows (Titan): typecheck and lint passed; `npx vitest run` 187 passed, 12 skipped; with every real tool 197 passed, 2 skipped; `npm run model:check` passed; the Ctrl+C script passed.
+- Windows: typecheck and lint passed; `npx vitest run` 187 passed, 12 skipped; with every real tool 197 passed, 2 skipped; `npm run model:check` passed; the Ctrl+C script passed.

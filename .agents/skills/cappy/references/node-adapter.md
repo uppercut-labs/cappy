@@ -7,7 +7,7 @@ Write it with the npm package `@uppercut-labs/cappy-adapter`, which implements t
 ## Install
 
 ```bash
-npm install --save-dev @uppercut-labs/cappy @uppercut-labs/cappy-adapter
+npm install --save-dev @uppercut-labs/cappy @uppercut-labs/cappy-adapter@1.1.0
 ```
 
 The adapter package needs Node.js 22 or newer and has no dependencies of its own. Its README, in `node_modules/@uppercut-labs/cappy-adapter/`, is the full API reference.
@@ -17,46 +17,50 @@ The adapter package needs Node.js 22 or newer and has no dependencies of its own
 Save this as `capture/adapter.mjs` in the project and replace the scenario and the launch command:
 
 ```js
+// @ts-check
 import process from "node:process";
-import { ProcessSupervisor, runAdapter } from "@uppercut-labs/cappy-adapter";
+import { fileURLToPath } from "node:url";
+import { fileSha256, ProcessSupervisor, runAdapter } from "@uppercut-labs/cappy-adapter";
 
-const supervisor = new ProcessSupervisor();
+const gameFile = fileURLToPath(new URL("./game.mjs", import.meta.url));
+let supervisor = new ProcessSupervisor();
 
-process.exit(
-  await runAdapter({
-    adapter: { name: "my-game-capture", version: "1.0.0" },
-    game: { id: "my-game", name: "My Game" },
-    capabilities: ["scenarios"],
-    scenarios: [
-      {
-        id: "title_screen",
-        name: "Title screen",
-        parameters: { seconds: { type: "integer", default: 5, minimum: 1, maximum: 60 } },
-        requiredCapabilities: ["scenarios"],
-      },
-    ],
-    supervisor,
-    handler: {
-      prepareScenario({ parameters }) {
-        return {
-          async start(context) {
-            context.started();
-            context.event("TITLE_SHOWN", 0);
-            await supervisor.run("my-emulator", ["--rom", "game.rom", "--seconds", String(parameters.seconds)]);
-            return { result: { seconds: parameters.seconds } };
-          },
-          dispose: () => supervisor.killAll(),
-        };
-      },
+process.exit(await runAdapter({
+  adapter: { name: "my-game-capture", version: "1.0.0" },
+  game: { id: "my-game", name: "My Game" },
+  build: "sha256:" + await fileSha256(gameFile),
+  capabilities: ["scenarios"],
+  scenarios: [{
+    id: "title_screen",
+    name: "Title screen",
+    parameters: { seconds: { type: "integer", default: 5, minimum: 1, maximum: 60 } },
+    requiredCapabilities: ["scenarios"],
+  }],
+  supervisor,
+  handler: {
+    prepareScenario({ parameters }) {
+      return {
+        async start(context) {
+          context.started();
+          context.event("TITLE_SHOWN", 0);
+          await supervisor.run(process.execPath, [gameFile, String(parameters["seconds"])]);
+          return { result: { seconds: parameters["seconds"] } };
+        },
+        dispose: () => supervisor.killAll(),
+      };
     },
-  }),
-);
+  },
+}));
 ```
+
+This adapter launches a Node game from `game.mjs` beside it. The game receives the duration in seconds as its first argument and exits when it finishes. Supply your own entry point. Its streamed SHA-256 identifies the game, not the adapter or its folder.
 
 - `prepareScenario` returns an operation. Its `start` runs when Cappy says start; return `{ result }` to complete it, or throw a `CappyAdapterError` with a code to fail it.
 - A scenario has exactly `id`, `name`, `parameters`, `requiredCapabilities`, and an optional `metadata` object. A parameter spec has `type` (`string`, `number`, `integer`, or `boolean`) and optionally `description`, `required`, `default`, `enum`, `minimum`, and `maximum`. Any other field fails the scenario list with `PROTOCOL_INVALID_MESSAGE`.
 - Event names start with a letter and use letters, digits, `_`, `.`, `:`, and `-`. Put extra values in the event's payload, the third argument; Cappy refuses unknown message fields.
 - For freeform recording and replay, add `startRecording` and `prepareReplay` to the handler and the `freeform_recording` and `replay` capabilities. Add `deterministic_replay` only if a replay reproduces the same events.
+
+For the 1.1 kit, install `@uppercut-labs/cappy-adapter@1.1.0` alongside Cappy.
 
 ## Point Cappy at it
 
@@ -94,4 +98,13 @@ When the game can render every frame offline at a fixed rate (an emulator's fram
 "movie": { "recorder": { "kind": "movie", "fps": 60, "launchArgs": ["--movie-dir", "{movieDir}"] } }
 ```
 
-The adapter then reads the folder with `optionValue(process.argv.slice(2), "--movie-dir")` and the frame rate from the `CAPPY_FRAME_RATE` environment variable, advertises `frame_exact`, writes frame n as `frame<n as 8 digits>.png` in that folder, and reports frames: `context.started({ frame })`, `context.event(name, t, payload, { fields: { frame } })`, and `fields: { frame }` on the returned result, where the last one is the first frame after the operation. Without those frame numbers the capture fails with `MOVIE_FRAMES_UNREPORTED`. See the movie recorder in [the configuration reference](configuration.md).
+The adapter then reads the folder with `readMovieLaunch()`, which returns a validated `{ directory, frameRate }` pair or `undefined` for an ordinary launch, advertises `frame_exact`, writes frame n with `movieFramePath(directory, n)` in that folder, and reports frames: `context.started({ frame })`, `context.event(name, t, payload, { fields: { frame } })`, and `fields: { frame }` on the returned result, where the last one is the first frame after the operation. Without those frame numbers the capture fails with `MOVIE_FRAMES_UNREPORTED`. See the movie recorder in [the configuration reference](configuration.md).
+
+## Which kit helper fits the job?
+
+| Adapter input or output | Helper in the 1.1 kit | What the game still decides |
+| --- | --- | --- |
+| One executable, ROM or other game file | `fileSha256(path)` streams the file. Prefix the digest with `sha256:` when reporting a build. | Which file identifies the actual build. |
+| A child process | `ProcessSupervisor` owns the process and stops it on disconnect. | Arguments, when the game started, and what success means. |
+| A game writes a text log | `followLines(path, onLine, { from, signal })` follows complete lines. Await `stop()` to drain the final snapshot. | Which lines mean start, event, end, or failure; event time comes from the game. |
+| An offline renderer | `readMovieLaunch()` validates the destination and rate; `movieFramePath(directory, frame)` names each frame and `frameTimeMs(frame, fps)` reports game time. | Frame pixels, optional audio, and the first and exclusive last frame of the operation. |

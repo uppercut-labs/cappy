@@ -24,7 +24,7 @@ The adapter's first message is `hello`:
   "protocol": { "min": 1, "max": 1 },
   "token": "<CAPPY_SESSION_TOKEN>",
   "adapter": { "name": "cappy-godot", "version": "1.0.3" },
-  "game": { "id": "fantasy-party", "name": "Fantasy Party" },
+  "game": { "id": "cappy-godot-demo", "name": "Cappy Godot Demo" },
   "build": "optional build identity",
   "capabilities": ["scenarios", "freeform_recording", "replay"]
 }

@@ -140,7 +140,7 @@ export async function preflightCapture(
 
   job.to("preflighting");
   if (recorderConfig.kind === "movie") {
-    const launch = checkMovieLaunch(config.game, recorderConfig);
+    const launch: Result<void> = checkMovieLaunch(config.game, recorderConfig);
     if (!launch.ok) {
       return launch;
     }
@@ -151,7 +151,7 @@ export async function preflightCapture(
   }
   const tools: { ffmpeg?: ToolInfo; ffprobe?: ToolInfo } = {};
   // The movie recorder encodes the master itself, so it always needs FFmpeg.
-  const needsFfmpeg = preset.derivatives.length > 0 || recorderConfig.kind === "movie";
+  const needsFfmpeg: boolean = preset.derivatives.length > 0 || recorderConfig.kind === "movie";
   for (const tool of needsFfmpeg ? (["ffprobe", "ffmpeg"] as const) : (["ffprobe"] as const)) {
     const located = await locateTool(tool, config.tools, { projectDir, env: context.env });
     if (!located.ok) {
@@ -255,7 +255,7 @@ export async function executeCapture(
   plan: (connection: AdapterConnection) => Promise<Result<CapturePlan>>,
 ): Promise<CommandResult<CaptureReport>> {
   const { config, workspace, recorder, log, warnings } = setup;
-  const obs = recorder.kind === "obs" ? recorder.obs : undefined;
+  const obs: ObsRecorder | undefined = recorder.kind === "obs" ? recorder.obs : undefined;
   const options = { correlationId: context.correlationId };
   const captureId = newId("cap");
   const directory = `captures/${captureId}`;
@@ -353,7 +353,7 @@ export async function executeCapture(
     return commandFailure(command, error, { ...options, warnings, data: report() });
   };
 
-  let gameClosed = false;
+  let gameClosed: boolean = false;
   const closeGame = async (graceMs?: number): Promise<void> => {
     if (game !== undefined && !gameClosed) {
       gameClosed = true;
@@ -369,13 +369,13 @@ export async function executeCapture(
     }
     job.to("preparing_game");
     if (recorder.kind === "movie") {
-      const prepared = await prepareMovieCapture(workspace, directory, recorder.config);
+      const prepared: Result<MovieCapture> = await prepareMovieCapture(workspace, directory, recorder.config);
       if (!prepared.ok) {
         return await fail(prepared.error);
       }
       movieCapture = prepared.value;
     }
-    const launched = await launchGame({
+    const launched: Result<GameSession> = await launchGame({
       config,
       projectDir: setup.projectDir,
       env: context.env,
@@ -438,7 +438,7 @@ export async function executeCapture(
     // OBS records in real time from a confirmed start; the movie recorder's game is already writing every frame.
     let recording: RecordingStarted | undefined;
     if (obs !== undefined) {
-      const started = await obs.start(config.timeouts.obsMs);
+      const started: Result<RecordingStarted> = await obs.start(config.timeouts.obsMs);
       if (!started.ok) {
         await operation.cancel("OBS did not start recording");
         return await fail(started.error);
@@ -467,7 +467,7 @@ export async function executeCapture(
       operation.completion.then((result) => ({ kind: "settled" as const, result })),
       interrupts.cancel.then(() => ({ kind: "cancel" as const })),
       interrupts.stop.then(() => ({ kind: "stop" as const })),
-      (obs?.disconnected ?? never).then((error) => ({ kind: "obs" as const, error })),
+      (obs?.disconnected ?? never).then((error: CappyError) => ({ kind: "obs" as const, error })),
     ]);
     let outcome: Result<OperationOutcome>;
     if (ending.kind === "cancel") {
@@ -531,15 +531,15 @@ export async function executeCapture(
       warnings.push(...produced.value.warnings);
       log.record("master.published", { path: master.path, bytes: master.bytes, sha256: master.sha256, frames: movie.frameCount });
     } else if (obs !== undefined && recording !== undefined) {
-      const stopped = await obs.stop(config.timeouts.obsMs);
+      const stopped: Result<string> = await obs.stop(config.timeouts.obsMs);
       if (!stopped.ok) {
         return await fail(stopped.error);
       }
-      const recordingStopped = performance.now();
+      const recordingStopped: number = performance.now();
       log.record("recording.stopped", { outputPath: stopped.value });
 
       // Put controller and adapter events on the master's clock.
-      const offset = operationStarted - recordingConfirmed;
+      const offset: number = operationStarted - recordingConfirmed;
       sync = {
         reference: "obs_recording_confirmed",
         adapterOffsetMs: round(offset),
@@ -559,7 +559,7 @@ export async function executeCapture(
         ...events.map((event) => ({ ...event, t: round(offset + event.t) })),
         lifecycle(`${captured.label}_COMPLETED`, operationEnded),
         lifecycle("RECORDING_STOPPED", recordingStopped),
-      ].map((event, seq) => ({ ...event, seq }));
+      ].map((event, seq: number) => ({ ...event, seq }));
 
       const published = await publishMaster(stopped.value, recording, obs.obsVersion, workspace, directory);
       if (!published.ok) {
@@ -569,7 +569,7 @@ export async function executeCapture(
       log.record("master.published", { path: published.value.path, bytes: published.value.bytes, sha256: published.value.sha256 });
 
       job.to("processing");
-      const masterHost = workspace.managed(published.value.path)?.hostPath ?? "";
+      const masterHost: string = workspace.managed(published.value.path)?.hostPath ?? "";
       const probe = await probeMedia(setup.tools.ffprobe?.path ?? "ffprobe", masterHost, { timeoutMs: config.timeouts.processMs });
       if (!probe.ok) {
         artifacts.push(published.value);
@@ -588,7 +588,7 @@ export async function executeCapture(
       return await fail(cappyError("INTERNAL_ERROR", "the capture has no recorder", command));
     }
 
-    const masterHost = workspace.managed(master.path)?.hostPath ?? "";
+    const masterHost: string = workspace.managed(master.path)?.hostPath ?? "";
     const timing = {
       timeline,
       ...(masterDurationMs === undefined ? {} : { masterDurationMs }),

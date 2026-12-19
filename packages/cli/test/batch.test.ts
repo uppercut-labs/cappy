@@ -27,7 +27,7 @@ const captures = async (): Promise<string[]> => readdir(path.join(harness.projec
 
 describe("cappy batch", () => {
   it("captures every job in order with its own params, preset, and build", async () => {
-    const file = await writeBatch({
+    const file: string = await writeBatch({
       defaults: { preset: "trailer", params: { difficulty: 1 } },
       jobs: [
         { name: "easy", scenario: "boss_intro" },
@@ -61,7 +61,7 @@ describe("cappy batch", () => {
   });
 
   it("stops at the first failed job, or keeps going when asked", async () => {
-    const file = await writeBatch([{ scenario: "menu_idle" }, { scenario: "no_such_scenario" }, { scenario: "menu_idle" }]);
+    const file: string = await writeBatch([{ scenario: "menu_idle" }, { scenario: "no_such_scenario" }, { scenario: "menu_idle" }]);
     const stopped = await runCli(harness, ["batch", file]);
     expect(stopped.code).toBe(1);
     expect(stopped.result["error"]).toMatchObject({ code: "BATCH_INCOMPLETE", details: { failed: [{ job: 2, code: "SCENARIO_NOT_FOUND" }] } });
@@ -75,8 +75,8 @@ describe("cappy batch", () => {
 
   it("replays sessions as jobs", async () => {
     const recorded = await runCli(harness, ["record", "-d", "0.2"]);
-    const sessionId = recorded.result["data"]["session"]["id"] as string;
-    const file = await writeBatch({ jobs: [{ session: sessionId }, { session: sessionId, build: "v2" }] });
+    const sessionId: string = recorded.result["data"]["session"]["id"] as string;
+    const file: string = await writeBatch({ jobs: [{ session: sessionId }, { session: sessionId, build: "v2" }] });
     const { code, result } = await runCli(harness, ["batch", file]);
     expect(code, JSON.stringify(result["error"])).toBe(0);
     expect(result["data"]["jobs"].map((job: { kind: string; take: number }) => [job.kind, job.take])).toEqual([

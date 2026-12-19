@@ -5,7 +5,7 @@ A Node adapter connects anything that is not a Godot game to Cappy: a game runni
 The protocol part comes from the npm package `@uppercut-labs/cappy-adapter`: the handshake, the heartbeat, the scenario registry, the operation state Cappy checks, replay payload handoffs, and a child-process runner that stops what it started. You write the handler that runs the game.
 
 ```bash
-npm install --save-dev @uppercut-labs/cappy @uppercut-labs/cappy-adapter
+npm install --save-dev @uppercut-labs/cappy @uppercut-labs/cappy-adapter@1.1.0
 ```
 
 It needs Node.js 22 or newer; Cappy itself needs 24.
@@ -15,41 +15,43 @@ It needs Node.js 22 or newer; Cappy itself needs 24.
 `capture/adapter.mjs`:
 
 ```js
+// @ts-check
 import process from "node:process";
-import { ProcessSupervisor, runAdapter } from "@uppercut-labs/cappy-adapter";
+import { fileURLToPath } from "node:url";
+import { fileSha256, ProcessSupervisor, runAdapter } from "@uppercut-labs/cappy-adapter";
 
-const supervisor = new ProcessSupervisor();
+const gameFile = fileURLToPath(new URL("./game.mjs", import.meta.url));
+let supervisor = new ProcessSupervisor();
 
-process.exit(
-  await runAdapter({
-    adapter: { name: "my-game-capture", version: "1.0.0" },
-    game: { id: "my-game", name: "My Game" },
-    capabilities: ["scenarios"],
-    scenarios: [
-      {
-        id: "title_screen",
-        name: "Title screen",
-        parameters: { seconds: { type: "integer", default: 5, minimum: 1, maximum: 60 } },
-        requiredCapabilities: ["scenarios"],
-      },
-    ],
-    supervisor,
-    handler: {
-      prepareScenario({ parameters }) {
-        return {
-          async start(context) {
-            context.started();
-            context.event("TITLE_SHOWN", 0);
-            await supervisor.run("my-emulator", ["--rom", "game.rom", "--seconds", String(parameters.seconds)]);
-            return { result: { seconds: parameters.seconds } };
-          },
-          dispose: () => supervisor.killAll(),
-        };
-      },
+process.exit(await runAdapter({
+  adapter: { name: "my-game-capture", version: "1.0.0" },
+  game: { id: "my-game", name: "My Game" },
+  build: "sha256:" + await fileSha256(gameFile),
+  capabilities: ["scenarios"],
+  scenarios: [{
+    id: "title_screen",
+    name: "Title screen",
+    parameters: { seconds: { type: "integer", default: 5, minimum: 1, maximum: 60 } },
+    requiredCapabilities: ["scenarios"],
+  }],
+  supervisor,
+  handler: {
+    prepareScenario({ parameters }) {
+      return {
+        async start(context) {
+          context.started();
+          context.event("TITLE_SHOWN", 0);
+          await supervisor.run(process.execPath, [gameFile, String(parameters["seconds"])]);
+          return { result: { seconds: parameters["seconds"] } };
+        },
+        dispose: () => supervisor.killAll(),
+      };
     },
-  }),
-);
+  },
+}));
 ```
+
+This adapter launches a Node game from `game.mjs` beside it. The game receives the duration in seconds as its first argument and exits when it finishes. Supply your own entry point. Its streamed SHA-256 identifies the game, not the adapter or its folder.
 
 `cappy.config.json` launches the script as the game:
 
@@ -102,9 +104,9 @@ When the game can render offline, every frame at a fixed rate, use the [movie re
 
 Under a movie launch the adapter:
 
-1. reads the folder with `optionValue(process.argv.slice(2), "--movie-dir")` and the rate from the `CAPPY_FRAME_RATE` environment variable;
+1. reads the folder with `readMovieLaunch()`, which returns a validated `{ directory, frameRate }` pair or `undefined` for an ordinary launch;
 2. advertises the `frame_exact` capability;
-3. writes frame n as `frame<n as 8 digits>.png` in that folder (and audio, if any, as `frame.wav`);
+3. writes frame n with `movieFramePath(directory, n)` in that folder (and audio, if any, as `frame.wav`);
 4. reports frame numbers: `context.started({ frame })` with the frame that shows the operation's time zero, `context.event(name, t, payload, { fields: { frame } })` with the first frame that shows each event, and `fields: { frame }` on the result with the first frame after the operation.
 
 Cappy keeps exactly the frames from the first to the last of the operation, so lead-in frames, such as an emulator's boot, never reach the master.
@@ -124,3 +126,12 @@ node ../../../packages/cli/bin/cappy.js replay <session-id>
 ```
 
 `tests/integration/node-adapter.test.ts` runs the example through the CLI on every change, which also keeps the published client package and Cappy's controller on the same protocol.
+
+## Which kit helper fits the job?
+
+| Adapter input or output | Helper in the 1.1 kit | What the game still decides |
+| --- | --- | --- |
+| One executable, ROM or other game file | `fileSha256(path)` streams the file. Prefix the digest with `sha256:` when reporting a build. | Which file identifies the actual build. |
+| A child process | `ProcessSupervisor` owns the process and stops it on disconnect. | Arguments, when the game started, and what success means. |
+| A game writes a text log | `followLines(path, onLine, { from, signal })` follows complete lines. Await `stop()` to drain the final snapshot. | Which lines mean start, event, end, or failure; event time comes from the game. |
+| An offline renderer | `readMovieLaunch()` validates the destination and rate; `movieFramePath(directory, frame)` names each frame and `frameTimeMs(frame, fps)` reports game time. | Frame pixels, optional audio, and the first and exclusive last frame of the operation. |

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 /*
  * A complete Cappy adapter in Node, with no game behind it: a ball in a box,
  * stepped at a fixed 60 Hz. Cappy launches this file as the game (see
@@ -15,16 +16,23 @@
  * @uppercut-labs/cappy-adapter.
  */
 import { Buffer } from "node:buffer";
-import { createHash, randomInt } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { randomInt } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
 import { clearInterval, setInterval } from "node:timers";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
-import { CappyAdapterError, inlineReplay, optionValue, runAdapter } from "@uppercut-labs/cappy-adapter";
+import { CappyAdapterError, fileSha256, frameTimeMs, inlineReplay, movieFramePath, readMovieLaunch, runAdapter } from "@uppercut-labs/cappy-adapter";
+
+/** @import { MovieLaunch, OperationContext, Operation, ReplayRequest, ScenarioDefinition, ScenarioRequest } from "@uppercut-labs/cappy-adapter" */
+/** @typedef {{ readonly kind: "drop", readonly height: number, readonly bounciness: number }} Drop */
+/** @typedef {{ readonly kind: "kicks", readonly seed: number }} Kicks */
+/** @typedef {{ readonly name: string, readonly payload: Readonly<Record<string, number>> }} GameEvent */
+/** @typedef {{ readonly tick: number, readonly height: number, readonly done: boolean, step(): GameEvent[] }} Simulation */
+/** @typedef {{ readonly result: { readonly ticks: number }, readonly fields?: { readonly frame: number } }} PlaybackResult */
+/** @typedef {{ readonly finished: Promise<PlaybackResult>, stop(): void }} Playback */
 
 const TICK_RATE = 60;
 const GRAVITY = 0.35; // pixels per tick, per tick
@@ -45,12 +53,16 @@ const LEAD_IN_FRAMES = 2;
 // The movie launch: `--movie-dir {movieDir}` in the preset's launchArgs, and
 // CAPPY_FRAME_RATE from Cappy. Without them the adapter plays in real time.
 
-const movieDir = optionValue(process.argv.slice(2), "--movie-dir");
-const frameRate = Number(process.env["CAPPY_FRAME_RATE"]);
-if (movieDir !== undefined && !(Number.isInteger(frameRate) && frameRate >= 1 && frameRate <= 240)) {
-  process.stderr.write("cappy-node-example: --movie-dir needs CAPPY_FRAME_RATE, which the movie recorder sets\n");
-  process.exit(1);
+/** @returns {MovieLaunch | undefined} */
+function movieLaunch() {
+  try {
+    return readMovieLaunch();
+  } catch (error) {
+    process.stderr.write("cappy-node-example: " + (error instanceof Error ? error.message : String(error)) + "\n");
+    process.exit(1);
+  }
 }
+const movie = movieLaunch();
 let framesWritten = 0;
 
 // ---------------------------------------------------------------------------
@@ -62,6 +74,7 @@ let framesWritten = 0;
  * the ball has rested, or kicks from a seed (`{ kind: "kicks", seed }`) that
  * go on until the caller stops stepping.
  */
+/** @param {Drop | Kicks} spec @returns {Simulation} */
 function simulate(spec) {
   let tick = 0;
   let height = spec.kind === "drop" ? spec.height * 14 : 0;
@@ -85,7 +98,8 @@ function simulate(spec) {
     /** Advance one tick and return the events of the tick reached. */
     step() {
       tick += 1;
-      const events = [];
+      /** @type {GameEvent[]} */
+      let events = [];
       if (spec.kind === "kicks" && tick % KICK_EVERY_TICKS === 0) {
         random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
         speed = 3 + (random % 40) / 10;
@@ -116,24 +130,26 @@ function simulate(spec) {
   };
 }
 
-const tickTime = (tick) => (tick * 1000) / TICK_RATE;
+
 
 // ---------------------------------------------------------------------------
 // Offline frames: 8-bit RGB PNGs, written as fast as they render.
 
+/** @param {string} type @param {Buffer} data @returns {Buffer} */
 function chunk(type, data) {
-  const length = Buffer.alloc(4);
+  let length = Buffer.alloc(4);
   length.writeUInt32BE(data.length);
   const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
-  const checksum = Buffer.alloc(4);
+  let checksum = Buffer.alloc(4);
   checksum.writeUInt32BE(crc32(body) >>> 0);
   return Buffer.concat([length, body, checksum]);
 }
 
 /** The box, with the ball `ballHeight` pixels above the floor, or without it. */
+/** @param {number | undefined} ballHeight @returns {Buffer} */
 function renderFrame(ballHeight) {
   const stride = WIDTH * 3 + 1;
-  const raw = Buffer.alloc(stride * HEIGHT);
+  let raw = Buffer.alloc(stride * HEIGHT);
   const ballY = FLOOR - RADIUS - (ballHeight ?? 0);
   for (let y = 0; y < HEIGHT; y += 1) {
     for (let x = 0; x < WIDTH; x += 1) {
@@ -142,7 +158,7 @@ function renderFrame(ballHeight) {
       raw.set(color, y * stride + 1 + x * 3);
     }
   }
-  const header = Buffer.alloc(13);
+  let header = Buffer.alloc(13);
   header.writeUInt32BE(WIDTH, 0);
   header.writeUInt32BE(HEIGHT, 4);
   header.set([8, 2, 0, 0, 0], 8);
@@ -155,8 +171,9 @@ function renderFrame(ballHeight) {
 }
 
 /** Write the next movie frame. */
-function writeFrame(ballHeight) {
-  writeFileSync(path.join(movieDir, `frame${String(framesWritten).padStart(8, "0")}.png`), renderFrame(ballHeight));
+/** @param {string} directory @param {number | undefined} ballHeight @returns {void} */
+function writeFrame(directory, ballHeight) {
+  writeFileSync(movieFramePath(directory, framesWritten), renderFrame(ballHeight));
   framesWritten += 1;
 }
 
@@ -167,26 +184,25 @@ function writeFrame(ballHeight) {
 // is done, when `untilTick` has played, or when `stop()` is called, and
 // `finished` resolves with what `completed` carries.
 
+/** @param {OperationContext} context @param {Simulation} simulation @param {GameEvent} opening @param {number} [untilTick] @returns {Playback} */
 function playRealTime(context, simulation, opening, untilTick) {
   context.started();
   context.event(opening.name, 0, opening.payload);
   const startedAt = performance.now();
-  let finish;
-  const finished = new Promise((resolve) => {
-    finish = resolve;
-  });
+  /** @type {PromiseWithResolvers<PlaybackResult>} */
+  const completion = Promise.withResolvers();
   const advance = () => {
     const due = Math.min(Math.floor(((performance.now() - startedAt) * TICK_RATE) / 1000), untilTick ?? Infinity);
     while (simulation.tick < due && !simulation.done) {
       for (const event of simulation.step()) {
-        context.event(event.name, tickTime(simulation.tick), event.payload);
+        context.event(event.name, frameTimeMs(simulation.tick, TICK_RATE), event.payload);
       }
     }
     return simulation.done || simulation.tick === untilTick;
   };
   const end = () => {
     clearInterval(timer);
-    finish({ result: { ticks: simulation.tick } });
+    completion.resolve({ result: { ticks: simulation.tick } });
   };
   const timer = setInterval(() => {
     if (advance()) {
@@ -196,7 +212,7 @@ function playRealTime(context, simulation, opening, untilTick) {
   // The operation's signal aborts however it ends, so nothing keeps running after a cancel or a disconnect.
   context.signal.addEventListener("abort", end, { once: true });
   return {
-    finished,
+    finished: completion.promise,
     stop() {
       advance();
       end();
@@ -211,7 +227,10 @@ function playRealTime(context, simulation, opening, untilTick) {
  * in. `completed` carries the first frame after the operation, so Cappy keeps
  * exactly the frames in between.
  */
+/** @param {OperationContext} context @param {Simulation} simulation @param {GameEvent} opening @param {number} [untilTick] @returns {Playback} */
 function playAsMovie(context, simulation, opening, untilTick) {
+  if (movie === undefined) throw new Error("Offline playback needs a movie launch");
+  const { directory, frameRate } = movie;
   const firstFrame = framesWritten;
   let stopRequested = false;
   context.started({ frame: firstFrame });
@@ -221,10 +240,10 @@ function playAsMovie(context, simulation, opening, untilTick) {
       const frameTick = Math.floor((k * TICK_RATE) / frameRate);
       while (simulation.tick < frameTick && !simulation.done && simulation.tick !== untilTick) {
         for (const event of simulation.step()) {
-          context.event(event.name, tickTime(simulation.tick), event.payload, { fields: { frame: firstFrame + k } });
+          context.event(event.name, frameTimeMs(simulation.tick, TICK_RATE), event.payload, { fields: { frame: firstFrame + k } });
         }
       }
-      writeFrame(simulation.height);
+      writeFrame(directory, simulation.height);
       if (simulation.done || simulation.tick === untilTick || stopRequested) {
         break;
       }
@@ -241,11 +260,12 @@ function playAsMovie(context, simulation, opening, untilTick) {
   };
 }
 
-const play = movieDir === undefined ? playRealTime : playAsMovie;
+const play = movie === undefined ? playRealTime : playAsMovie;
 
 // ---------------------------------------------------------------------------
 // What Cappy can ask for.
 
+/** @satisfies {ScenarioDefinition[]} */
 const scenarios = [
   {
     id: "ball_drop",
@@ -259,19 +279,21 @@ const scenarios = [
 ];
 
 /** Cappy has already checked the parameters against the specs above; a throw here refuses what only the game can judge. */
+/** @param {ScenarioRequest} request @returns {Operation} */
 function prepareScenario({ parameters }) {
   const height = Number(parameters["height"] ?? 3);
   const bounciness = Number(parameters["bounciness"] ?? 0.6);
   if (height === 5 && bounciness > 0.8) {
     throw new CappyAdapterError("INVALID_PARAMETERS", "a drop from height 5 needs a bounciness of 0.8 or less");
   }
-  const simulation = simulate({ kind: "drop", height, bounciness });
+  let simulation = simulate({ kind: "drop", height, bounciness });
   return {
     start: (context) => play(context, simulation, { name: "DROP", payload: { height } }).finished,
   };
 }
 
 /** A freeform recording: kicks from a fresh seed until Cappy says stop. The seed and the length are the replay. */
+/** @param {{ readonly op: string }} _request @param {OperationContext} context @returns {Operation} */
 function startRecording(_request, context) {
   const seed = randomInt(2 ** 32);
   const playing = playRealTime(context, simulate({ kind: "kicks", seed }), { name: "KICKOFF", payload: { seed } });
@@ -284,24 +306,30 @@ function startRecording(_request, context) {
   };
 }
 
+/** @param {ReplayRequest} request @returns {Operation} */
 function prepareReplay({ bytes, handoff }) {
   if (handoff.format !== REPLAY_FORMAT) {
     throw new CappyAdapterError("REPLAY_UNSUPPORTED", `this adapter plays ${REPLAY_FORMAT}, not ${handoff.format ?? "an unnamed format"}`);
   }
+  /** @type {unknown} */
   let recorded;
   try {
     recorded = JSON.parse(Buffer.from(bytes).toString("utf8"));
   } catch {
     throw new CappyAdapterError("REPLAY_CORRUPT", "the replay payload is not JSON");
   }
-  if (!Number.isInteger(recorded?.seed) || !Number.isInteger(recorded?.ticks) || recorded.ticks < 0) {
+  if (typeof recorded !== "object" || recorded === null || !("seed" in recorded) || !("ticks" in recorded) ||
+      typeof recorded.seed !== "number" || typeof recorded.ticks !== "number" ||
+      !Number.isInteger(recorded.seed) || !Number.isInteger(recorded.ticks) || recorded.ticks < 0) {
     throw new CappyAdapterError("REPLAY_CORRUPT", "the replay payload needs a whole-number seed and ticks");
   }
-  const simulation = simulate({ kind: "kicks", seed: recorded.seed });
+  const { ticks, seed } = recorded;
+  let simulation = simulate({ kind: "kicks", seed });
+  /** @type {Playback | undefined} */
   let playing;
   return {
     start(context) {
-      playing = play(context, simulation, { name: "KICKOFF", payload: { seed: recorded.seed } }, recorded.ticks);
+      playing = play(context, simulation, { name: "KICKOFF", payload: { seed } }, ticks);
       return playing.finished;
     },
     // Cappy may end a running replay early; it then completes with what has played.
@@ -313,10 +341,10 @@ function prepareReplay({ bytes, handoff }) {
 
 // ---------------------------------------------------------------------------
 
-if (movieDir !== undefined) {
-  mkdirSync(movieDir, { recursive: true });
+if (movie !== undefined) {
+  mkdirSync(movie.directory, { recursive: true });
   for (let frame = 0; frame < LEAD_IN_FRAMES; frame += 1) {
-    writeFrame(undefined);
+    writeFrame(movie.directory, undefined);
   }
 }
 
@@ -325,8 +353,8 @@ process.exit(
     adapter: { name: "cappy-node-example", version: "1.0.0" },
     game: { id: "ball-in-a-box", name: "Ball in a Box" },
     // The build is the hash of the file that runs, as an adapter for a ROM or an ELF would hash that.
-    build: `sha256:${createHash("sha256").update(readFileSync(fileURLToPath(import.meta.url))).digest("hex")}`,
-    capabilities: ["scenarios", "freeform_recording", "replay", "deterministic_replay", ...(movieDir === undefined ? [] : ["frame_exact"])],
+    build: `sha256:${await fileSha256(fileURLToPath(import.meta.url))}`,
+    capabilities: ["scenarios", "freeform_recording", "replay", "deterministic_replay", ...(movie === undefined ? [] : ["frame_exact"])],
     scenarios,
     handler: { prepareScenario, startRecording, prepareReplay },
   }),

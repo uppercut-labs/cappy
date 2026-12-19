@@ -10,28 +10,28 @@ import { crc32, deflateSync } from "node:zlib";
  * the operation's start, so two runs produce identical operation frames.
  */
 
-export const FRAME_WIDTH = 64;
-export const FRAME_HEIGHT = 36;
+export const FRAME_WIDTH = 64 as const;
+export const FRAME_HEIGHT = 36 as const;
 
 function chunk(type: string, data: Buffer): Buffer {
-  const length = Buffer.alloc(4);
+  const length: Buffer<ArrayBuffer> = Buffer.alloc(4);
   length.writeUInt32BE(data.length);
-  const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
-  const checksum = Buffer.alloc(4);
+  const body: Buffer<ArrayBuffer> = Buffer.concat([Buffer.from(type, "latin1"), data]);
+  const checksum: Buffer<ArrayBuffer> = Buffer.alloc(4);
   checksum.writeUInt32BE(crc32(body) >>> 0);
   return Buffer.concat([length, body, checksum]);
 }
 
 /** Encode an 8-bit RGB PNG, with an optional tEXt comment. */
 export function encodePng(width: number, height: number, pixel: (x: number, y: number) => readonly [number, number, number], comment?: string): Buffer {
-  const header = Buffer.alloc(13);
+  const header: Buffer<ArrayBuffer> = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
   header.set([8, 2, 0, 0, 0], 8);
-  const raw = Buffer.alloc((width * 3 + 1) * height);
-  for (let y = 0; y < height; y += 1) {
-    const row = y * (width * 3 + 1);
-    for (let x = 0; x < width; x += 1) {
+  const raw: Buffer<ArrayBuffer> = Buffer.alloc((width * 3 + 1) * height);
+  for (let y: number = 0; y < height; y += 1) {
+    const row: number = y * (width * 3 + 1);
+    for (let x: number = 0; x < width; x += 1) {
       raw.set(pixel(x, y), row + 1 + x * 3);
     }
   }
@@ -49,23 +49,23 @@ export function operationFrame(offset: number, blank: boolean): Buffer {
   if (blank) {
     return encodePng(FRAME_WIDTH, FRAME_HEIGHT, () => [0, 0, 0], "BLANK");
   }
-  const bar = offset % FRAME_WIDTH;
-  return encodePng(FRAME_WIDTH, FRAME_HEIGHT, (x, y) => (x === bar ? [255, 255, 255] : [(offset * 7) % 256, (y * 6) % 256, (x * 4) % 256]));
+  const bar: number = offset % FRAME_WIDTH;
+  return encodePng(FRAME_WIDTH, FRAME_HEIGHT, (x: number, y: number) => (x === bar ? [255, 255, 255] : [(offset * 7) % 256, (y * 6) % 256, (x * 4) % 256]));
 }
 
 /** A frame shown outside any operation; it differs from run to run, so it must never reach a master. */
 function idleFrame(frame: number): Buffer {
-  const shade = (frame * 13 + Date.now()) % 200;
-  return encodePng(FRAME_WIDTH, FRAME_HEIGHT, (x) => [shade, (x * 2) % 256, 30]);
+  const shade: number = (frame * 13 + Date.now()) % 200;
+  return encodePng(FRAME_WIDTH, FRAME_HEIGHT, (x: number) => [shade, (x * 2) % 256, 30]);
 }
 
 /** Write a 16-bit mono PCM WAV of `samples` samples: a tone whose pitch follows the frame. */
 function writeWav(file: string, sampleRate: number, samples: number): void {
-  const data = Buffer.alloc(samples * 2);
-  for (let index = 0; index < samples; index += 1) {
+  const data: Buffer<ArrayBuffer> = Buffer.alloc(samples * 2);
+  for (let index: number = 0; index < samples; index += 1) {
     data.writeInt16LE(Math.round(Math.sin((index / sampleRate) * 2 * Math.PI * 440) * 8000), index * 2);
   }
-  const header = Buffer.alloc(44);
+  const header: Buffer<ArrayBuffer> = Buffer.alloc(44);
   header.write("RIFF", 0, "latin1");
   header.writeUInt32LE(36 + data.length, 4);
   header.write("WAVEfmt ", 8, "latin1");
@@ -81,7 +81,7 @@ function writeWav(file: string, sampleRate: number, samples: number): void {
   writeFileSync(file, Buffer.concat([header, data]));
 }
 
-export interface MovieOptions {
+export type MovieOptions = {
   /** The movie file; frame n is written beside it as `frame<n as 8 digits>.png`. */
   readonly file: string;
   readonly fps: number;
@@ -91,7 +91,7 @@ export interface MovieOptions {
   readonly blank?: boolean;
   /** Write `frame.wav` (48 kHz mono) when the movie ends. */
   readonly audio?: boolean;
-}
+};
 
 /** Renders frames on a timer and runs per-frame callbacks, like an engine's main loop. */
 export class MovieClock {
@@ -140,18 +140,18 @@ export class MovieClock {
     this.stopped = true;
     clearInterval(this.timer);
     if (this.options.audio === true) {
-      const sampleRate = 48_000;
+      const sampleRate = 48_000 as const;
       writeWav(path.join(path.dirname(this.options.file), "frame.wav"), sampleRate, Math.round((this.next * sampleRate) / this.options.fps));
     }
   }
 
   private render(): void {
-    const frame = this.next;
+    const frame: number = this.next;
     for (const callback of [...this.callbacks]) {
       callback(frame);
     }
-    const image = this.operationStart === undefined ? idleFrame(frame) : operationFrame(frame - this.operationStart, this.options.blank === true);
-    const stem = path.basename(this.options.file, path.extname(this.options.file));
+    const image: Buffer<ArrayBufferLike> = this.operationStart === undefined ? idleFrame(frame) : operationFrame(frame - this.operationStart, this.options.blank === true);
+    const stem: string = path.basename(this.options.file, path.extname(this.options.file));
     writeFileSync(path.join(path.dirname(this.options.file), `${stem}${String(frame).padStart(8, "0")}${path.extname(this.options.file)}`), image);
     this.next = frame + 1;
   }

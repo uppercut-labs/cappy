@@ -274,7 +274,7 @@ export class AdapterSimulator {
       ...(options.build === undefined ? {} : { build: options.build }),
       capabilities: [...(options.capabilities ?? DEFAULT_CAPABILITIES)],
     };
-    const movie = options.movie === undefined ? undefined : new MovieClock(options.movie);
+    const movie: MovieClock | undefined = options.movie === undefined ? undefined : new MovieClock(options.movie);
     if (movie !== undefined && !hello.capabilities.includes("frame_exact")) {
       hello.capabilities.push("frame_exact");
     }
@@ -294,7 +294,7 @@ export class AdapterSimulator {
       socket.close();
       throw new Error(`expected welcome, received ${message.type}`);
     }
-    const simulator = new AdapterSimulator(socket, options, message.protocol, movie);
+    const simulator: AdapterSimulator = new AdapterSimulator(socket, options, message.protocol, movie);
     // Like an engine quitting when Cappy disconnects, the movie ends with the connection.
     socket.once("close", () => movie?.stop());
     deliver = (text) => simulator.receive(text);
@@ -503,13 +503,13 @@ export class AdapterSimulator {
    * operation ends on the frame after its last event (and duration).
    */
   private playFrames(operation: ActiveOperation, movie: MovieClock): void {
-    const start = movie.currentFrame;
-    const presented = operation.presentationScale ?? 1;
+    const start: number = movie.currentFrame;
+    const presented: number = operation.presentationScale ?? 1;
     const frameAt = (ms: number): number => start + Math.ceil((ms * movie.fps) / 1000 - 1e-9);
-    const pending = operation.script.map((event) => ({ event, frame: frameAt(event.t / presented) }));
-    const endMs = Math.max(0, ...operation.script.map((event) => (event.t + (event.durationMs ?? 0)) / presented));
-    const end = Math.max(start + 1, frameAt(endMs));
-    this.stopFrames = movie.onFrame((frame) => {
+    const pending = operation.script.map((event: ScriptedEvent) => ({ event, frame: frameAt(event.t / presented) }));
+    const endMs: number = Math.max(0, ...operation.script.map((event: ScriptedEvent) => (event.t + (event.durationMs ?? 0)) / presented));
+    const end: number = Math.max(start + 1, frameAt(endMs));
+    this.stopFrames = movie.onFrame((frame: number) => {
       if (this.active !== operation) {
         return;
       }

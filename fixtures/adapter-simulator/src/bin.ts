@@ -24,9 +24,9 @@ const extra = {
 };
 
 // Offline rendering, like an engine's movie writer: `--movie <file>` plus the rate Cappy sets.
-const movieIndex = process.argv.indexOf("--movie");
-const movieFile = movieIndex === -1 ? undefined : process.argv[movieIndex + 1];
-const frameRate = Number(process.env["CAPPY_FRAME_RATE"]);
+const movieIndex: number = process.argv.indexOf("--movie");
+const movieFile: string | undefined = movieIndex === -1 ? undefined : process.argv[movieIndex + 1];
+const frameRate: number = Number(process.env["CAPPY_FRAME_RATE"]);
 const movie =
   movieFile === undefined || !Number.isInteger(frameRate) || frameRate <= 0 ? undefined : { file: movieFile, fps: frameRate, ...extra.movie };
 

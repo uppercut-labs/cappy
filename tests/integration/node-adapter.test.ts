@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -10,7 +11,7 @@ import { type Harness, configure, createHarness, disposeHarness, repoRoot, runCl
  * scenarios, freeform recording and replay, and the frame fields of the
  * movie recorder. Media tools are the fakes unless CAPPY_REAL_TOOLS=1.
  */
-const adapter = path.join(repoRoot, "adapters/node/example/adapter.mjs");
+const adapter: string = path.join(repoRoot, "adapters/node/example/adapter.mjs");
 const MOVIE = { recorder: { kind: "movie", fps: 30, launchArgs: ["--movie-dir", "{movieDir}"] } };
 
 let harness: Harness;
@@ -32,7 +33,7 @@ afterEach(async () => {
 });
 
 type Event = { type: string; t: number; frame?: number };
-const timed = (events: Event[]) => events.map((event) => [event.type, Math.round(event.t * 1000) / 1000]);
+const timed = (events: Event[]) => events.map((event: Event) => [event.type, Math.round(event.t * 1000) / 1000]);
 
 async function manifestOf(data: Record<string, any>): Promise<Record<string, any>> {
   return JSON.parse(await readFile(path.join(harness.project, ".cappy", data["manifest"]), "utf8")) as Record<string, any>;
@@ -61,7 +62,7 @@ describe("Node example adapter", () => {
   });
 
   it("is refused when the project expects another adapter", async () => {
-    const configPath = path.join(harness.project, "cappy.config.json");
+    const configPath: string = path.join(harness.project, "cappy.config.json");
     const config = JSON.parse(await readFile(configPath, "utf8")) as Record<string, any>;
     config["adapter"]["expectedAdapter"] = "another-adapter";
     await writeFile(configPath, JSON.stringify(config));
@@ -94,8 +95,8 @@ describe("Node example adapter", () => {
     expect(recorded.code, JSON.stringify(recorded.result["error"])).toBe(0);
     const session = recorded.result["data"]["session"];
     expect(session).toMatchObject({ status: "completed", replay: { format: "ball-kicks-v1" } });
-    const stored = JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", session.id, "timeline.json"), "utf8")) as Event[];
-    expect(stored.map((event) => event.type).slice(0, 2)).toEqual(["KICKOFF", "KICK"]);
+    const stored: Event[] = JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", session.id, "timeline.json"), "utf8")) as Event[];
+    expect(stored.map((event: Event) => event.type).slice(0, 2)).toEqual(["KICKOFF", "KICK"]);
 
     const replayed = await runCli(harness, ["replay", session.id, "--no-capture"]);
     expect(replayed.code, JSON.stringify(replayed.result["error"])).toBe(0);
@@ -126,21 +127,21 @@ describe("Node example adapter", () => {
   it("replays a recorded session as a movie", async () => {
     const recorded = await runCli(harness, ["record", "--duration", "0.9"]);
     const session = recorded.result["data"]["session"];
-    const stored = JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", session.id, "timeline.json"), "utf8")) as Event[];
+    const stored: Event[] = JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", session.id, "timeline.json"), "utf8")) as Event[];
 
     const { code, result } = await runCli(harness, ["replay", session.id]);
     expect(code, JSON.stringify(result["error"])).toBe(0);
     expect(result["data"]).toMatchObject({ captured: true, state: "succeeded", recorder: "movie", source: { kind: "replay", sessionId: session.id } });
     const manifest = await manifestOf(result["data"]);
     const game = (manifest["timing"]["timeline"] as (Event & { source: string })[]).filter((event) => event.source === "adapter");
-    expect(game.map((event) => event.type)).toEqual(stored.map((event) => event.type));
+    expect(game.map((event) => event.type)).toEqual(stored.map((event: Event) => event.type));
     expect(manifest["result"]["warnings"]).toEqual([]);
   });
 });
 
 describe("minimal Node adapter in the documentation", () => {
   // Inside the repository, so the adapter resolves @uppercut-labs/cappy-adapter as a project would.
-  const scratch = path.join(repoRoot, "node_modules/.cache/cappy-documented-adapter");
+  const scratch: string = path.join(repoRoot, "node_modules/.cache/cappy-documented-adapter");
 
   afterEach(async () => {
     await rm(scratch, { recursive: true, force: true });
@@ -148,19 +149,19 @@ describe("minimal Node adapter in the documentation", () => {
 
   it("is the same in the guide and the skill, and runs as printed", async () => {
     const firstScript = (text: string) => /```js\n([\s\S]*?)```/.exec(text)?.[1] ?? "";
-    const guide = firstScript(await readFile(path.join(repoRoot, "adapters/node/README.md"), "utf8"));
-    const skill = firstScript(await readFile(path.join(repoRoot, ".agents/skills/cappy/references/node-adapter.md"), "utf8"));
+    const guide: string = firstScript(await readFile(path.join(repoRoot, "adapters/node/README.md"), "utf8"));
+    const skill: string = firstScript(await readFile(path.join(repoRoot, ".agents/skills/cappy/references/node-adapter.md"), "utf8"));
     expect(guide).not.toBe("");
     expect(skill.replace(/\r\n/g, "\n")).toBe(guide.replace(/\r\n/g, "\n"));
 
-    // The printed adapter launches a placeholder emulator; a short Node process stands in for it.
-    const placeholder = 'supervisor.run("my-emulator", ["--rom", "game.rom", "--seconds", String(parameters.seconds)])';
-    expect(guide).toContain(placeholder);
+    // Execute the printed adapter unmodified; only its child game is a fixture.
     await mkdir(scratch, { recursive: true });
-    const script = path.join(scratch, "adapter.mjs");
-    await writeFile(script, guide.replace(placeholder, 'supervisor.run(process.execPath, ["-e", "setTimeout(() => {}, 50)"])'));
+    const script: string = path.join(scratch, "adapter.mjs");
+    const gameFile: string = path.join(scratch, "game.mjs");
+    await writeFile(script, guide);
+    await writeFile(gameFile, 'if (process.argv[2] !== "2") process.exit(2);');
 
-    const configPath = path.join(harness.project, "cappy.config.json");
+    const configPath: string = path.join(harness.project, "cappy.config.json");
     const config = JSON.parse(await readFile(configPath, "utf8")) as Record<string, any>;
     config["game"] = { command: process.execPath, args: [script] };
     config["adapter"] = { port: 0, expectedAdapter: "my-game-capture" };
@@ -168,6 +169,7 @@ describe("minimal Node adapter in the documentation", () => {
 
     const listed = await runCli(harness, ["scenarios"]);
     expect(listed.code, JSON.stringify(listed.result["error"])).toBe(0);
+    expect(listed.result["data"]["adapter"]["build"]).toBe("sha256:" + createHash("sha256").update(await readFile(gameFile)).digest("hex"));
     expect(listed.result["data"]["scenarios"]).toEqual([expect.objectContaining({ id: "title_screen" })]);
     const ran = await runCli(harness, ["run", "title_screen", "--param", "seconds=2", "--no-capture"]);
     expect(ran.code, JSON.stringify(ran.result["error"])).toBe(0);
@@ -178,7 +180,7 @@ describe("minimal Node adapter in the documentation", () => {
 
 describe.runIf(process.env["CAPPY_REAL_TOOLS"] === "1")("Node example adapter with real FFmpeg", { timeout: 120_000 }, () => {
   it("makes byte-identical masters from two renders of one scenario", async () => {
-    const configPath = path.join(harness.project, "cappy.config.json");
+    const configPath: string = path.join(harness.project, "cappy.config.json");
     const config = JSON.parse(await readFile(configPath, "utf8")) as Record<string, any>;
     delete config["tools"];
     await writeFile(configPath, JSON.stringify(config));

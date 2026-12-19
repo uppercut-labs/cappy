@@ -104,12 +104,12 @@ export function renderReplay(report: ReplayReport): string {
 }
 
 export function renderRun(result: CommandResult<RunReport>): string {
-  const report = result.data;
+  const report: RunReport | undefined = result.data;
   if (report === undefined) {
     return "";
   }
   if ("captured" in report && !report.captured) {
-    const lines = [`Ran scenario ${report.scenario.id} without capture: session ${report.sessionId} ${report.status}, ${report.events.length} event(s)`];
+    const lines: string[] = [`Ran scenario ${report.scenario.id} without capture: session ${report.sessionId} ${report.status}, ${report.events.length} event(s)`];
     for (const event of report.events) {
       lines.push(`  ${String(event.t).padStart(8)} ms  ${event.type}`);
     }
@@ -248,16 +248,16 @@ export function renderCompare(result: CommandResult<CompareReport>): string {
 }
 
 export function renderBatch(result: CommandResult<BatchReport>): string {
-  const report = result.data;
+  const report: BatchReport | undefined = result.data;
   if (report === undefined) {
     return "";
   }
   const { counts } = report;
-  const lines = [`Batch ${report.file}: ${counts.succeeded} of ${counts.total} job(s) succeeded${counts.failed === 0 ? "" : `, ${counts.failed} failed`}${counts.cancelled === 0 ? "" : `, ${counts.cancelled} cancelled`}${counts.skipped === 0 ? "" : `, ${counts.skipped} skipped`}`];
+  const lines: string[] = [`Batch ${report.file}: ${counts.succeeded} of ${counts.total} job(s) succeeded${counts.failed === 0 ? "" : `, ${counts.failed} failed`}${counts.cancelled === 0 ? "" : `, ${counts.cancelled} cancelled`}${counts.skipped === 0 ? "" : `, ${counts.skipped} skipped`}`];
   for (const job of report.jobs) {
-    const subject = job.name ?? (job.kind === "scenario" ? `scenario ${job.scenario ?? ""}` : `replay of ${job.session ?? ""}`);
-    const outcome = job.captureId === undefined ? "" : ` ${job.captureId}${job.take === undefined ? "" : ` take ${job.take}`}`;
-    const error = job.error === undefined ? "" : ` [${job.error.code}] ${job.error.message}`;
+    const subject: string = job.name ?? (job.kind === "scenario" ? `scenario ${job.scenario ?? ""}` : `replay of ${job.session ?? ""}`);
+    const outcome: string = job.captureId === undefined ? "" : ` ${job.captureId}${job.take === undefined ? "" : ` take ${job.take}`}`;
+    const error: string = job.error === undefined ? "" : ` [${job.error.code}] ${job.error.message}`;
     lines.push(`  ${String(job.index).padStart(3)}  ${job.status.padEnd(9)}  ${subject}${outcome}${error}`);
   }
   if (report.out !== undefined) {

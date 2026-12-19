@@ -61,7 +61,7 @@ export async function launchGame(options: LaunchOptions): Promise<Result<GameSes
     return cancelled();
   }
   const cwd = gameWorkingDirectory(config, projectDir);
-  const args = gameArguments(config.game, options.movie);
+  const args: Result<string[]> = gameArguments(config.game, options.movie);
   if (!args.ok) {
     return args;
   }
@@ -149,7 +149,7 @@ export async function launchGame(options: LaunchOptions): Promise<Result<GameSes
     process: game,
     async close(graceMs?: number) {
       connection.close();
-      const exit = await game.stop(graceMs);
+      const exit: ChildExit = await game.stop(graceMs);
       await server.close();
       return exit;
     },

@@ -141,7 +141,7 @@ describe("handshake", () => {
   });
 
   it("rejects an adapter that is not the one the project expects", async () => {
-    const server = await listen({ expectedAdapter: "my-game-capture" });
+    const server: AdapterServer = await listen({ expectedAdapter: "my-game-capture" });
     const accepted = server.accept(2_000);
     await expect(AdapterSimulator.connect({ endpoint: server.endpoint, token: server.token })).rejects.toBeInstanceOf(SimulatorRejectedError);
     const result = await accepted;
@@ -150,7 +150,7 @@ describe("handshake", () => {
       details: { expected: "my-game-capture", connected: "cappy-adapter-simulator" },
     });
 
-    const named = await listen({ expectedAdapter: "cappy-adapter-simulator" });
+    const named: AdapterServer = await listen({ expectedAdapter: "cappy-adapter-simulator" });
     const { connection } = await connect(named);
     expect(connection.negotiated.adapter.name).toBe("cappy-adapter-simulator");
   });
@@ -373,9 +373,9 @@ describe("protocol violations", () => {
   });
 
   it("fails a scenario request at once when the scenario list breaks its schema", async () => {
-    const server = await listen();
+    const server: AdapterServer = await listen();
     // A hand-rolled adapter whose scenario list carries a field the protocol does not define.
-    const socket = new WebSocket(server.endpoint);
+    const socket: WebSocket = new WebSocket(server.endpoint);
     socket.on("message", (data) => {
       if ((JSON.parse(data.toString()) as { type: string }).type === "list_scenarios") {
         socket.send(JSON.stringify({ type: "scenarios", scenarios: [{ id: "boss_intro", name: "Boss intro", description: "not a scenario field" }] }));
@@ -396,7 +396,7 @@ describe("protocol violations", () => {
     if (!accepted.ok) {
       throw new Error(accepted.error.message);
     }
-    const started = Date.now();
+    const started: number = Date.now();
     const listed = await accepted.value.listScenarios(10_000);
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(listed).toMatchObject({ ok: false, error: { code: "PROTOCOL_INVALID_MESSAGE", message: expect.stringContaining("description") } });
@@ -404,7 +404,7 @@ describe("protocol violations", () => {
   });
 
   it("keeps a scenario request waiting through an invalid message of another kind", async () => {
-    const server = await listen();
+    const server: AdapterServer = await listen();
     const { simulator, connection } = await connect(server);
     const listed = connection.listScenarios(2_000);
     simulator.sendRaw(JSON.stringify({ type: "ready", op: "op_stray", extra: true }));
@@ -455,20 +455,20 @@ describe("liveness", () => {
 
 describe("frame-exact adapters", () => {
   it("report the frames that show an operation's start, events, and end", async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "cappy-frames-"));
+    const directory: string = await mkdtemp(path.join(tmpdir(), "cappy-frames-"));
     try {
-      const server = await listen();
+      const server: AdapterServer = await listen();
       const { simulator, connection } = await connect(server, { movie: { file: path.join(directory, "frame.png"), fps: 30 } });
       expect(connection.capabilities).toContain("frame_exact");
       const prepared = await connection.prepareScenario("boss_intro", {}, timing);
       if (!prepared.ok) throw new Error(prepared.error.message);
       expect((await prepared.value.start(1_000)).ok).toBe(true);
-      const start = prepared.value.startedFrame;
+      const start: number | undefined = prepared.value.startedFrame;
       expect(start).toEqual(expect.any(Number));
       const outcome = await prepared.value.completion;
       if (!outcome.ok) throw new Error(outcome.error.message);
       simulator.close();
-      const startFrame = start ?? 0;
+      const startFrame: number = start ?? 0;
       // An event at t ms is first shown ceil(t * 30 / 1000) frames after the start; the operation ends after IMPACT (500 + 120 ms).
       expect(outcome.value.events.map((event) => [event.type, event.t, (event.frame ?? 0) - startFrame])).toEqual([
         ["BOSS_APPEAR", 100, 3],
@@ -476,7 +476,7 @@ describe("frame-exact adapters", () => {
         ["IMPACT", 500, 15],
       ]);
       expect(outcome.value.completedFrame).toBe(startFrame + 19);
-      expect((await readdir(directory)).filter((file) => file.endsWith(".png")).length).toBeGreaterThanOrEqual(startFrame + 19);
+      expect((await readdir(directory)).filter((file: string) => file.endsWith(".png")).length).toBeGreaterThanOrEqual(startFrame + 19);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

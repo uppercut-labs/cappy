@@ -78,16 +78,16 @@ describe("cappy skill package", () => {
   it("declares every reference in dvn.json with the git blob hash of the file as it is", async () => {
     // A git blob hash is the SHA-1 of "blob <byte length>\0" followed by the content.
     const blobHash = (text: string): string => {
-      const content = Buffer.from(text, "utf8");
+      const content: Buffer<ArrayBuffer> = Buffer.from(text, "utf8");
       return createHash("sha1").update(`blob ${content.length}\0`).update(content).digest("hex");
     };
     const manifest = JSON.parse(await readFile(path.join(skillDir, "dvn.json"), "utf8")) as {
       skillBlobSha: string;
       resources: { path: string; gitBlobSha: string }[];
     };
-    const documents = await skillDocuments();
+    const documents: Map<string, string> = await skillDocuments();
     expect(manifest.skillBlobSha).toBe(blobHash(documents.get("SKILL.md") ?? ""));
-    const references = [...documents.keys()].filter((name) => name.startsWith("references/")).sort();
+    const references: string[] = [...documents.keys()].filter((name: string) => name.startsWith("references/")).sort();
     expect(manifest.resources.map((resource) => resource.path).sort()).toEqual(references);
     for (const resource of manifest.resources) {
       expect(resource.gitBlobSha, resource.path).toBe(blobHash(documents.get(resource.path) ?? ""));

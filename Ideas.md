@@ -16,7 +16,7 @@ A first step was designed on 2026-09-25 and deferred by the owner: `cappy ui`, a
 
 Games in emulators, native and custom-engine games, offline renderers, and tools no longer wait on these: they connect through a Node adapter, a script Cappy launches as the game (ADR-032, [adapters/node](adapters/node/README.md)). What remains here is an adapter inside an engine or emulator that has no scripting route to one.
 
-V1 preserves adapter boundaries without implementing these merely to prove generality. Titan, the owner's Windows machine, has Unity 2022.3.44f1 and Unreal Engine 5.2 installed, so a Unity adapter is feasible there; Unreal needs a C++ plugin and long builds.
+V1 preserves adapter boundaries without implementing these merely to prove generality. The Windows validation host has Unity 2022.3.44f1 and Unreal Engine 5.2 installed, so a Unity adapter is feasible there; Unreal needs a C++ plugin and long builds.
 
 ## Linux OBS capture
 
@@ -50,7 +50,6 @@ Direct FFmpeg/window capture or platform-native capture APIs could become altern
 
 ## Adapter follow-ups
 
-- Let the OBS recorder point a capture input at the launched game's window, and refuse a black picture before it records. Adapters that stand in front of an emulator have had to do both themselves over OBS's WebSocket, which the adapter rules leave to the recorder ([adapters/README.md](adapters/README.md)).
 - Keep the adapter's `completed` result in the capture manifest. Today it is in the session and the command result; the manifest's own `result` holds the checks, warnings, and error.
 
 ## Managed tool binaries

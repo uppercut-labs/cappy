@@ -20,7 +20,7 @@ export const LOOPBACK_HOSTS = ["127.0.0.1", "::1", "localhost"] as const;
 export const ENDPOINT_ENV = "CAPPY_ENDPOINT";
 export const TOKEN_ENV = "CAPPY_SESSION_TOKEN";
 /** Set only for the movie recorder: the fixed frame rate the game renders at (SPEC 12.1). */
-export const FRAME_RATE_ENV = "CAPPY_FRAME_RATE";
+export const FRAME_RATE_ENV = "CAPPY_FRAME_RATE" as const;
 
 export interface AdapterServerOptions {
   /** Loopback host to bind. Defaults to 127.0.0.1; anything else is refused. */
@@ -227,7 +227,7 @@ export class AdapterServer {
         return;
       }
 
-      const expected = this.options.expectedAdapter;
+      const expected: string | undefined = this.options.expectedAdapter;
       if (expected !== undefined && hello.data.adapter.name !== expected) {
         this.fail(
           socket,

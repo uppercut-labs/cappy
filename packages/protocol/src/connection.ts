@@ -321,7 +321,7 @@ export class AdapterConnection {
     this.scenarioWaiters.push(waiter);
     this.send({ type: "list_scenarios" });
     const timeout = new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), timeoutMs).unref());
-    const outcome = await Promise.race([waiter.promise, timeout, this.closed.promise.then((reason) => err(reason))]);
+    const outcome = await Promise.race([waiter.promise, timeout, this.closed.promise.then((reason: CappyError) => err(reason))]);
     this.scenarioWaiters = this.scenarioWaiters.filter((entry) => entry !== waiter);
     if (outcome === "timeout") {
       return err(protocolError("OPERATION_TIMEOUT", `adapter did not list scenarios within ${timeoutMs} ms`));
@@ -411,7 +411,7 @@ export class AdapterConnection {
     }
     const parsed = parseAdapterMessage(text);
     if (!parsed.ok) {
-      const error = protocolError("PROTOCOL_INVALID_MESSAGE", parsed.reason);
+      const error: CappyError = protocolError("PROTOCOL_INVALID_MESSAGE", parsed.reason);
       // A scenario list that breaks its schema never arrives, so whoever asked for it hears why now, not at the timeout.
       if (claimsScenarios(text)) {
         for (const waiter of this.scenarioWaiters) {
