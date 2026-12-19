@@ -122,7 +122,7 @@ const COMMANDS: Record<string, Command<unknown>> = {
 };
 
 /** Commands that take positional arguments after their name. */
-const TAKES_ARGUMENTS = new Set(["replay", "run", "clean", "compare", "compare-builds", "timeline", "batch"]);
+const TAKES_ARGUMENTS: Set<string> = new Set(["replay", "run", "clean", "compare", "compare-builds", "timeline", "batch"]);
 
 /** Run the CLI in-process and return the exit code. */
 export async function main(argv: readonly string[], io: CliIO): Promise<number> {

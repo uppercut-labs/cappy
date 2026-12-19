@@ -186,7 +186,7 @@ describe.runIf(godot !== undefined && process.env["CAPPY_GODOT_MOVIE"] === "1")(
     const { assembleGodotDemo } = (await import(path.join(repoRoot, "scripts/assemble-godot-demo.mjs"))) as {
       assembleGodotDemo: (destination: string) => string;
     };
-    const holder = await createHarness("cappy-godot-movie-demo-");
+    const holder: Harness = await createHarness("cappy-godot-movie-demo-");
     demo = assembleGodotDemo(path.join(holder.project, "demo"));
   });
 

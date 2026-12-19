@@ -39,17 +39,17 @@ import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
  */
 
 /** Scratch directory, inside the capture, that the game writes its frames to. */
-export const MOVIE_SCRATCH = ".movie";
+export const MOVIE_SCRATCH = ".movie" as const;
 
 /** How long a game launched for the movie recorder may take to quit, so its audio is finalized. */
-export const MOVIE_EXIT_GRACE_MS = 30_000;
+export const MOVIE_EXIT_GRACE_MS = 30_000 as const;
 
-export interface MovieCapture {
+export type MovieCapture = {
   readonly config: MovieRecorderConfig;
   /** Host path of the scratch directory. */
   readonly hostDir: string;
   readonly launch: MovieLaunch;
-}
+};
 
 function launchFor(config: MovieRecorderConfig, hostDir: string): MovieLaunch {
   return { movieFile: path.join(hostDir, MOVIE_FILE_NAME), movieDir: hostDir, fps: config.fps, launchArgs: config.launchArgs };
@@ -57,13 +57,13 @@ function launchFor(config: MovieRecorderConfig, hostDir: string): MovieLaunch {
 
 /** Check, before anything launches, that the game's arguments tell it where to write frames. */
 export function checkMovieLaunch(game: Parameters<typeof gameArguments>[0], config: MovieRecorderConfig): Result<void> {
-  const checked = gameArguments(game, launchFor(config, path.resolve("movie")));
+  const checked: Result<string[]> = gameArguments(game, launchFor(config, path.resolve("movie")));
   return checked.ok ? ok(undefined) : checked;
 }
 
 /** Create the capture's scratch directory and the launch that writes frames into it. */
 export async function prepareMovieCapture(workspace: ManagedWorkspace, directory: string, config: MovieRecorderConfig): Promise<Result<MovieCapture>> {
-  const created = await workspace.ensureDirectory(`${directory}/${MOVIE_SCRATCH}`);
+  const created: Result<string> = await workspace.ensureDirectory(`${directory}/${MOVIE_SCRATCH}`);
   if (!created.ok) {
     return created;
   }
@@ -76,7 +76,7 @@ export async function prepareMovieCapture(workspace: ManagedWorkspace, directory
  * kept. A directory reached through a link is left alone.
  */
 export async function discardMovieFrames(workspace: ManagedWorkspace, directory: string): Promise<void> {
-  const relative = `${directory}/${MOVIE_SCRATCH}`;
+  const relative: string = `${directory}/${MOVIE_SCRATCH}`;
   if ((await workspace.linkedDirectoryReason(relative)) !== undefined) {
     return;
   }
@@ -87,10 +87,10 @@ export async function discardMovieFrames(workspace: ManagedWorkspace, directory:
 }
 
 /** The frames an operation covered: [start, end), from the adapter's `started` and `completed`. */
-export interface OperationFrames {
+export type OperationFrames = {
   readonly start: number;
   readonly end: number;
-}
+};
 
 /** The frame report a movie capture needs from the adapter, or why it is unusable. */
 export function operationFrames(started: number | undefined, completed: number | undefined, command: string): Result<OperationFrames> {
@@ -128,9 +128,9 @@ export function movieTimeline(
   correlationId: string,
   newEventId: () => string,
 ): { timeline: TimelineEvent[]; endMs: number; warnings: string[] } {
-  const count = frames.end - frames.start;
-  const frameMs = 1000 / fps;
-  const endMs = round((count * 1000) / fps);
+  const count: number = frames.end - frames.start;
+  const frameMs: number = 1000 / fps;
+  const endMs: number = round((count * 1000) / fps);
   const lifecycle = (type: string, t: number, frame?: number): TimelineEvent => ({
     id: newEventId(),
     source: "cappy",
@@ -145,7 +145,7 @@ export function movieTimeline(
     if (event.frame === undefined) {
       return event;
     }
-    const frame = event.frame - frames.start;
+    const frame: number = event.frame - frames.start;
     if (Math.abs(event.t - frame * frameMs) >= frameMs) {
       drifting.push(`${event.type} at ${event.t} ms is on frame ${frame} (${round(frame * frameMs)} ms)`);
     }
@@ -157,27 +157,27 @@ export function movieTimeline(
     ...adapter,
     lifecycle(`${label}_COMPLETED`, endMs),
     lifecycle("RECORDING_STOPPED", endMs),
-  ].map((event, seq) => ({ ...event, seq }));
-  const warnings =
+  ].map((event, seq: number) => ({ ...event, seq }));
+  const warnings: string[] =
     drifting.length === 0
       ? []
       : [`${drifting.length} game event time(s) disagree with their rendered frame by a frame or more, so the game's clock may not follow the movie frames: ${drifting.slice(0, 5).join("; ")}`];
   return { timeline, endMs, warnings };
 }
 
-export interface MovieMaster {
+export type MovieMaster = {
   /** The master, then `sequence` when the preset keeps a lossless copy. */
   readonly artifacts: readonly Artifact[];
   readonly movie: MovieRecording;
   readonly checks: readonly { name: string; passed: boolean; detail?: string }[];
   readonly warnings: readonly string[];
   readonly durationMs: number;
-}
+};
 
-interface Tools {
+type Tools = {
   readonly ffmpeg: ToolInfo;
   readonly ffprobe: ToolInfo;
-}
+};
 
 function encodeFailure(message: string, details: Record<string, unknown>): CappyError {
   return cappyError("MOVIE_ENCODE_FAILED", message, "media.movie", { details, retryable: false });
@@ -234,17 +234,17 @@ export async function produceMovieMaster(
     return blank;
   }
   checks.push({ name: "movie.not_blank", passed: true });
-  for (const index of blank.value.blank.filter((frame) => frame === frames.start || frame === frames.end - 1)) {
+  for (const index of blank.value.blank.filter((frame: number) => frame === frames.start || frame === frames.end - 1)) {
     warnings.push(`movie frame ${index} (the ${index === frames.start ? "first" : "last"} of the master) is blank`);
   }
-  const hashes = await hashFrames(tools.ffmpeg.path, range, path.join(capture.hostDir, ".frames.sha256"), timeoutMs);
+  const hashes: Result<string[]> = await hashFrames(tools.ffmpeg.path, range, path.join(capture.hostDir, ".frames.sha256"), timeoutMs);
   if (!hashes.ok) {
     return hashes;
   }
 
   let audio: MovieAudio | undefined;
   if (config.audio) {
-    const found = await findMovieAudio(tools.ffprobe.path, capture.hostDir, timeoutMs);
+    const found: Result<MovieAudio | undefined> = await findMovieAudio(tools.ffprobe.path, capture.hostDir, timeoutMs);
     if (found.ok) {
       audio = found.value;
     } else {
@@ -256,8 +256,8 @@ export async function produceMovieMaster(
   if (!masterTarget.ok) {
     return masterTarget;
   }
-  const temp = path.join(path.dirname(masterTarget.value.hostPath), `.master.${randomUUID()}.partial.mp4`);
-  const encoded = await encodeFrames(
+  const temp: string = path.join(path.dirname(masterTarget.value.hostPath), `.master.${randomUUID()}.partial.mp4`);
+  const encoded: Result<void> = await encodeFrames(
     tools.ffmpeg.path,
     masterArguments(range, { fps: config.fps, crf: config.crf, preset: config.preset, ...(audio === undefined ? {} : { audio }) }, temp),
     temp,
@@ -266,8 +266,8 @@ export async function produceMovieMaster(
   if (!encoded.ok) {
     return encoded;
   }
-  const video = await probeEncodedVideo(tools.ffprobe.path, temp, timeoutMs);
-  const problems = video.ok ? verifyMaster(video.value, range, size.value, config.fps) : [video.error.message];
+  const video: Result<EncodedVideo> = await probeEncodedVideo(tools.ffprobe.path, temp, timeoutMs);
+  const problems: string[] = video.ok ? verifyMaster(video.value, range, size.value, config.fps) : [video.error.message];
   if (!video.ok || problems.length > 0) {
     await rm(temp, { force: true });
     return err(encodeFailure(`the encoded master does not match its frames: ${problems.join("; ")}`, { problems }));
@@ -278,7 +278,7 @@ export async function produceMovieMaster(
     await rm(temp, { force: true });
     return published;
   }
-  const durationMs = round((range.count * 1000) / config.fps);
+  const durationMs: number = round((range.count * 1000) / config.fps);
   const artifacts: Artifact[] = [
     {
       role: "master",
@@ -333,19 +333,19 @@ async function produceLosslessSequence(
   if (!target.ok) {
     return target;
   }
-  const temp = path.join(path.dirname(target.value.hostPath), `.sequence.${randomUUID()}.partial.mkv`);
-  const encoded = await encodeFrames(tools.ffmpeg.path, losslessArguments(range, fps, temp), temp, timeoutMs);
+  const temp: string = path.join(path.dirname(target.value.hostPath), `.sequence.${randomUUID()}.partial.mkv`);
+  const encoded: Result<void> = await encodeFrames(tools.ffmpeg.path, losslessArguments(range, fps, temp), temp, timeoutMs);
   if (!encoded.ok) {
     return encoded;
   }
   // Decode the sequence and hash it like the frames: lossless means identical pixels.
-  const decoded = await hashFrames(
+  const decoded: Result<string[]> = await hashFrames(
     tools.ffmpeg.path,
     { video: temp, count: range.count },
     `${temp}.sha256`,
     timeoutMs,
   );
-  if (!decoded.ok || decoded.value.some((hash, index) => hash !== expected[index])) {
+  if (!decoded.ok || decoded.value.some((hash: string, index: number) => hash !== expected[index])) {
     await rm(temp, { force: true });
     return err(encodeFailure("the lossless sequence does not decode to the original frames", { decoded: decoded.ok }));
   }

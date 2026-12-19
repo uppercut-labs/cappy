@@ -18,8 +18,8 @@ import type { CommandContext } from "../context.js";
 import { type ReplayReport, replay } from "./replay.js";
 import { type RunReport, run } from "./run.js";
 
-const COMMAND = "batch";
-export const BATCH_VERSION = 1;
+const COMMAND = "batch" as const;
+export const BATCH_VERSION = 1 as const;
 
 const parameterValue = z.union([z.string(), z.number(), z.boolean()]);
 
@@ -55,7 +55,7 @@ export const batchFileSchema = z.union([
 
 export type BatchJob = z.output<typeof jobSchema>;
 
-export interface BatchJobReport {
+export type BatchJobReport = {
   readonly index: number;
   readonly name?: string;
   readonly kind: "scenario" | "replay";
@@ -71,9 +71,9 @@ export interface BatchJobReport {
   readonly manifest?: string;
   readonly error?: { readonly code: ErrorCode; readonly message: string };
   readonly warnings?: readonly string[];
-}
+};
 
-export interface BatchReport {
+export type BatchReport = {
   readonly batchVersion: typeof BATCH_VERSION;
   readonly file: string;
   readonly continueOnFailure: boolean;
@@ -83,7 +83,7 @@ export interface BatchReport {
   readonly jobs: readonly BatchJobReport[];
   /** Where `--out` wrote this summary. */
   readonly out?: string;
-}
+};
 
 function usage(message: string, correlationId: string, details: Record<string, unknown> = {}): CommandResult<BatchReport> {
   return commandFailure(
@@ -119,12 +119,12 @@ export async function batch(context: CommandContext): Promise<CommandResult<Batc
       return usage(`--${flag} does not apply to batch; set it per job in the batch file`, correlationId);
     }
   }
-  const source = path.resolve(context.projectDir, file);
+  const source: string = path.resolve(context.projectDir, file);
   let raw: unknown;
   try {
     raw = JSON.parse(await readFile(source, "utf8"));
   } catch (cause) {
-    return usage(`cannot read batch file ${source}: ${(cause as Error).message}`, correlationId, { file: source });
+    return usage(`cannot read batch file ${source}: ${(cause instanceof Error ? cause.message : String(cause))}`, correlationId, { file: source });
   }
   const parsed = batchFileSchema.safeParse(raw);
   if (!parsed.success) {
@@ -141,7 +141,7 @@ export async function batch(context: CommandContext): Promise<CommandResult<Batc
     ...(job.preset === undefined && defaults.preset !== undefined ? { preset: defaults.preset } : {}),
     ...(job.build === undefined && defaults.build !== undefined ? { build: defaults.build } : {}),
   }));
-  const continueOnFailure = context.flags["keep-going"] === true || shape.continueOnFailure;
+  const continueOnFailure: boolean = context.flags["keep-going"] === true || shape.continueOnFailure;
 
   // Every preset and build must exist before anything launches.
   const loaded = await loadConfig({ projectDir: context.projectDir, ...(context.configPath === undefined ? {} : { configPath: context.configPath }) });
@@ -156,12 +156,12 @@ export async function batch(context: CommandContext): Promise<CommandResult<Batc
       return commandFailure(COMMAND, { ...problem, details: { ...problem.details, job: index + 1 } }, { correlationId });
     }
   }
-  const out = typeof context.flags["out"] === "string" ? path.resolve(context.projectDir, context.flags["out"]) : undefined;
+  const out: string | undefined = typeof context.flags["out"] === "string" ? path.resolve(context.projectDir, context.flags["out"]) : undefined;
 
-  const startedAt = new Date().toISOString();
+  const startedAt: string = new Date().toISOString();
   const reports: BatchJobReport[] = [];
   const warnings: string[] = [];
-  let stopped = false;
+  let stopped: boolean = false;
   for (const [index, job] of jobs.entries()) {
     const base = {
       index: index + 1,
@@ -177,7 +177,7 @@ export async function batch(context: CommandContext): Promise<CommandResult<Batc
       reports.push({ ...base, status: "skipped" });
       continue;
     }
-    const subject = job.scenario === undefined ? `replay of ${job.session ?? ""}` : `scenario ${job.scenario}`;
+    const subject: string = job.scenario === undefined ? `replay of ${job.session ?? ""}` : `scenario ${job.scenario}`;
     context.progress(`Job ${index + 1}/${jobs.length}: ${job.name ?? subject}${job.preset === undefined ? "" : `, preset ${job.preset}`}${job.build === undefined ? "" : `, build ${job.build}`}\n`);
     const step: CommandContext = {
       ...context,
@@ -198,17 +198,17 @@ export async function batch(context: CommandContext): Promise<CommandResult<Batc
       ...(data?.manifest === undefined ? {} : { manifest: data.manifest }),
       ...(result.warnings.length === 0 ? {} : { warnings: result.warnings }),
     };
-    warnings.push(...result.warnings.map((warning) => `job ${index + 1}: ${warning}`));
+    warnings.push(...result.warnings.map((warning: string) => `job ${index + 1}: ${warning}`));
     if (result.ok) {
       reports.push({ ...base, status: "succeeded", exitCode: 0, ...captured });
       continue;
     }
-    const cancelled = result.error.code === "OPERATION_CANCELLED";
+    const cancelled: boolean = result.error.code === "OPERATION_CANCELLED";
     reports.push({ ...base, status: cancelled ? "cancelled" : "failed", exitCode: exitCodeFor(result), ...captured, error: { code: result.error.code, message: result.error.message } });
     stopped = cancelled || !continueOnFailure;
   }
 
-  const count = (status: BatchJobReport["status"]): number => reports.filter((entry) => entry.status === status).length;
+  const count = (status: BatchJobReport["status"]): number => reports.filter((entry: BatchJobReport) => entry.status === status).length;
   const summary: BatchReport = {
     batchVersion: BATCH_VERSION,
     file: source,
@@ -224,7 +224,7 @@ export async function batch(context: CommandContext): Promise<CommandResult<Batc
       // The summary belongs to the user, like a timeline export: a new file, never an overwrite.
       await writeFile(out, `${JSON.stringify(report, null, 2)}\n`, { flag: "wx" });
     } catch (cause) {
-      const code = (cause as NodeJS.ErrnoException).code;
+      const code: string | undefined = typeof cause === "object" && cause !== null && "code" in cause && typeof cause.code === "string" ? cause.code : undefined;
       return commandFailure(
         COMMAND,
         cappyError(code === "EEXIST" ? "EXPORT_TARGET_EXISTS" : "INTERNAL_ERROR", `could not write the batch summary to ${out}`, COMMAND, {
@@ -234,17 +234,17 @@ export async function batch(context: CommandContext): Promise<CommandResult<Batc
       );
     }
   }
-  const unfinished = reports.filter((entry) => entry.status !== "succeeded");
+  const unfinished: BatchJobReport[] = reports.filter((entry: BatchJobReport) => entry.status !== "succeeded");
   if (unfinished.length === 0) {
     return commandSuccess(COMMAND, report, { correlationId, warnings });
   }
-  const cancelled = reports.some((entry) => entry.status === "cancelled");
+  const cancelled: boolean = reports.some((entry: BatchJobReport) => entry.status === "cancelled");
   return commandFailure(
     COMMAND,
     cancelled
-      ? cappyError("OPERATION_CANCELLED", "the batch was cancelled", COMMAND, { details: { job: reports.find((entry) => entry.status === "cancelled")?.index } })
+      ? cappyError("OPERATION_CANCELLED", "the batch was cancelled", COMMAND, { details: { job: reports.find((entry: BatchJobReport) => entry.status === "cancelled")?.index } })
       : cappyError("BATCH_INCOMPLETE", `${count("failed")} of ${reports.length} job(s) failed${count("skipped") === 0 ? "" : `, ${count("skipped")} skipped`}`, COMMAND, {
-          details: { failed: reports.filter((entry) => entry.status === "failed").map((entry) => ({ job: entry.index, code: entry.error?.code })) },
+          details: { failed: reports.filter((entry: BatchJobReport) => entry.status === "failed").map((entry: BatchJobReport) => ({ job: entry.index, code: entry.error?.code })) },
         }),
     { correlationId, warnings, data: report },
   );

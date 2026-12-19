@@ -15,7 +15,7 @@ beforeEach(async () => {
 
 /** Give the base game and build v2 their simulator options through env instead of arguments. */
 async function configureEnv(): Promise<void> {
-  const configPath = path.join(harness.project, "cappy.config.json");
+  const configPath: string = path.join(harness.project, "cappy.config.json");
   const config = JSON.parse(await readFile(configPath, "utf8")) as Record<string, any>;
   config["game"]["env"] = { CAPPY_SIM_OPTIONS: JSON.stringify({ build: "from-game-env" }) };
   config["builds"] = { v2: { env: { CAPPY_SIM_OPTIONS: JSON.stringify({ build: "from-build-env" }) } } };
@@ -80,7 +80,7 @@ describe("environment for the game", () => {
 
   it("refuses configuration that would override Cappy's own launch variables", async () => {
     await configureEnv();
-    const configPath = path.join(harness.project, "cappy.config.json");
+    const configPath: string = path.join(harness.project, "cappy.config.json");
     const config = JSON.parse(await readFile(configPath, "utf8")) as Record<string, any>;
     config["builds"]["v2"]["env"] = { CAPPY_SESSION_TOKEN: "guess", cappy_endpoint: "ws://127.0.0.1:1" };
     await writeFile(configPath, JSON.stringify(config));

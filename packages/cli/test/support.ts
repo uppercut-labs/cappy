@@ -13,7 +13,7 @@ export const simulatorBin = path.join(repoRoot, "fixtures/adapter-simulator/dist
  * frames reads as 48 kHz, and a master or lossless sequence the fake ffmpeg
  * encoded from frames reports exactly those frames, bt709-tagged.
  */
-const FAKE_FFPROBE_MOVIE = String.raw`
+const FAKE_FFPROBE_MOVIE: string = String.raw`
 if (args.includes("-select_streams")) { console.log(JSON.stringify({ streams: [{ codec_type: "audio", codec_name: "pcm_s16le", sample_rate: "48000" }] })); process.exit(0); }
 let made;
 try { made = JSON.parse(text.replace(/^SIZE:[^\n]*\n/, "")); } catch {}
@@ -37,7 +37,7 @@ if (made && made.derivedFrom === "frames") {
  * encode from frames records which frame files went in. A frame carrying
  * FAILENCODE makes the encode fail.
  */
-const FAKE_FFMPEG_MOVIE = String.raw`
+const FAKE_FFMPEG_MOVIE: string = String.raw`
 const crypto = require("node:crypto");
 const at = (flag) => { const index = args.indexOf(flag); return index === -1 ? undefined : args[index + 1]; };
 const sequence = (pattern, start, count) => { const files = []; for (let n = start; n < start + count; n++) files.push(pattern.replace("%08d", String(n).padStart(8, "0")).replace(/%%/g, "%")); return files; };

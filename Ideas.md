@@ -15,7 +15,7 @@ A first step was designed on 2026-09-25 and deferred by the owner: `cappy ui`, a
 - Native/custom-engine adapter templates.
 - Emulator-specific adapters for systems such as DuckStation or Dolphin.
 
-V1 preserves adapter boundaries without implementing these merely to prove generality. Titan, the owner's Windows machine, has Unity 2022.3.44f1 and Unreal Engine 5.2 installed, so a Unity adapter is feasible there; Unreal needs a C++ plugin and long builds.
+V1 preserves adapter boundaries without implementing these merely to prove generality. The Windows validation host has Unity 2022.3.44f1 and Unreal Engine 5.2 installed, so a Unity adapter is feasible there; Unreal needs a C++ plugin and long builds.
 
 ## Linux OBS capture
 

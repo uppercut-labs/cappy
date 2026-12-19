@@ -134,7 +134,7 @@ describe("recorders", () => {
   });
 
   it("validates the movie recorder", () => {
-    const paths = issuesOf({
+    const paths: string[] = issuesOf({
       ...minimal,
       presets: {
         fast: { recorder: { kind: "movie", fps: 0 } },
@@ -142,7 +142,7 @@ describe("recorders", () => {
         scene: { scene: "Capture", recorder: { kind: "movie", fps: 30 } },
         other: { recorder: { kind: "vhs" } },
       },
-    }).map((issue) => issue.path);
+    }).map((issue: ConfigIssue) => issue.path);
     expect(paths).toEqual(
       expect.arrayContaining(["presets.fast.recorder.fps", "presets.slow.recorder.preset", "presets.slow.recorder.crf", "presets.scene.scene", "presets.other.recorder.kind"]),
     );
@@ -195,11 +195,11 @@ describe("game environment", () => {
   });
 
   it("refuses to configure the variables Cappy sets for every launch", () => {
-    const paths = issuesOf({
+    const paths: string[] = issuesOf({
       ...minimal,
       game: { command: "demo-game", env: { CAPPY_ENDPOINT: "ws://example.com:1" } },
       builds: { a: { env: { CAPPY_FRAME_RATE: "60" } }, b: { env: { "BAD NAME": "x" } } },
-    }).map((issue) => issue.path);
+    }).map((issue: ConfigIssue) => issue.path);
     expect(paths).toEqual(expect.arrayContaining(["game.env.CAPPY_ENDPOINT", "builds.a.env.CAPPY_FRAME_RATE", "builds.b.env.BAD NAME"]));
   });
 });

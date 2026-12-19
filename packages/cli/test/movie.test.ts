@@ -71,7 +71,7 @@ describe("movie recorder", () => {
     ]);
     expect(result["warnings"]).toEqual([]);
 
-    const roles = (manifest["artifacts"] as { role: string; path: string; durationMs?: number }[]).map((artifact) => [artifact.role, path.basename(artifact.path)]);
+    const roles: string[][] = (manifest["artifacts"] as { role: string; path: string; durationMs?: number }[]).map((artifact) => [artifact.role, path.basename(artifact.path)]);
     expect(roles).toEqual([
       ["master", "master.mp4"],
       ["impact", "impact.png"],
@@ -84,12 +84,12 @@ describe("movie recorder", () => {
     );
 
     // The master holds exactly the operation's frames, and the scratch frames are gone.
-    const master = await readFile(path.join(harness.project, ".cappy", manifest["artifacts"][0]["path"]), "utf8");
+    const master: string = await readFile(path.join(harness.project, ".cappy", manifest["artifacts"][0]["path"]), "utf8");
     const frames = JSON.parse(master.slice(master.indexOf("\n") + 1)) as { frames: string[] };
-    expect(frames.frames.map((file) => path.basename(file))).toEqual(
-      Array.from({ length: 19 }, (_, index) => `frame${String(start + index).padStart(8, "0")}.png`),
+    expect(frames.frames.map((file: string) => path.basename(file))).toEqual(
+      Array.from({ length: 19 }, (_, index: number) => `frame${String(start + index).padStart(8, "0")}.png`),
     );
-    const directory = path.join(harness.project, ".cappy/captures", data["captureId"]);
+    const directory: string = path.join(harness.project, ".cappy/captures", data["captureId"]);
     expect(existsSync(path.join(directory, ".movie"))).toBe(false);
     expect((await readdir(directory)).sort()).toEqual(["cast.mp4", "impact.png", "manifest.json", "master.mp4"]);
     expect(harness.obs.requests).toEqual([]);
@@ -111,7 +111,7 @@ describe("movie recorder", () => {
     expect(manifest["artifacts"][1]).toMatchObject({ mediaType: "video/x-matroska", path: expect.stringMatching(/sequence\.mkv$/) });
     expect(manifest["movie"]).toMatchObject({ frameCount: 1, audio: true });
     expect(manifest["result"]["checks"]).toContainEqual(expect.objectContaining({ name: "sequence.lossless", passed: true }));
-    const master = await readFile(path.join(harness.project, ".cappy", manifest["artifacts"][0]["path"]), "utf8");
+    const master: string = await readFile(path.join(harness.project, ".cappy", manifest["artifacts"][0]["path"]), "utf8");
     // Frame n's audio starts at sample n * 48000 / 30.
     const { start, end } = manifest["movie"]["sourceFrames"];
     expect(master).toContain(`atrim=start_sample=${start * 1600}:end_sample=${end * 1600}`);
@@ -119,7 +119,7 @@ describe("movie recorder", () => {
 
   it("captures a replay with the movie recorder", async () => {
     const recorded = await runCli(harness, ["record", "-d", "0.2"]);
-    const sessionId = recorded.result["data"]["session"]["id"] as string;
+    const sessionId: string = recorded.result["data"]["session"]["id"] as string;
     const { code, result } = await runCli(harness, ["replay", sessionId, "-p", "lossless"]);
     expect(code, JSON.stringify(result["error"])).toBe(0);
     const manifest = await manifestOf(result["data"]);
@@ -216,7 +216,7 @@ describe("liveness timeout", () => {
 
 describe.runIf(process.env["CAPPY_REAL_TOOLS"] === "1")("real FFmpeg movie master", { timeout: 120_000 }, () => {
   it("encodes a verified bt709 master with the trimmed audio, a lossless sequence, and pixel hashes", async () => {
-    const configPath = path.join(harness.project, "cappy.config.json");
+    const configPath: string = path.join(harness.project, "cappy.config.json");
     const config = JSON.parse(await readFile(configPath, "utf8")) as Record<string, any>;
     delete config["tools"];
     await writeFile(configPath, JSON.stringify(config));

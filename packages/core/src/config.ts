@@ -26,7 +26,7 @@ export const RESERVED_GAME_ENV = ["CAPPY_ENDPOINT", "CAPPY_SESSION_TOKEN", "CAPP
 
 const envSchema = z
   .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "use an environment variable name"), z.string())
-  .superRefine((env, ctx) => {
+  .superRefine((env: Record<string, string>, ctx) => {
     for (const name of Object.keys(env)) {
       if ((RESERVED_GAME_ENV as readonly string[]).includes(name.toUpperCase())) {
         ctx.addIssue({ code: "custom", path: [name], message: `${name} is set by Cappy for every launch and cannot be configured` });
@@ -182,8 +182,8 @@ const timeoutsSchema = z.strictObject({
 });
 
 /** Default liveness timeouts (SPEC 9.3): real-time recording, and the offline movie recorder. */
-export const DEFAULT_LIVENESS_MS = 6_000;
-export const DEFAULT_MOVIE_LIVENESS_MS = 300_000;
+export const DEFAULT_LIVENESS_MS: 6000 = 6_000;
+export const DEFAULT_MOVIE_LIVENESS_MS: 300000 = 300_000;
 
 export const configSchema = z
   .strictObject({
@@ -256,7 +256,7 @@ export function selectBuild(config: CappyConfig, name: string | undefined): Resu
       }),
     );
   }
-  const env = build.env === undefined ? config.game.env : { ...config.game.env, ...build.env };
+  const env: Record<string, string> | undefined = build.env === undefined ? config.game.env : { ...config.game.env, ...build.env };
   return ok({ ...config, game: { ...config.game, ...build.game, ...(env === undefined ? {} : { env }) } });
 }
 
@@ -274,7 +274,7 @@ export function livenessTimeout(config: CappyConfig, recorder: RecorderConfig["k
 export const MOVIE_TOKENS = ["{movieFile}", "{movieDir}", "{fps}"] as const;
 
 /** Where and how fast a game launched for the movie recorder writes its frames. */
-export interface MovieLaunch {
+export type MovieLaunch = {
   /** Absolute path of the movie, `<movieDir>/frame.png`; frame n is written as `frame<n as 8 digits>.png`. */
   readonly movieFile: string;
   /** Absolute directory that holds the frames. */
@@ -282,7 +282,7 @@ export interface MovieLaunch {
   readonly fps: number;
   /** The recorder's `launchArgs`, before substitution. */
   readonly launchArgs: readonly string[];
-}
+};
 
 function usesMovieToken(arg: string): boolean {
   return MOVIE_TOKENS.some((token) => arg.includes(token));
@@ -298,7 +298,7 @@ function usesMovieToken(arg: string): boolean {
  */
 export function gameArguments(game: CappyConfig["game"], movie?: MovieLaunch): Result<string[]> {
   if (movie === undefined) {
-    const used = game.args.find(usesMovieToken);
+    const used: string | undefined = game.args.find(usesMovieToken);
     if (used !== undefined) {
       return err(
         cappyError("CONFIG_INVALID", `game argument "${used}" uses a movie token, which only the movie recorder provides`, "config.game", {
@@ -309,10 +309,10 @@ export function gameArguments(game: CappyConfig["game"], movie?: MovieLaunch): R
     }
     return ok([...game.args]);
   }
-  const separator = game.args.indexOf("--");
-  const template =
+  const separator: number = game.args.indexOf("--");
+  const template: string[] =
     separator === -1 ? [...game.args, ...movie.launchArgs] : [...game.args.slice(0, separator), ...movie.launchArgs, ...game.args.slice(separator)];
-  if (!template.some((arg) => arg.includes("{movieFile}") || arg.includes("{movieDir}"))) {
+  if (!template.some((arg: string) => arg.includes("{movieFile}") || arg.includes("{movieDir}"))) {
     return err(
       cappyError("CONFIG_INVALID", "the movie recorder needs the game to write its frames: name {movieFile} or {movieDir} in recorder.launchArgs or game.args", "config.game", {
         details: { tokens: [...MOVIE_TOKENS] },
@@ -321,7 +321,7 @@ export function gameArguments(game: CappyConfig["game"], movie?: MovieLaunch): R
     );
   }
   return ok(
-    template.map((arg) => arg.replaceAll("{movieFile}", movie.movieFile).replaceAll("{movieDir}", movie.movieDir).replaceAll("{fps}", String(movie.fps))),
+    template.map((arg: string) => arg.replaceAll("{movieFile}", movie.movieFile).replaceAll("{movieDir}", movie.movieDir).replaceAll("{fps}", String(movie.fps))),
   );
 }
 

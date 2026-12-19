@@ -401,20 +401,20 @@ describe("liveness", () => {
 
 describe("frame-exact adapters", () => {
   it("report the frames that show an operation's start, events, and end", async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "cappy-frames-"));
+    const directory: string = await mkdtemp(path.join(tmpdir(), "cappy-frames-"));
     try {
-      const server = await listen();
+      const server: AdapterServer = await listen();
       const { simulator, connection } = await connect(server, { movie: { file: path.join(directory, "frame.png"), fps: 30 } });
       expect(connection.capabilities).toContain("frame_exact");
       const prepared = await connection.prepareScenario("boss_intro", {}, timing);
       if (!prepared.ok) throw new Error(prepared.error.message);
       expect((await prepared.value.start(1_000)).ok).toBe(true);
-      const start = prepared.value.startedFrame;
+      const start: number | undefined = prepared.value.startedFrame;
       expect(start).toEqual(expect.any(Number));
       const outcome = await prepared.value.completion;
       if (!outcome.ok) throw new Error(outcome.error.message);
       simulator.close();
-      const startFrame = start ?? 0;
+      const startFrame: number = start ?? 0;
       // An event at t ms is first shown ceil(t * 30 / 1000) frames after the start; the operation ends after IMPACT (500 + 120 ms).
       expect(outcome.value.events.map((event) => [event.type, event.t, (event.frame ?? 0) - startFrame])).toEqual([
         ["BOSS_APPEAR", 100, 3],
@@ -422,7 +422,7 @@ describe("frame-exact adapters", () => {
         ["IMPACT", 500, 15],
       ]);
       expect(outcome.value.completedFrame).toBe(startFrame + 19);
-      expect((await readdir(directory)).filter((file) => file.endsWith(".png")).length).toBeGreaterThanOrEqual(startFrame + 19);
+      expect((await readdir(directory)).filter((file: string) => file.endsWith(".png")).length).toBeGreaterThanOrEqual(startFrame + 19);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
