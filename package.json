@@ -37,7 +37,7 @@
     "@hpcc-js/wasm-graphviz": "^1.29.1",
     "@playwright/test": "1.64.1",
     "@types/node": "^24.13.6",
-    "@uppercut-labs/cappy-adapter": "file:fixtures/adapter-kit-candidate/cappy-adapter.tgz",
+    "@uppercut-labs/cappy-adapter": "1.1.0",
     "ajv": "6.15.0",
     "esbuild": "0.28.2",
     "eslint": "^10.11.0",
