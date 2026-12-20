@@ -119,7 +119,7 @@ npm run model:check                                  # validate docs/system-mode
 [adapters/](adapters/README.md) lists the ways a game connects to Cappy.
 
 - **Godot.** The addon lives in [adapters/godot](adapters/godot/README.md) and ships in the npm package. `npm run godot:demo` assembles the demo fixture with the addon into `.godot-demo/`.
-- **Everything else.** A game in an emulator, a native game, an offline renderer, or a tool connects through a small Node script written with the npm package `@uppercut-labs/cappy-adapter`. [adapters/node](adapters/node/README.md) explains how, and [adapters/node/example](adapters/node/example/adapter.mjs) is a complete adapter that the test suite runs through the CLI.
+- **Everything else.** A game in an emulator, a native game, an offline renderer, or a tool connects through a small Node script written with the npm package `@uppercut-labs/cappy-adapter`. [adapters/node](adapters/node/README.md) explains how, and [adapters/node/example](adapters/node/example/cappy/adapter.mjs) is a complete adapter that the test suite runs through the CLI.
 
 ## MCP
 

@@ -12,9 +12,24 @@ npm install --save-dev @uppercut-labs/cappy @uppercut-labs/cappy-adapter@1.1.0
 
 The adapter package needs Node.js 22 or newer and has no dependencies of its own. Its README, in `node_modules/@uppercut-labs/cappy-adapter/`, is the full API reference.
 
+## Adapter style
+
+For a new Node adapter:
+
+- Write `cappy/adapter.mjs` with JSDoc checked against the kit's types. Speak the protocol through `@uppercut-labs/cappy-adapter`, not a second WebSocket client.
+- Name it `cappy-<target>`, and set `adapter.expectedAdapter` to that exact name.
+- Use snake_case scenario IDs and lowercase, single-word parameter names.
+- Report the SHA-256 of the game file as `build`. Hash the file that runs, not the folder, wrapper, or adapter unless the adapter is itself the game.
+- Use the protocol's failure codes and the kit's exits: 0 finished, 1 failed, 2 launched incorrectly.
+- Leave recording to Cappy. Send logs to stderr, prefixing each line with the adapter name.
+
+A Godot game keeps the shipped addon unmodified in `addons/cappy`.
+
+When moving an existing adapter onto the kit, adopt the kit's exit codes, the protocol's failure codes, and `adapter.expectedAdapter`. Keep its **name, file path, scenario IDs, and build identity**. Cappy checks adapter name, scenario and build when replaying an existing session; leaving these and the launch path stable keeps recordings and launch configs usable.
+
 ## Write the adapter
 
-Save this as `capture/adapter.mjs` in the project and replace the scenario and the launch command:
+Save this as `cappy/adapter.mjs` in the project and replace the scenario and the launch command:
 
 ```js
 // @ts-check
@@ -22,11 +37,13 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { fileSha256, ProcessSupervisor, runAdapter } from "@uppercut-labs/cappy-adapter";
 
+/** @type {string} */
 const gameFile = fileURLToPath(new URL("./game.mjs", import.meta.url));
-let supervisor = new ProcessSupervisor();
+/** @type {ProcessSupervisor} */
+const supervisor = new ProcessSupervisor();
 
 process.exit(await runAdapter({
-  adapter: { name: "my-game-capture", version: "1.0.0" },
+  adapter: { name: "cappy-example", version: "1.0.0" },
   game: { id: "my-game", name: "My Game" },
   build: "sha256:" + await fileSha256(gameFile),
   capabilities: ["scenarios"],
@@ -67,8 +84,8 @@ For the 1.1 kit, install `@uppercut-labs/cappy-adapter@1.1.0` alongside Cappy.
 In `cappy.config.json`, the script is the game:
 
 ```json
-"game": { "command": "node", "args": ["capture/adapter.mjs"] },
-"adapter": { "port": 0, "expectedAdapter": "my-game-capture" }
+"game": { "command": "node", "args": ["cappy/adapter.mjs"] },
+"adapter": { "port": 0, "expectedAdapter": "cappy-example" }
 ```
 
 `game.args` paths are relative to the project directory unless `game.cwd` says otherwise. `expectedAdapter` makes a launch that reaches some other adapter fail instead of capturing the wrong thing.

@@ -57,7 +57,7 @@ const nav = `<aside class="docs-nav"><nav aria-label="Documentation">${pages.map
 const linkMap = {
   '../../docs/protocol.md': '/cappy/protocol.md', '../adapters/godot/README.md': '/cappy/godot.md',
   '../adapters/node/README.md': '/cappy/node-adapter.md', '../../docs/presets.md#movie-offline-and-frame-exact': '/cappy/presets.md#movie-offline-and-frame-exact',
-  'example/adapter.mjs': 'https://github.com/uppercut-labs/cappy/blob/main/adapters/node/example/adapter.mjs',
+  'example/cappy/adapter.mjs': 'https://github.com/uppercut-labs/cappy/blob/main/adapters/node/example/cappy/adapter.mjs',
   '../README.md': 'https://github.com/uppercut-labs/cappy', '../cappy.config.example.json': 'https://raw.githubusercontent.com/uppercut-labs/cappy/main/cappy.config.example.json',
 };
 function publicMarkdown(text) {

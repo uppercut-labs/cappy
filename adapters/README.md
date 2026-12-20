@@ -25,6 +25,21 @@ A Node adapter is the process Cappy launches, so it can stand in front of anythi
 
 The first three record in real time through OBS. The fourth uses the [movie recorder](../docs/presets.md#movie-offline-and-frame-exact), which needs no OBS and gives the same frames on every run.
 
+## Adapter style
+
+For a new Node adapter:
+
+- Write `cappy/adapter.mjs` with JSDoc checked against the kit's types. Speak the protocol through `@uppercut-labs/cappy-adapter`, not a second WebSocket client.
+- Name it `cappy-<target>`, and set `adapter.expectedAdapter` to that exact name.
+- Use snake_case scenario IDs and lowercase, single-word parameter names.
+- Report the SHA-256 of the game file as `build`. Hash the file that runs, not the folder, wrapper, or adapter unless the adapter is itself the game.
+- Use the protocol's failure codes and the kit's exits: 0 finished, 1 failed, 2 launched incorrectly.
+- Leave recording to Cappy. Send logs to stderr, prefixing each line with the adapter name.
+
+A Godot game keeps the shipped addon unmodified in `addons/cappy`.
+
+When moving an existing adapter onto the kit, adopt the kit's exit codes, the protocol's failure codes, and `adapter.expectedAdapter`. Keep its **name, file path, scenario IDs, and build identity**. Cappy checks adapter name, scenario and build when replaying an existing session; leaving these and the launch path stable keeps recordings and launch configs usable.
+
 ## What every adapter gets right
 
 - **Identity.** A stable adapter name and version, the game's ID, and a `build` that changes when the game does. For a ROM, an ELF, or any game that is one file, the build is that file's SHA-256.

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": { "id": "ball-in-a-box", "name": "Ball in a Box" },
-  "game": { "command": "node", "args": ["adapter.mjs"] },
+  "game": { "command": "node", "args": ["cappy/adapter.mjs"] },
   "adapter": { "port": 0, "expectedAdapter": "cappy-node-example" },
   "presets": {
     "movie": {

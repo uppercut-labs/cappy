@@ -11,6 +11,6 @@
     "declarationMap": false
   },
   "include": [
-    "adapter.mjs"
+    "cappy/adapter.mjs"
   ]
 }

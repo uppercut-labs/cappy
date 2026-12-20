@@ -10,9 +10,24 @@ npm install --save-dev @uppercut-labs/cappy @uppercut-labs/cappy-adapter@1.1.0
 
 It needs Node.js 22 or newer; Cappy itself needs 24.
 
+## Adapter style
+
+For a new Node adapter:
+
+- Write `cappy/adapter.mjs` with JSDoc checked against the kit's types. Speak the protocol through `@uppercut-labs/cappy-adapter`, not a second WebSocket client.
+- Name it `cappy-<target>`, and set `adapter.expectedAdapter` to that exact name.
+- Use snake_case scenario IDs and lowercase, single-word parameter names.
+- Report the SHA-256 of the game file as `build`. Hash the file that runs, not the folder, wrapper, or adapter unless the adapter is itself the game.
+- Use the protocol's failure codes and the kit's exits: 0 finished, 1 failed, 2 launched incorrectly.
+- Leave recording to Cappy. Send logs to stderr, prefixing each line with the adapter name.
+
+A Godot game keeps the shipped addon unmodified in `addons/cappy`.
+
+When moving an existing adapter onto the kit, adopt the kit's exit codes, the protocol's failure codes, and `adapter.expectedAdapter`. Keep its **name, file path, scenario IDs, and build identity**. Cappy checks adapter name, scenario and build when replaying an existing session; leaving these and the launch path stable keeps recordings and launch configs usable.
+
 ## A minimal adapter
 
-`capture/adapter.mjs`:
+`cappy/adapter.mjs`:
 
 ```js
 // @ts-check
@@ -20,11 +35,13 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { fileSha256, ProcessSupervisor, runAdapter } from "@uppercut-labs/cappy-adapter";
 
+/** @type {string} */
 const gameFile = fileURLToPath(new URL("./game.mjs", import.meta.url));
-let supervisor = new ProcessSupervisor();
+/** @type {ProcessSupervisor} */
+const supervisor = new ProcessSupervisor();
 
 process.exit(await runAdapter({
-  adapter: { name: "my-game-capture", version: "1.0.0" },
+  adapter: { name: "cappy-example", version: "1.0.0" },
   game: { id: "my-game", name: "My Game" },
   build: "sha256:" + await fileSha256(gameFile),
   capabilities: ["scenarios"],
@@ -59,8 +76,8 @@ This adapter launches a Node game from `game.mjs` beside it. The game receives t
 {
   "schemaVersion": 1,
   "project": { "id": "my-game", "name": "My Game" },
-  "game": { "command": "node", "args": ["capture/adapter.mjs"] },
-  "adapter": { "port": 0, "expectedAdapter": "my-game-capture" },
+  "game": { "command": "node", "args": ["cappy/adapter.mjs"] },
+  "adapter": { "port": 0, "expectedAdapter": "cappy-example" },
   "obs": { "url": "ws://127.0.0.1:4455", "passwordEnv": "CAPPY_OBS_PASSWORD", "scene": "Capture" },
   "presets": { "master-only": {} },
   "defaultPreset": "master-only"
@@ -113,7 +130,7 @@ Cappy keeps exactly the frames from the first to the last of the operation, so l
 
 ## The example
 
-[`example/adapter.mjs`](example/adapter.mjs) is a complete adapter with no game behind it: a ball in a box, stepped at 60 Hz. It has a scenario with parameters and a validation rule, a freeform recording that replays the same events, a build hash, and offline frames for the movie recorder. From this repository:
+[`example/cappy/adapter.mjs`](example/cappy/adapter.mjs) is a complete adapter with no game behind it: a ball in a box, stepped at 60 Hz. It has a scenario with parameters and a validation rule, a freeform recording that replays the same events, a build hash, and offline frames for the movie recorder. From this repository:
 
 ```bash
 npm install && npm run build

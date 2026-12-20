@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Harness, configure, createHarness, disposeHarness, repoRoot, runCli } from "../../packages/cli/test/support.js";
 
@@ -11,7 +12,8 @@ import { type Harness, configure, createHarness, disposeHarness, repoRoot, runCl
  * scenarios, freeform recording and replay, and the frame fields of the
  * movie recorder. Media tools are the fakes unless CAPPY_REAL_TOOLS=1.
  */
-const adapter: string = path.join(repoRoot, "adapters/node/example/adapter.mjs");
+const exampleDir: string = path.join(repoRoot, "adapters/node/example");
+const adapter: string = path.join(exampleDir, "cappy/adapter.mjs");
 const MOVIE = { recorder: { kind: "movie", fps: 30, launchArgs: ["--movie-dir", "{movieDir}"] } };
 
 let harness: Harness;
@@ -40,6 +42,56 @@ async function manifestOf(data: Record<string, any>): Promise<Record<string, any
 }
 
 describe("Node example adapter", () => {
+  it("uses the documented path, adapter identity, scenario IDs, and parameter names", async () => {
+    const configSchema = z.object({
+      project: z.object({ id: z.string(), name: z.string() }),
+      game: z.object({ command: z.literal("node"), args: z.tuple([z.literal("cappy/adapter.mjs")]) }),
+      adapter: z.object({ expectedAdapter: z.string().regex(/^cappy-[a-z0-9][a-z0-9-]*$/), port: z.number() }),
+    });
+    const example: unknown = JSON.parse(await readFile(path.join(exampleDir, "cappy.config.json"), "utf8"));
+    const config: z.infer<typeof configSchema> = configSchema.parse(example);
+    await configure(harness, {}, {
+      project: config.project,
+      game: { command: process.execPath, args: [path.resolve(exampleDir, config.game.args[0])] },
+      adapter: config.adapter,
+      obs: undefined,
+      presets: { movie: MOVIE },
+      defaultPreset: "movie",
+    });
+
+    const listed: Awaited<ReturnType<typeof runCli>> = await runCli(harness, ["scenarios"]);
+    expect(listed.code, JSON.stringify(listed.result["error"])).toBe(0);
+    const proofSchema = z.object({
+      adapter: z.object({ adapter: z.object({ name: z.string() }), build: z.string() }),
+      scenarios: z.array(z.object({ id: z.string(), parameters: z.record(z.string(), z.unknown()) })),
+    });
+    const data: z.infer<typeof proofSchema> = proofSchema.parse(listed.result["data"]);
+    expect(data.adapter.adapter.name).toBe(config.adapter.expectedAdapter);
+    const digest: string = createHash("sha256").update(await readFile(adapter)).digest("hex");
+    expect(data.adapter.build).toBe("sha256:" + digest);
+    expect(data.scenarios.length).toBeGreaterThan(0);
+    for (const scenario of data.scenarios) {
+      expect(scenario.id).toMatch(/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/);
+      for (const name of Object.keys(scenario.parameters)) {
+        expect(name).toMatch(/^[a-z]+$/);
+      }
+    }
+  });
+
+  it("keeps the catalogue, Node guide, and skill style in sync", async () => {
+    const paths: readonly string[] = [
+      "adapters/README.md",
+      "adapters/node/README.md",
+      ".agents/skills/cappy/references/node-adapter.md",
+    ];
+    const rules: string[] = [];
+    for (const source of paths) {
+      const text: string = (await readFile(path.join(repoRoot, source), "utf8")).replaceAll("\r\n", "\n");
+      rules.push(/## Adapter style\n([\s\S]*?)\n## /.exec(text)?.[1]?.trim() ?? "");
+    }
+    expect(rules[0]).toContain("When moving an existing adapter");
+    expect(rules).toEqual([rules[0], rules[0], rules[0]]);
+  });
   it("reports its identity, a build hash, its capabilities, and its scenario", async () => {
     const { code, result } = await runCli(harness, ["scenarios"]);
     expect(code, JSON.stringify(result["error"])).toBe(0);
@@ -156,15 +208,16 @@ describe("minimal Node adapter in the documentation", () => {
 
     // Execute the printed adapter unmodified; only its child game is a fixture.
     await mkdir(scratch, { recursive: true });
-    const script: string = path.join(scratch, "adapter.mjs");
-    const gameFile: string = path.join(scratch, "game.mjs");
+    const script: string = path.join(scratch, "cappy/adapter.mjs");
+    const gameFile: string = path.join(scratch, "cappy/game.mjs");
+    await mkdir(path.dirname(script), { recursive: true });
     await writeFile(script, guide);
     await writeFile(gameFile, 'if (process.argv[2] !== "2") process.exit(2);');
 
     const configPath: string = path.join(harness.project, "cappy.config.json");
     const config = JSON.parse(await readFile(configPath, "utf8")) as Record<string, any>;
     config["game"] = { command: process.execPath, args: [script] };
-    config["adapter"] = { port: 0, expectedAdapter: "my-game-capture" };
+    config["adapter"] = { port: 0, expectedAdapter: "cappy-example" };
     await writeFile(configPath, JSON.stringify(config));
 
     const listed = await runCli(harness, ["scenarios"]);
