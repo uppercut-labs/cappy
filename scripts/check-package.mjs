@@ -118,6 +118,8 @@ try {
     "package/.agents/skills/cappy/references/node-adapter.md",
     "package/addons/cappy/cappy_adapter.gd",
     "package/addons/cappy/cappy_operation.gd",
+    "package/addons/cappy/cappy_replay_payload.gd",
+    "package/addons/cappy/LICENSE",
     "package/addons/cappy/plugin.cfg",
     "package/addons/cappy/plugin.gd",
   ];
@@ -146,7 +148,7 @@ try {
   const pluginVersion = /^version="([^"]*)"\s*$/m.exec(pluginCfg)?.[1];
   assert(pluginVersion === packedVersion, `addons/cappy/plugin.cfg version ${pluginVersion} does not match package version ${packedVersion}`);
   const adapterSource = await readFile(path.join(unpacked, "package/addons/cappy/cappy_adapter.gd"), "utf8");
-  const adapterVersion = /^const ADAPTER_VERSION := "([^"]*)"\s*$/m.exec(adapterSource)?.[1];
+  const adapterVersion = /^const ADAPTER_VERSION(?:\s*:=|\s*:\s*String\s*=)\s*"([^"]*)"\s*$/m.exec(adapterSource)?.[1];
   assert(adapterVersion === packedVersion, `addons/cappy/cappy_adapter.gd ADAPTER_VERSION ${adapterVersion} does not match package version ${packedVersion}`);
 
   const digest = createHash("sha256").update(await readFile(tarball)).digest("hex");

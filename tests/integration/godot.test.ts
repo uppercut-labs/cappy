@@ -249,6 +249,13 @@ describe.runIf(godot !== undefined && process.env["CAPPY_GODOT_MOVIE"] === "1")(
     expect(a["movie"]).toMatchObject({ fps: 30, width: 960, height: 540 });
     expect(b["movie"]["frameCount"]).toBe(a["movie"]["frameCount"]);
     expect(b["movie"]["frameHashes"]["frames"]).toEqual(a["movie"]["frameHashes"]["frames"]);
+    type MasterArtifact = { role: string; sha256: string };
+    const firstMaster: MasterArtifact | undefined = (a["artifacts"] as MasterArtifact[])
+      .find((artifact: MasterArtifact): boolean => artifact.role === "master");
+    const secondMaster: MasterArtifact | undefined = (b["artifacts"] as MasterArtifact[])
+      .find((artifact: MasterArtifact): boolean => artifact.role === "master");
+    expect(firstMaster?.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(secondMaster?.sha256).toBe(firstMaster?.sha256);
     // The demo times events by its 60 Hz tick, two per frame, so every event lands on its frame exactly.
     const events = (a["timing"]["timeline"] as { source: string; type: string; t: number; frame?: number }[]).filter((event) => event.source === "adapter");
     expect(events[0]).toMatchObject({ type: "LAUNCH", t: 0, frame: 0 });

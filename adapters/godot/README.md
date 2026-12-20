@@ -61,7 +61,7 @@ func _start_boss(op: CappyOperation) -> void:
 	op.complete({"result": "win"})  # or op.fail("CODE", "why")
 ```
 
-Parameters are validated against their specs (type, enum, range, required) before `prepare` runs, with defaults applied. Event times are operation-relative milliseconds; deterministic games should derive them from their simulation tick.
+Parameters are validated against their specs (type, enum, range, required) before `prepare` runs, with defaults applied. If a parameter spec itself is invalid, registration is skipped and Godot logs `CAPPY_PARAMETER_SPEC_INVALID` in debug and release builds. Event times are operation-relative milliseconds; deterministic games should derive them from their simulation tick.
 
 ## Freeform recording and replay
 

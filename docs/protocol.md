@@ -53,7 +53,7 @@ At most one operation is active at a time. Cappy creates an operation ID (`op`),
 
 - `stop` {op} asks a running freeform recording or replay to finish.
 - `cancel` {op} aborts the operation. The adapter should tear down and may stay silent.
-- `failed` {op, code, message} reports adapter-side failure at any point, for example `SCENARIO_NOT_FOUND`, `INVALID_PARAMETERS`, or `REPLAY_UNSUPPORTED`.
+- `failed` {op, code, message} reports adapter-side failure at any point, for example `SCENARIO_NOT_FOUND`, `INVALID_PARAMETERS`, or `REPLAY_UNSUPPORTED`. Use `UNSUPPORTED_OPERATION` for an unsupported kind of operation, `REPLAY_CORRUPT` for an unreadable replay handoff or a byte/hash mismatch, and `OPERATION_FAILED` when an operation cannot write its replay. Game-defined failures can keep their own codes.
 
 ### Events
 

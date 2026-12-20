@@ -14,7 +14,7 @@ npx cappy addon install
 
 This copies the bundled addon to `addons/cappy/` and locks its version and file SHA-256s in `addons/cappy.lock.json`. Run it again after upgrading Cappy. It replaces Cappy's own files, preserves other files, and writes nothing when the addon is already current. Commit the lock with the addon. Leave the addon unmodified.
 
-The shipped files are `cappy_adapter.gd`, `cappy_operation.gd`, `plugin.cfg`, `plugin.gd`, and `LICENSE`.
+The shipped files are `cappy_adapter.gd`, `cappy_operation.gd`, `cappy_replay_payload.gd`, `plugin.cfg`, `plugin.gd`, and `LICENSE`.
 
 Enable **Cappy** under Project Settings > Plugins, or add the autoload yourself:
 
@@ -78,7 +78,7 @@ func _start_boss(op: CappyOperation) -> void:
 	op.complete({"result": "win"})  # or op.fail("CODE", "why")
 ```
 
-- Parameter specs support `type` (`string`, `number`, `integer`, `boolean`), `description`, `required`, `default`, `enum`, `minimum`, and `maximum`. The adapter validates them and applies defaults before `prepare` runs.
+- Parameter specs support `type` (`string`, `number`, `integer`, `boolean`), `description`, `required`, `default`, `enum`, `minimum`, and `maximum`. The adapter validates them and applies defaults before `prepare` runs. An invalid spec is not registered; Godot logs `CAPPY_PARAMETER_SPEC_INVALID`, including in release builds.
 - Cappy starts recording between `mark_ready()` and `start`, so `prepare` must leave the game still and ready to show.
 - Every operation must end in exactly one `op.complete(...)` or `op.fail(code, message)`. An operation that never ends hits Cappy's timeouts.
 
