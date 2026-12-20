@@ -207,7 +207,7 @@ describe("cappy skill matches the Godot addon", () => {
 
   it("names the addon's release-build setting as the addon reads it", async () => {
     const adapter = await readFile(path.join(addonDir, "cappy_adapter.gd"), "utf8");
-    const setting = /const ALLOW_RELEASE_SETTING := "([^"]+)"/.exec(adapter)?.[1];
+    const setting = /const ALLOW_RELEASE_SETTING(?:\s*:=|\s*:\s*String\s*=)\s*"([^"]+)"/.exec(adapter)?.[1];
     expect(setting).toBeDefined();
     const [section, key] = (setting ?? "").split("/");
     const guide = (await skillDocuments()).get("references/godot-adapter.md") ?? "";
@@ -217,11 +217,10 @@ describe("cappy skill matches the Godot addon", () => {
 
   it("lists the addon's files as they are", async () => {
     const guide = (await skillDocuments()).get("references/godot-adapter.md") ?? "";
-    const files = (await readdir(addonDir)).filter((file) => !file.endsWith(".uid")).sort();
-    expect(guide).toContain(`It is ${files.length === 4 ? "four" : String(files.length)} files`);
-    for (const file of files) {
-      expect(guide).toContain(`\`${file}\``);
-    }
+    const files: string[] = (await readdir(addonDir)).filter((file: string): boolean => !file.endsWith(".uid"));
+    const list: string = /^The shipped files are (.+)$/m.exec(guide)?.[1] ?? "";
+    const documented: string[] = [...list.matchAll(/`([^`]+)`/g)].map((match: RegExpExecArray): string => match[1] ?? "");
+    expect(documented.sort()).toEqual([...files, "LICENSE"].sort());
   });
 });
 

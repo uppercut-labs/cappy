@@ -42,6 +42,8 @@ export const ERROR_CODES = {
   OBS_REQUEST_FAILED: "operation",
   OBS_SCENE_MISSING: "dependency",
   DOCTOR_CHECKS_FAILED: "dependency",
+  ADDON_PROJECT_INVALID: "configuration",
+  ADDON_INSTALL_FAILED: "operation",
   SESSION_NOT_FOUND: "usage",
   SESSION_INVALID: "operation",
   SESSION_NOT_REPLAYABLE: "operation",

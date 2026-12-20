@@ -19,11 +19,13 @@ async function sourceFiles(dir: string): Promise<string[]> {
 }
 
 describe("package boundaries", () => {
-  it("keeps every shared TypeScript package free of Godot dependencies", async () => {
+  it("keeps shared TypeScript libraries free of engine-specific application glue", async () => {
     const packages = await readdir(packagesDir, { withFileTypes: true });
     expect(packages.length).toBeGreaterThan(0);
     const offenders: string[] = [];
-    for (const pkg of packages.filter((entry) => entry.isDirectory())) {
+    // The CLI is the application edge: it installs the Godot addon and surfaces diagnostics.
+    // Shared libraries still cannot incorporate any Godot-specific code.
+    for (const pkg of packages.filter((entry) => entry.isDirectory() && entry.name !== "cli")) {
       for (const file of await sourceFiles(path.join(packagesDir, pkg.name))) {
         if (/godot/i.test(await readFile(file, "utf8"))) {
           offenders.push(path.relative(repoRoot, file));
@@ -31,6 +33,11 @@ describe("package boundaries", () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it("does not add a Godot runtime dependency to the CLI", async () => {
+    const manifest: string = await readFile(path.join(packagesDir, "cli/package.json"), "utf8");
+    expect(manifest).not.toMatch(/godot/i);
   });
 });
 

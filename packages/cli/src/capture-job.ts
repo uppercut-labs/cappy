@@ -380,6 +380,10 @@ export async function executeCapture(
       projectDir: setup.projectDir,
       env: context.env,
       signal: context.signal,
+      onAddonWarning: (warning: string): void => {
+        warnings.push(warning);
+        log.record("addon.stale", { warning });
+      },
       ...(movieCapture === undefined ? {} : { movie: movieCapture.launch }),
     });
     if (!launched.ok) {

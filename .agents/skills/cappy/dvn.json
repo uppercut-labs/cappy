@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "skillName": "cappy",
-  "skillBlobSha": "9067c5e086c54ffa7299a68bf8f46cff70fa7d8a",
+  "skillBlobSha": "de54e62d710d4b023eb5a1c465618a2883f335e5",
   "auditComplete": true,
   "resources": [
     {
@@ -13,7 +13,7 @@
     {
       "key": "reference-1",
       "path": "references/godot-adapter.md",
-      "gitBlobSha": "e97e810e12f3742ad3846a885c04e742603cf76d",
+      "gitBlobSha": "d1d4549cd8a1831145cb6234d4fbf7fab9c26594",
       "required": "optional"
     },
     {

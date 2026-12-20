@@ -161,7 +161,8 @@ async function capture(context: CommandContext, sessionId: string): Promise<Comm
 }
 
 async function playback(context: CommandContext, sessionId: string): Promise<CommandResult<ReplayReport>> {
-  const options = { correlationId: context.correlationId };
+  const warnings: string[] = [];
+  const options: { correlationId: string; warnings: string[] } = { correlationId: context.correlationId, warnings };
   const loaded = await loadCommandConfig(context);
   if (!loaded.ok) {
     return commandFailure("replay", loaded.error, options);
@@ -178,7 +179,13 @@ async function playback(context: CommandContext, sessionId: string): Promise<Com
   const log = new CommandLog(context.correlationId);
   log.record("command.started", { command: "replay", sessionId, capture: false });
 
-  const game = await launchGame({ config, projectDir, env: context.env, signal: context.signal });
+  const game = await launchGame({
+    config, projectDir, env: context.env, signal: context.signal,
+    onAddonWarning: (warning: string): void => {
+      warnings.push(warning);
+      log.record("addon.stale", { warning });
+    },
+  });
   if (!game.ok) {
     return commandFailure("replay", game.error, options);
   }
@@ -189,7 +196,7 @@ async function playback(context: CommandContext, sessionId: string): Promise<Com
     if (!compatible.ok) {
       return commandFailure("replay", compatible.error, options);
     }
-    const warnings = compatible.value;
+    warnings.push(...compatible.value);
     const prepared = await connection.prepareReplay(replayable.value.handoff, {
       correlationId: context.correlationId,
       readyTimeoutMs: config.timeouts.readyMs,

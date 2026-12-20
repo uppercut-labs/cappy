@@ -71,6 +71,7 @@ Start small and add presets later:
 
 - Use absolute paths in `game.args`. `port: 0` lets Cappy pick a free loopback port.
 - Remove `passwordEnv` only when OBS authentication is off. Have the user export the password themselves in their shell.
+- For a Godot game, run `cappy addon install [path]` to install or update the addon and its lock. It replaces Cappy-managed addon files. Enable the plugin or its autoload afterward.
 - Add `.cappy/` to the project's `.gitignore`; `doctor` warns until it is ignored.
 - `adapter.requiredCapabilities` (for example `["scenarios"]`) makes every command that launches the game fail with `CAPABILITY_MISSING` until the game advertises that capability. Leave it out while the game is still being wired up.
 
@@ -83,7 +84,7 @@ npx cappy doctor -C <project-dir>
 npx cappy scenarios -C <project-dir>
 ```
 
-`doctor` checks config, workspace, the game command, FFmpeg/ffprobe, and OBS without launching the game. Fix every `FAIL`; `WARN` is advisory. `scenarios` launches the game, completes the handshake, lists registered scenarios with their parameters, and stops the game. If `scenarios` hangs until `ADAPTER_CONNECT_TIMEOUT`, the addon is not installed, not enabled, or the command launched something other than the game.
+`doctor` checks config, workspace, the game command, the Godot addon, FFmpeg/ffprobe, and OBS without launching the game. Fix every `FAIL`; `WARN` is advisory. `scenarios` launches the game, completes the handshake, lists registered scenarios with their parameters, and stops the game. If `scenarios` hangs until `ADAPTER_CONNECT_TIMEOUT`, the addon is not installed, not enabled, or the command launched something other than the game.
 
 Add `--json` (`-j`) whenever you need to read a result: stdout is then exactly one JSON envelope with `ok`, `data`, `warnings`, and, on failure, `error.code`. Decide from `error.code` and the exit code, not from human text.
 

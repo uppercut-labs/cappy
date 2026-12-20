@@ -12,6 +12,7 @@ import {
   ok,
   resolveExecutable,
 } from "@uppercut-labs/cappy-internal-core";
+import { staleAddonWarning } from "./addon.js";
 import { type AdapterConnection, AdapterServer, DEFAULT_HEARTBEAT, FRAME_RATE_ENV, type HeartbeatOptions } from "@uppercut-labs/cappy-internal-protocol";
 
 /** A launched game with a negotiated adapter connection. */
@@ -32,6 +33,8 @@ export interface LaunchOptions {
   /** Defaults to every 2 s, timing out after the configured liveness timeout. */
   readonly heartbeat?: HeartbeatOptions;
   readonly signal?: AbortSignal;
+  /** Non-blocking diagnostic emitted when the Godot addon completes the handshake. */
+  readonly onAddonWarning?: (warning: string) => void;
   /** Launch for the movie recorder: substitute its tokens and tell the game its frame rate. */
   readonly movie?: MovieLaunch;
 }
@@ -143,7 +146,11 @@ export async function launchGame(options: LaunchOptions): Promise<Result<GameSes
     );
   }
 
-  const connection = outcome.result.value;
+  const connection: AdapterConnection = outcome.result.value;
+  const warning: string | undefined = staleAddonWarning(connection.negotiated.adapter.name, connection.negotiated.adapter.version);
+  if (warning !== undefined) {
+    options.onAddonWarning?.(warning);
+  }
   return ok({
     connection,
     process: game,

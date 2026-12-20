@@ -1,9 +1,9 @@
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { cp, readFile, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { resolveExecutable } from "@uppercut-labs/cappy-internal-core";
+import { CAPPY_VERSION, resolveExecutable } from "@uppercut-labs/cappy-internal-core";
 import { type Harness, configure, createHarness, disposeHarness, repoRoot, runCli } from "../../packages/cli/test/support.js";
 
 /*
@@ -61,6 +61,26 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
         requiredCapabilities: ["scenarios"],
       }),
     ]);
+  });
+
+  it("warns at the handshake with an older addon but still lists the demo scenario", async () => {
+    const oldDemo: string = path.join(harness.project, "legacy-demo");
+    await cp(demo, oldDemo, { recursive: true });
+    const addon: string = path.join(oldDemo, "addons/cappy/cappy_adapter.gd");
+    const source: string = await readFile(addon, "utf8");
+    const old: string = source.replace(/(const ADAPTER_VERSION[^=]*= )"[^"]+"/, '$1"0.1.0"');
+    expect(old).not.toBe(source);
+    await writeFile(addon, old);
+    const configPath: string = path.join(harness.project, "cappy.config.json");
+    const config: Record<string, unknown> = JSON.parse(await readFile(configPath, "utf8"));
+    await writeFile(configPath, JSON.stringify({ ...config, game: { command: godot, args: ["--headless", "--path", oldDemo] } }));
+    const discovery: Awaited<ReturnType<typeof runCli>> = await runCli(harness, ["scenarios"]);
+    expect(discovery.code).toBe(0);
+    expect(discovery.result).toMatchObject({
+      ok: true,
+      data: { adapter: { adapter: { name: "cappy-godot", version: "0.1.0" } }, scenarios: [expect.objectContaining({ id: "orb_launch" })] },
+      warnings: [expect.stringContaining("0.1.0 is older than Cappy " + CAPPY_VERSION)],
+    });
   });
 
   it("runs the demo scenario with semantic events in the Cappy timeline, identically every time", async () => {
@@ -183,11 +203,14 @@ describe.runIf(godot !== undefined && process.env["CAPPY_GODOT_MOVIE"] === "1")(
   let harness: Harness;
 
   beforeAll(async () => {
-    const { assembleGodotDemo } = (await import(path.join(repoRoot, "scripts/assemble-godot-demo.mjs"))) as {
-      assembleGodotDemo: (destination: string) => string;
-    };
     const holder: Harness = await createHarness("cappy-godot-movie-demo-");
-    demo = assembleGodotDemo(path.join(holder.project, "demo"));
+    demo = path.join(holder.project, "demo");
+    await cp(path.join(repoRoot, "fixtures/godot-demo"), demo, {
+      recursive: true,
+      filter: (source: string): boolean => !source.split(path.sep).includes(".godot"),
+    });
+    const install: Awaited<ReturnType<typeof runCli>> = await runCli(holder, ["addon", "install", "demo"]);
+    expect(install.result).toMatchObject({ ok: true, data: { version: CAPPY_VERSION, lock: "addons/cappy.lock.json" } });
   });
 
   afterAll(async () => {

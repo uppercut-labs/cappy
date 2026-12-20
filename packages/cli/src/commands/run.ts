@@ -167,7 +167,13 @@ async function playScenario(context: CommandContext, scenarioId: string): Promis
   const warnings: string[] =
     reconciled.length === 0 ? [] : [`marked ${reconciled.length} session(s) left active by an interrupted command as failed: ${reconciled.join(", ")}`];
 
-  const game = await launchGame({ config, projectDir, env: context.env });
+  const game = await launchGame({
+    config, projectDir, env: context.env,
+    onAddonWarning: (warning: string): void => {
+      warnings.push(warning);
+      log.record("addon.stale", { warning });
+    },
+  });
   if (!game.ok) {
     log.record("command.finished", { code: game.error.code });
     await log.flush(workspace.value);

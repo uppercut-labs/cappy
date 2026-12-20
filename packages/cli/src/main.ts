@@ -9,6 +9,8 @@ import {
   newCorrelationId,
   serializeCommandResult,
 } from "@uppercut-labs/cappy-internal-core";
+import { type AddonReport } from "./addon.js";
+import { addon, renderAddon } from "./commands/addon.js";
 import { type BatchReport, batch } from "./commands/batch.js";
 import { type CleanReport, clean } from "./commands/clean.js";
 import { type CompareBuildsReport, compareBuilds } from "./commands/compare-builds.js";
@@ -26,7 +28,8 @@ import { renderBatch, renderClean, renderCompare, renderCompareBuilds, renderDoc
 export const HELP = `Usage: cappy <command> [options]
 
 Commands:
-  doctor               Check configuration, workspace, game command, FFmpeg, and OBS without capturing
+  doctor               Check configuration, workspace, Godot addon, game, FFmpeg, and OBS without capturing
+  addon install [path] Install or update the shipped Godot addon and write its lock file
   mcp                  Serve local tools over MCP stdio (use -C and -c to select the project)
   scenarios            Launch the game and list the scenarios its adapter registers
   run <scenario>       Capture an authored scenario with OBS, FFmpeg derivatives, and a manifest
@@ -79,6 +82,10 @@ interface Command<T> {
 }
 
 const COMMANDS: Record<string, Command<unknown>> = {
+  addon: {
+    run: addon,
+    render: (result) => renderAddon(result as CommandResult<AddonReport>),
+  } as Command<unknown>,
   doctor: {
     run: doctor,
     render: (result) => renderDoctor(result as CommandResult<DoctorReport>),
@@ -122,7 +129,7 @@ const COMMANDS: Record<string, Command<unknown>> = {
 };
 
 /** Commands that take positional arguments after their name. */
-const TAKES_ARGUMENTS: Set<string> = new Set(["replay", "run", "clean", "compare", "compare-builds", "timeline", "batch"]);
+const TAKES_ARGUMENTS: Set<string> = new Set(["addon", "replay", "run", "clean", "compare", "compare-builds", "timeline", "batch"]);
 
 /** Run the CLI in-process and return the exit code. */
 export async function main(argv: readonly string[], io: CliIO): Promise<number> {

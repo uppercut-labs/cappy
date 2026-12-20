@@ -63,7 +63,13 @@ Checks configuration, the managed workspace, the game command, FFmpeg/ffprobe, a
 
 `config`, `workspace.root`, `workspace`, `workspace.gitignore`, `game`, `ffmpeg`, `ffprobe`, `obs`, `obs.scenes`
 
-Warnings (such as an un-ignored `.cappy/`) do not fail doctor. OBS is only read (`GetVersion`, `GetSceneList`).
+Warnings such as an un-ignored `.cappy/`, an older Godot addon, or addon files that differ from the lock do not fail doctor. OBS is only read (`GetVersion`, `GetSceneList`).
+
+## `cappy addon install [path]`
+
+Install or update the Godot addon directly from the current Cappy package. Omit `path` for the current project, or pass the directory that contains `project.godot`. A relative path is resolved from the project directory selected by `-C`. No capture config is required.
+
+This writes `addons/cappy/` and `addons/cappy.lock.json`. Existing unrelated files are left alone, and an identical install writes nothing. Enable the plugin or set up its autoload after installing.
 
 ## `cappy scenarios`
 

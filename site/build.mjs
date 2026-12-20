@@ -71,8 +71,7 @@ function publicMarkdown(text) {
   }).replace('When the first npm release is available,', '').replace('The tag has not been published yet; with the current checkout, copy', 'For a source checkout, copy');
 }
 for (const [slug, label, source] of pages) {
-  let markdown = publicMarkdown(await read(source));
-  if (slug === 'godot') markdown = markdown.replace(/The addon is distributed[\s\S]*?from this repository\./, 'The npm package includes the addon. Install `@uppercut-labs/cappy` in your game project, then copy `node_modules/@uppercut-labs/cappy/addons/cappy/` into your game\'s `addons/` folder. The same source lives in `adapters/godot/addons/cappy/` in the public repository.');
+  const markdown = publicMarkdown(await read(source));
   await write(`cappy/${slug}.md`, markdown);
   const html = marked.parse(markdown).replace(/href="\/cappy\/([^"#]+)\.md(#[^"]*)?"/g, (all, slug, anchor = '') => pages.some(([page]) => page === slug) ? `href="/cappy/${slug}/${anchor}"` : all);
   const body = `<main id="main" class="docs-layout">${nav}<article class="document">${html}<p class="source-link"><a href="/cappy/${slug}.md">Read Markdown</a></p></article></main>`;

@@ -193,6 +193,22 @@ try {
   const missing = parseJsonEnvelope(missingConfig.stdout, "doctor missing-config JSON");
   assert(missingConfig.code === 3 && !missing.ok && missing.error.code === "CONFIG_NOT_FOUND", "missing configuration must return CONFIG_NOT_FOUND (exit 3)");
 
+  const godotProject = path.join(scratch, "godot-project");
+  await mkdir(godotProject);
+  await writeFile(path.join(godotProject, "project.godot"), "config_version=5\n");
+  const installArgs = ["addon", "install", godotProject, "--json"];
+  const installed = await runCli(projectLauncher, installArgs, installRoot);
+  const addon = parseJsonEnvelope(installed.stdout, "installed package Godot addon JSON");
+  assert(installed.code === 0 && addon.ok && addon.data.version === installedPackage.version, "the installed Cappy tarball could not install its Godot addon");
+  const lock = JSON.parse(await readFile(path.join(godotProject, "addons/cappy.lock.json"), "utf8"));
+  for (const [file, row] of Object.entries(lock.files)) {
+    const filePath = path.join(godotProject, "addons/cappy", file);
+    assert(row.sha256 === createHash("sha256").update(await readFile(filePath)).digest("hex"), "the installed addon lock hash did not match " + file);
+  }
+  const repeated = await runCli(projectLauncher, installArgs, installRoot);
+  const unchanged = parseJsonEnvelope(repeated.stdout, "installed package Godot addon no-op JSON");
+  assert(repeated.code === 0 && unchanged.ok && unchanged.data.changed.length === 0, "a repeated packaged addon install wrote files");
+
   const simulator = path.join(root, "fixtures/adapter-simulator/dist/bin.js");
   await access(simulator);
   const project = path.join(scratch, "fixture-project");

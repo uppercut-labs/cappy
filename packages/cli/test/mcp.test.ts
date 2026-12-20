@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -53,13 +53,34 @@ describe("local MCP", () => {
     await connect();
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual([
-      "cappy_doctor", "cappy_scenarios", "cappy_inventory", "cappy_run", "cappy_record", "cappy_replay",
+      "cappy_doctor", "cappy_addon_install", "cappy_scenarios", "cappy_inventory", "cappy_run", "cappy_record", "cappy_replay",
       "cappy_compare", "cappy_compare_builds", "cappy_timeline", "cappy_clean", "cappy_delete",
     ]);
     expect(tools.find((tool) => tool.name === "cappy_delete")?.annotations).toMatchObject({ destructiveHint: true, readOnlyHint: false });
     expect(tools.find((tool) => tool.name === "cappy_clean")?.annotations).toMatchObject({ destructiveHint: false, readOnlyHint: true });
     expect(tools.find((tool) => tool.name === "cappy_doctor")?.annotations?.readOnlyHint).toBe(false);
     expect(tools.find((tool) => tool.name === "cappy_record")?.inputSchema.required).toContain("durationSeconds");
+  });
+
+  it("installs the addon idempotently inside its project and doctor reports drift", async () => {
+    await connect();
+    const project: string = path.join(harness.project, "game");
+    await mkdir(project);
+    await writeFile(path.join(project, "project.godot"), "config_version=5\n");
+    const configuration: Record<string, unknown> = z.record(z.string(), z.unknown()).parse(
+      JSON.parse(await readFile(path.join(harness.project, "cappy.config.json"), "utf8")),
+    );
+    const command: string = z.object({ command: z.string() }).parse(configuration["game"]).command;
+    await writeFile(path.join(harness.project, "cappy.config.json"), JSON.stringify({
+      ...configuration, game: { command, args: ["--path", "game"] },
+    }));
+    expect(await call("cappy_addon_install", { path: "game" })).toMatchObject({ ok: true, data: { projectDir: project } });
+    expect(await call("cappy_addon_install", { path: "game" })).toMatchObject({ ok: true, data: { changed: [] } });
+    await writeFile(path.join(project, "addons/cappy/plugin.gd"), "# local edit\n");
+    expect(await call("cappy_doctor")).toMatchObject({ ok: true, data: { checks: expect.arrayContaining([
+      expect.objectContaining({ id: "addon.files", status: "warn", details: { projectDir: project, files: ["plugin.gd"] } }),
+    ]) } });
+    expect(await call("cappy_addon_install", { path: ".." })).toMatchObject({ ok: false, error: { code: "ADDON_PROJECT_INVALID" } });
   });
 
   it("validates bounded recording and requires explicit deletion confirmation", async () => {
@@ -179,7 +200,7 @@ describe("local MCP", () => {
     const executable = new Client({ name: "stdio-test", version: "1.0.0" });
     try {
       await executable.connect(transport);
-      expect((await executable.listTools()).tools).toHaveLength(11);
+      expect((await executable.listTools()).tools).toHaveLength(12);
       const result = await executable.callTool({ name: "cappy_record", arguments: { durationSeconds: 0.05 } });
       expect(result.isError).toBe(false);
       expect(envelope.parse(result.structuredContent)).toMatchObject({ ok: true, data: { session: { status: "completed" } } });

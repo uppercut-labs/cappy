@@ -4,15 +4,24 @@ A Godot 4.x addon that connects a game to Cappy. It implements the [adapter prot
 
 ## Install
 
-The addon ships inside the npm package `@uppercut-labs/cappy`, at the same version as the CLI. After installing the package, copy `node_modules/@uppercut-labs/cappy/addons/cappy/` into your project's `addons/` folder, and copy it again after upgrading. A tagged source tree (for example, `v1.0.3`) holds the same files under `adapters/godot/addons/cappy/`.
+Run from the Godot project directory after installing Cappy, or pass the directory containing `project.godot`:
 
-1. Copy `addons/cappy/` into your project's `addons/` folder.
-2. Enable **Cappy** under Project Settings > Plugins, or add the autoload yourself:
+```bash
+npm install --save-dev @uppercut-labs/cappy
+npx cappy addon install
+# From another directory: npx cappy addon install ./path-to-godot-project
+```
 
-   ```ini
-   [autoload]
-   Cappy="*res://addons/cappy/cappy_adapter.gd"
-   ```
+This copies the bundled addon to `addons/cappy/` and locks its version and file SHA-256s in `addons/cappy.lock.json`. Run it again after upgrading Cappy. It replaces Cappy's own files, preserves other files, and writes nothing when the addon is already current. Commit the lock with the addon. Leave the addon unmodified.
+
+Enable **Cappy** under Project Settings > Plugins, or add the autoload yourself:
+
+```ini
+[autoload]
+Cappy="*res://addons/cappy/cappy_adapter.gd"
+```
+
+`cappy doctor` warns about old versions or files that differ from the lock. Cappy also warns at the handshake when a running game reports an old addon; it does not refuse the session. Local MCP exposes the same install as `cappy_addon_install`, with an optional path inside the configured project.
 
 The adapter is inert unless Cappy launched the game (`CAPPY_ENDPOINT` and `CAPPY_SESSION_TOKEN` are set). When Cappy disconnects, a game it launched quits; set `Cappy.quit_on_disconnect = false` to keep running.
 

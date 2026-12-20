@@ -1,4 +1,5 @@
 import { constants } from "node:fs";
+import path from "node:path";
 import { access, stat } from "node:fs/promises";
 import {
   type CappyError,
@@ -15,6 +16,7 @@ import {
 import { locateTool } from "@uppercut-labs/cappy-internal-media";
 import { expectedScenes, probeObs } from "@uppercut-labs/cappy-internal-obs";
 import { ManagedWorkspace, checkGitIgnore, resolveWorkspaceRoot, unsafeRootReason } from "@uppercut-labs/cappy-internal-workspace";
+import { type AddonFinding, inspectAddon } from "../addon.js";
 import { gameWorkingDirectory } from "../game.js";
 import type { CommandContext } from "../context.js";
 
@@ -41,8 +43,8 @@ function fromError(id: string, error: CappyError): DoctorCheck {
 }
 
 /**
- * Check configuration, workspace, game command, FFmpeg/ffprobe, and OBS
- * without launching the game or recording anything.
+ * Check configuration, workspace, game command, Godot addon files,
+ * FFmpeg/ffprobe, and OBS without launching the game or recording anything.
  */
 export async function doctor(context: CommandContext): Promise<CommandResult<DoctorReport>> {
   const checks: DoctorCheck[] = [];
@@ -83,6 +85,9 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
     }
   }
 
+  // An explicit Godot --path takes precedence over the game working directory.
+  const gameRoots: Set<string> = new Set([projectDir, godotProjectDir(config, projectDir)]);
+
   // Game launch command: the base game, then every named build (SPEC 6).
   const gameCheck = async (id: string, launched: CappyConfig): Promise<DoctorCheck> => {
     const cwd = gameWorkingDirectory(launched, projectDir);
@@ -102,7 +107,13 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
     const selected = selectBuild(config, name);
     if (selected.ok) {
       checks.push(await gameCheck(`game.${name}`, selected.value));
+      gameRoots.add(godotProjectDir(selected.value, projectDir));
     }
+  }
+
+  for (const directory of gameRoots) {
+    const findings: readonly AddonFinding[] = await inspectAddon(directory);
+    checks.push(...findings);
   }
 
   // FFmpeg and ffprobe.
@@ -157,4 +168,20 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
     return commandFailure("doctor", error, { correlationId: context.correlationId, warnings, data: report });
   }
   return commandSuccess("doctor", report, { correlationId: context.correlationId, warnings });
+}
+
+function godotProjectDir(config: CappyConfig, projectDir: string): string {
+  const cwd: string = gameWorkingDirectory(config, projectDir);
+  for (const [index, arg] of config.game.args.entries()) {
+    if (arg === "--") {
+      break;
+    }
+    if (arg === "--path") {
+      const directory: string | undefined = config.game.args[index + 1];
+      if (directory !== undefined && !directory.startsWith("-")) {
+        return path.resolve(cwd, directory);
+      }
+    }
+  }
+  return cwd;
 }

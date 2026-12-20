@@ -4,15 +4,26 @@ The addon connects a Godot 4.x game to Cappy. The game never talks to OBS or FFm
 
 ## Install
 
-1. Copy `node_modules/@uppercut-labs/cappy/addons/cappy/` into the game's `addons/` folder, so the game has `res://addons/cappy/`. Copy it again after upgrading Cappy, so the addon matches the CLI. It is four files: `cappy_adapter.gd`, `cappy_operation.gd`, `plugin.cfg`, and `plugin.gd`.
-2. Enable **Cappy** under Project Settings > Plugins, or add the autoload yourself:
+Run from the Godot project directory after installing Cappy, or pass the directory containing `project.godot`:
 
-   ```ini
-   [autoload]
-   Cappy="*res://addons/cappy/cappy_adapter.gd"
-   ```
+```bash
+npm install --save-dev @uppercut-labs/cappy
+npx cappy addon install
+# From another directory: npx cappy addon install ./path-to-godot-project
+```
 
-3. Register scenarios and a replay provider during startup, for example in the main scene's `_ready()`. The adapter sends its handshake after the first frames, so anything registered in `_ready()` is included; anything registered later is not.
+This copies the bundled addon to `addons/cappy/` and locks its version and file SHA-256s in `addons/cappy.lock.json`. Run it again after upgrading Cappy. It replaces Cappy's own files, preserves other files, and writes nothing when the addon is already current. Commit the lock with the addon. Leave the addon unmodified.
+
+The shipped files are `cappy_adapter.gd`, `cappy_operation.gd`, `plugin.cfg`, `plugin.gd`, and `LICENSE`.
+
+Enable **Cappy** under Project Settings > Plugins, or add the autoload yourself:
+
+```ini
+[autoload]
+Cappy="*res://addons/cappy/cappy_adapter.gd"
+```
+
+`cappy doctor` warns about old versions or files that differ from the lock. Cappy also warns at the handshake when a running game reports an old addon; it does not refuse the session. Local MCP exposes the same install as `cappy_addon_install`, with an optional path inside the configured project.
 
 The adapter is inert unless Cappy launched the game (`CAPPY_ENDPOINT` and `CAPPY_SESSION_TOKEN` are set). Pressing Play in the editor therefore does nothing visible: that is expected, not a bug. To test the wiring, run `npx cappy scenarios -C <project-dir>`.
 
