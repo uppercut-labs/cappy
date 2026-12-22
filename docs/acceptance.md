@@ -226,7 +226,7 @@ archive basename with its directory as the working directory fixed the check.
 
 ## Frame-exact capture (2026-10-03, CAP-036 to CAP-041)
 
-Windows 11 Pro (10.0.26200), x64, Node.js 25.0.0, npm 12.1.0, FFmpeg 6.0 (gyan.dev essentials), Godot 4.7.2.stable.official (Forward+ on Vulkan, NVIDIA RTX 4090). No OBS was used or needed.
+Windows 11 Pro (10.0.26200), x64, Node.js 25.0.0, npm 12.1.0, FFmpeg 6.0 (gyan.dev essentials), Godot 4.7.2.stable.official (Forward+ on Vulkan, NVIDIA GPU). No OBS was used or needed.
 
 Godot Movie Maker frame numbering was measured with a probe project that painted each frame with `Engine.get_process_frames()` and `Engine.get_frames_drawn()` (read in `_process`) and the process-frame count seen in `_physics_process`, at 30 and 60 fps, launched through Node with a hidden, off-screen window. Every `frameN.png` decoded to N in all three channels: Movie Maker writes the frame drawn in main-loop iteration N as file N, which is what the addon reports. `OS.get_cmdline_args()` does not include engine flags such as `--fixed-fps`. At 30 fps Movie Maker wrote 48 kHz audio, 1600 samples per frame.
 
@@ -267,10 +267,28 @@ Same host. The Node example adapter in `adapters/node/example/` ran through the 
 - `record --duration 2.2`, then `replay --no-capture`: the same seven events at the same times. The movie replay of that session kept 67 frames with every event on its frame.
 - No Node adapter was captured in real time through OBS here.
 
+## 1.1.0 release candidate (2026-12-22)
+
+The npm tarball packed from this tree has SHA-256 `645ca7dfe7e89592c6c36c34cba58de1739089686561837052581de1064d175c`.
+
+**Apple silicon macOS** (Node.js 24.22.3, FFmpeg 9.1, Godot 4.7.2.stable.official): `npm ci`, typecheck, lint, `npm run model:check` and `npm run site:check` passed. `CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 npm test` passed (398 tests, 3 skipped: two real-OBS smoke tests and the Linux release export). `npm run build:distribution` and the package check on the tarball passed. This is the first run of the movie recorder on macOS.
+
+The same suite with `@uppercut-labs/cappy-adapter` 1.1.2 in place of 1.1.0 found one failure, in a Godot test that doesn't use that package. The test kept Godot's user folder apart only through the XDG variables, which macOS and Windows ignore, so it left a replay file in the real folder and failed on every later run. It now sets `HOME`, `APPDATA` and `LOCALAPPDATA` too. It passes repeatedly on macOS and Windows and leaves the real folder alone.
+
+**Windows 11 x64** (Node.js 24.22.2, FFmpeg 8.1.2, Godot 4.7.2 on Vulkan, a separate portable OBS Studio 33.0.3 with WebSocket 5.7.6): the tarball was installed into an empty project, `cappy addon install` put its Godot addon in the demo, and `cappy doctor` passed every check.
+
+| Capture of `run orb_launch --param power=4` | Result |
+| --- | --- |
+| OBS, window capture of the demo at 1280x720 and 60 fps | `succeeded`: 140 frames. The picture was checked by eye from launch to settle. Master SHA-256 `9d60fe57a10812f2a2cc471994096c98a3232b37e48dfc9decf70ede656622f8` |
+| Movie recorder at 60 fps, twice | `succeeded` both times: 138 frames from source frames 5 to 143, identical frame hashes, byte-identical masters. Master SHA-256 `3a82c3a20ac8c71490238a723cb2b5b98201e07e2861a101d93a051b2892c1cd` |
+
+A capture made while the OBS scene had no game source recorded a black picture and still reported `succeeded`. Cappy checks that the master is a valid video, not that it shows the game.
+
 ## Remaining limitations
 
-- The movie recorder is verified with Godot 4.7.2 on Windows (Vulkan) and on Linux (OpenGL 3 on a software rasterizer, under a virtual display). macOS was not run. Movie Maker needs a renderer, so `--headless` cannot use it; a host without a display needs a virtual one.
+- The movie recorder is verified with Godot 4.7.2 on Windows (Vulkan), on Apple silicon macOS, and on Linux (OpenGL 3 on a software rasterizer, under a virtual display). Movie Maker needs a renderer, so `--headless` cannot use it; a host without a display needs a virtual one.
 
+- An OBS capture is not checked for a black or frozen picture. Look at the master after changing the scene.
 - Real OBS capture on Linux is unverified (see above).
 - The visual-regression check with real OBS was verified on macOS only. Windows ran the same flow against a color-source scene.
 - The acceptance OBS scenes are color test sources on both hosts, so the comparisons prove the pipeline, not visual differences in the game. Visual scoring against real changes is covered by the real-FFmpeg tests: a changed region lowers SSIM, and the worst frame falls inside it.

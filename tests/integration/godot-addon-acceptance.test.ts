@@ -135,14 +135,25 @@ const FILE_PROBE = [
 
 const ENGINE_TIMEOUT: number = 90_000;
 
+/**
+ * Runs Godot with its user folder inside the test project. Linux reads the XDG
+ * variables, macOS reads HOME, and Windows reads APPDATA and LOCALAPPDATA.
+ */
 async function runEngine(binary: string, args: readonly string[], cwd: string): Promise<string> {
+  const userData: string = path.join(cwd, "test-user-data");
+  const userCache: string = path.join(cwd, "test-user-cache");
+  await mkdir(userData, { recursive: true });
+  await mkdir(userCache, { recursive: true });
   const { stdout, stderr } = await runProgram(binary, args, {
     cwd, timeout: ENGINE_TIMEOUT,
     env: {
       ...process.env,
-      XDG_DATA_HOME: path.join(cwd, "test-user-data"),
+      XDG_DATA_HOME: userData,
       XDG_CONFIG_HOME: path.join(cwd, "test-user-config"),
-      XDG_CACHE_HOME: path.join(cwd, "test-user-cache"),
+      XDG_CACHE_HOME: userCache,
+      HOME: userData,
+      APPDATA: userData,
+      LOCALAPPDATA: userCache,
     },
   });
   return stdout + "\n" + stderr;

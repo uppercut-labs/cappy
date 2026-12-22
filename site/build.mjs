@@ -68,7 +68,7 @@ function publicMarkdown(text) {
     const matching = pages.find(([slug]) => href === `${slug}.md`);
     if (matching) return `](/cappy/${matching[0]}.md)`;
     return `](https://github.com/uppercut-labs/cappy/blob/main/${href.replace(/^(\.\.\/)+/, '')})`;
-  }).replace('When the first npm release is available,', '').replace('The tag has not been published yet; with the current checkout, copy', 'For a source checkout, copy');
+  }).replace('The tag has not been published yet; with the current checkout, copy', 'For a source checkout, copy');
 }
 for (const [slug, label, source] of pages) {
   const markdown = publicMarkdown(await read(source));
