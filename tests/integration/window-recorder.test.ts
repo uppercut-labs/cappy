@@ -1,6 +1,6 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync } from "node:fs";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -69,16 +69,28 @@ describe.skipIf(skipReason !== undefined)(`window recorder on a real window${ski
     );
   });
 
-  async function cappy(args: readonly string[], interruptAfterMs?: number, directory: string = project): Promise<Run> {
+  async function cappy(args: readonly string[], interruptWhen?: Promise<void>, directory: string = project): Promise<Run> {
     const child = spawn(process.execPath, [cli, ...args, "--json", "-C", directory], { stdio: ["ignore", "pipe", "inherit"] });
     let stdout: string = "";
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
     const closed = new Promise<number | null>((resolve) => child.once("close", resolve));
-    if (interruptAfterMs !== undefined) {
-      await delay(interruptAfterMs);
+    if (interruptWhen !== undefined) {
+      await interruptWhen;
       child.kill("SIGINT");
     }
     return { code: await closed, result: JSON.parse(await closed.then(() => stdout)) as Record<string, any> };
+  }
+
+  /** Resolves two seconds into a recording, however long the application took to open its window. */
+  async function twoSecondsRecorded(): Promise<void> {
+    const captures: string = path.join(project, ".cappy/captures");
+    for (;;) {
+      const files: string[] = await readdir(captures, { recursive: true }).catch((): string[] => []);
+      if (files.some((file: string): boolean => file.endsWith("recording.mp4"))) {
+        return delay(2_000);
+      }
+      await delay(50);
+    }
   }
 
   function media(tool: "ffmpeg" | "ffprobe", args: readonly string[]): string {
@@ -150,7 +162,7 @@ describe.skipIf(skipReason !== undefined)(`window recorder on a real window${ski
   });
 
   it("completes the recording on Ctrl+C", async () => {
-    const { code, result } = await cappy(["run", "flash", "--param", "seconds=30"], 6_000);
+    const { code, result } = await cappy(["run", "flash", "--param", "seconds=30"], twoSecondsRecorded());
     expect(code).toBe(130);
     expect(result["data"]["state"]).toBe("cancelled");
     expect(decoded(await masterOf(result)).frames).toBeGreaterThan(60);
