@@ -139,7 +139,7 @@ Named builds (post-V1). `builds` maps a build name (same syntax as a preset name
 
 Game environment (post-V1). `game.env` adds environment variables to every launch of the game, over the environment Cappy runs in, and `builds.<name>.env` is merged over `game.env` for that build (a build may give only `env`). Keys are environment variable names. `CAPPY_ENDPOINT`, `CAPPY_SESSION_TOKEN`, and `CAPPY_FRAME_RATE`, compared case-insensitively, are set by Cappy for every launch and are rejected by validation. Environment values never appear in manifests or logs.
 
-Recorders (post-V1). A preset's optional `recorder` chooses how its master is made: `{ "kind": "obs" }`, the default when absent, or `{ "kind": "movie", "fps", "launchArgs", "crf", "preset", "audio", "lossless" }` (section 12.1). A movie preset may not set `scene`.
+Recorders (post-V1). A preset's optional `recorder` chooses how its master is made: `{ "kind": "obs" }`, the default when absent, or `{ "kind": "movie", "fps", "launchArgs", "crf", "preset", "audio", "lossless" }` (section 12.1). A movie preset may not set `scene`. An `obs` recorder may also set `window`, `blackAfterMs`, `managed`, and `audio` (sections 12.2 and 12.3), and `obs.portable` selects Cappy's own OBS (section 12.4).
 
 Timeouts. `timeouts` holds `connectMs` (30 s), `readyMs` (60 s), `obsMs` (10 s), `processMs` (5 minutes, for each FFmpeg or ffprobe run, including the movie recorder's encode), and, post-V1, `livenessMs`: how long the adapter may go without answering a heartbeat. Without it, the liveness timeout is 6 s, or 5 minutes when the movie recorder captures. It must be at least 1 s.
 
@@ -450,7 +450,7 @@ Checks, without performing capture:
 - configured OBS scene existence;
 - Graphviz is not a runtime dependency and is not part of doctor.
 
-Returns per-check status and overall success. Each check has a stable ID (`config`, `workspace.root`, `workspace`, `workspace.gitignore`, `game`, `ffmpeg`, `ffprobe`, `obs`, `obs.scenes`) and a status of `pass`, `warn`, `fail`, or `skip`. Warnings, such as an un-ignored `.cappy/`, do not fail doctor. Any failed check makes the command fail (exit 4, or 3 when configuration itself is invalid), and the JSON result still carries every check. Doctor reads OBS state only (`GetVersion`, `GetSceneList`) and never changes it.
+Returns per-check status and overall success. Each check has a stable ID (`config`, `workspace.root`, `workspace`, `workspace.gitignore`, `game`, `ffmpeg`, `ffprobe`, `obs`, `obs.scenes`) and a status of `pass`, `warn`, `fail`, or `skip`. Warnings, such as an un-ignored `.cappy/`, do not fail doctor. Any failed check makes the command fail (exit 4, or 3 when configuration itself is invalid), and the JSON result still carries every check. Doctor reads OBS state only (`GetVersion`, `GetSceneList`) and never changes it. Scenes that only managed presets use are not expected to exist. With `obs.portable`, `obs` reports the installed portable OBS (section 12.4) without starting it.
 
 A managed root that is a filesystem root, the home directory or one of its ancestors, or the project directory or one of its ancestors is refused by every command.
 
@@ -667,6 +667,10 @@ Runs capture jobs one after another (ADR-031). The file, relative to the project
 - The result is the summary: `batchVersion`, `file`, `continueOnFailure`, `startedAt`, `endedAt`, `counts` (`total`, `succeeded`, `failed`, `cancelled`, `skipped`), and per job its index, name, kind, source, params, preset, build, status, exit code, capture ID, take, manifest, warnings, and error. Exit 0 when every job succeeded; otherwise exit 1 with `BATCH_INCOMPLETE`, or 130 when a job was cancelled.
 - `--out <path>` also writes the summary as a new file relative to the project. It is the user's, never managed, and never overwritten (`EXPORT_TARGET_EXISTS`).
 
+### 11.12 `cappy obs install` (post-V1)
+
+Installs the pinned portable OBS (section 12.4). Windows x64 only; another host fails with `CONFIG_INVALID`. Repeating it changes nothing, and an install that lost files is repaired with its settings kept. The result reports `version`, `directory`, and `changed`. A download or check that fails installs nothing and reports `TOOL_FAILED`.
+
 ## 12. OBS integration
 
 Use OBS WebSocket.
@@ -702,6 +706,8 @@ V1 implementation rules:
 - The verified master was produced by a recording Cappy started, so Cappy moves it into the managed workspace (`captures/<capture-id>/master.<ext>`, or `sessions/<session-id>/master.<ext>` for `record --capture`) and registers it with SHA-256 and size. Cappy does not redirect OBS output directories, because that would change OBS configuration.
 - On cancellation or failure after recording started, Cappy stops the recording it started. Partial OBS output from a failed stop is left where OBS wrote it.
 
+The rules above hold for every preset that sets none of the options in sections 12.2 to 12.4.
+
 ### 12.1 Movie recorder (post-V1)
 
 A preset with `"recorder": { "kind": "movie", ... }` makes its master offline and frame-exact (ADR-029). It applies to `run`, `replay`, and batch jobs.
@@ -724,6 +730,45 @@ Processing. When the operation completes, Cappy disconnects and gives the game 3
 The scratch directory is removed when the job ends, whatever its outcome; frames are never managed files. Partial encodes are written as `.master.<uuid>.partial.mp4` (or `.sequence.…`) and removed on failure.
 
 The manifest gains `movie`: `fps`, `sourceFrames` (`start`, `end`), `frameCount`, `width`, `height`, `audio`, and `frameHashes` (`algorithm: "sha256"`, `pixelFormat: "rgba"`, and one hash per frame); validation requires one hash per frame. It has no `tooling.obs`. The command result carries `recorder` (`obs` or `movie`) and, for movie captures, `movie` without the hashes. The liveness timeout defaults to 5 minutes for these launches.
+
+### 12.2 The game's window and the live picture (post-V1)
+
+`recorder.window` names the window an OBS preset records (ADR-035): at least one of `title` (contained in the window's title), `executable`, and `class` (each equal to the window's), compared without letter case, plus `waitMs` (default 10000). It needs OBS on Windows; another platform fails with `CONFIG_INVALID` before the game launches.
+
+- The capture scene must have exactly one visible Window Capture or Game Capture source, or the capture fails preflight with `OBS_SCENE_MISSING`. A managed scene (section 12.3) has its own.
+- Cappy reads the open windows from the source's `window` property list. OBS keeps a selected window that has closed in that list as a disabled item, which is not an open window.
+- Cappy looks once before recording starts, and gives a window it finds up to 2 s to show a picture. Otherwise it looks every 250 ms while OBS records, and sets the source's `window` when the window appears. No other setting of the source changes, except that a Game Capture is set to capture a specific window.
+- When `waitMs` passes after the recording was confirmed, or the operation ends, and the window has not appeared, the capture fails with `OBS_WINDOW_NOT_FOUND`.
+
+`recorder.blackAfterMs` (default 5000 with `window`, otherwise off) checks the first seconds of the picture. Every 250 ms Cappy takes a 160x90 screenshot of the live scene until one shows something. The picture is black when every channel of every pixel is at most 16. When it has been black without a break for `blackAfterMs`, the capture fails with `OBS_PICTURE_BLACK`. A single flat colour that is not black restarts that time and does not end the check. When OBS gives no usable screenshots, the check is skipped with a warning.
+
+Either failure stops the recording Cappy started, and its verified master is moved into the capture's (or session's) folder and listed in the failed manifest. The manifest's checks gain `obs.window` and `obs.picture`.
+
+A preset with `window` may also send `GetSceneItemList`, `GetInputPropertiesListPropertyItems`, `GetInputSettings`, and `SetInputSettings`; one that samples, `GetSourceScreenshot`. The recorder allows each capture only the requests its options need.
+
+### 12.3 Managed scene (post-V1)
+
+`recorder.managed` (needs `window`) has Cappy create what it records (ADR-035):
+
+- the scene: the preset's `scene`, `obs.scene`, or `Cappy`;
+- `Cappy Window`, a window capture of the client area without the cursor, fitted to the canvas with its proportions kept;
+- `Cappy Game Audio`, the application audio of the same window, unless `audio` is `none`.
+
+Existing inputs are reused and updated, never removed and recreated: OBS answers `RemoveInput` before the input is gone, and creating one with the same name then fails and leaves the scene empty. When OBS is still removing such an input, Cappy retries until `timeouts.obsMs`. An input that has the name but another kind fails with `OBS_SCENE_MISSING`. Preparing the same preset again changes nothing; another preset updates the same inputs, and a window left from the earlier preset is cleared before the game launches.
+
+The managed scene is switched live during preflight. Just before recording, every other input that has sound and is not muted is muted. After the recording, Cappy unmutes those inputs, and switches back to the scene that was live unless someone has switched since. Cappy never sends a request that removes anything.
+
+### 12.4 Portable OBS (post-V1)
+
+With `obs.portable` on Windows x64, captures use an OBS of Cappy's own (ADR-036), and `obs.url` and `obs.passwordEnv` are ignored.
+
+- `cappy obs install` downloads one pinned official release, accepts it only at its published size and SHA-256, unpacks it whole, checks that the modules a capture needs are there, and moves it into place. It is the only command that downloads. A capture without it fails with `OBS_PORTABLE_MISSING`.
+- It lives in `.cappy-obs` in the user's home directory, or in `CAPPY_OBS_HOME`, outside any project's managed root.
+- A capture starts it during preflight, hidden in the system tray, with a free loopback port and a random password written to its own settings, and stops it when the capture ends. OBS opens its WebSocket before it has loaded, so Cappy only reads, with a timeout on every request, until OBS lists its scenes, and then waits 4 s before the first change. It has 90 s to get there; a start that fails names OBS's log.
+- When this OBS leaves a preflight request unanswered, Cappy ends it and starts it again once, then fails with `OBS_UNREACHABLE`. An OBS the user started is never restarted.
+- Its settings have one empty scene and no audio devices, so OBS adds no desktop or microphone input.
+- One Cappy command uses it at a time (`OBS_ALREADY_RECORDING`). One left running by a command that crashed is ended by the next capture.
+- Its password is treated as a secret: a manifest that contains it is refused.
 
 ## 13. FFmpeg integration
 
@@ -1355,3 +1400,15 @@ A preset may hold `check: { black, frozen: { maxMs }, sound }`, where each key d
 The manifest gains `videoCheck`, optional within manifest version 1: for `black`, `frozen`, and `sound`, a `verdict` and the measured values (`blackMs`, `durationMs`; `longestMs`, `maxMs`; `tracks`, `peakDb`, `meanDb`, `silentAtDb`). Passed and failed checks also appear in `result.checks` as `video.black`, `video.frozen`, and `video.sound`; warnings appear in `result.warnings`. A successful manifest cannot carry a failed verdict.
 
 A failed check fails the job with `VIDEO_BLACK`, `VIDEO_FROZEN`, or `VIDEO_SILENT` (the first failed, with all of them in `details.failed`), exit 1, and keeps the master. An FFmpeg or ffprobe failure, a timeout under `timeouts.processMs`, or output that cannot be read fails it with `VIDEO_CHECK_FAILED` when the preset has a `check` key; without the key the capture succeeds with a warning and no `videoCheck` entry. `record --capture`, which saves a master into a session without a capture job, is not checked.
+
+## 31. OBS windows, managed scenes, and a portable OBS (post-V1)
+
+**Status:** Implemented on 2026-12-22 (not published).
+**Decisions:** ADR-035 and ADR-036.
+
+- `recorder.window` finds the game's window, also when it opens after recording started (section 12.2).
+- A capture whose live picture stays black fails instead of reporting success (section 12.2).
+- `recorder.managed` creates and reuses the OBS scene and inputs (section 12.3).
+- `obs.portable` and `cappy obs install` give Cappy an OBS of its own on Windows (sections 11.12 and 12.4).
+
+An existing configuration sends OBS exactly the requests it did before.

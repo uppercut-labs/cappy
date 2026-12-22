@@ -28,6 +28,54 @@ Every option is validated before the game launches. An invalid option fails with
 
 OBS records the game window while the scenario or replay plays. Timeline times carry OBS's start uncertainty (`timing.sync.uncertaintyMs`).
 
+Without options, Cappy records the OBS scene as you made it and changes nothing in OBS. These options make it look at what OBS records:
+
+```json
+"trailer": {
+  "recorder": {
+    "kind": "obs",
+    "window": { "title": "My Game", "executable": "my-game.exe", "waitMs": 10000 },
+    "blackAfterMs": 5000,
+    "managed": true,
+    "audio": "game"
+  }
+}
+```
+
+| Option | Meaning |
+| --- | --- |
+| `window` | The window to record, named by `title` (text the title contains), `executable` (the whole file name), `class` (the whole window class), or several of them, which must then all match. Letter case does not matter. When several windows match, one whose title is exactly `title` wins. OBS on Windows only. |
+| `window.waitMs` | How long after recording starts the window may take to appear (default 10000). |
+| `blackAfterMs` | Fail when the picture OBS records stays black this long. Defaults to 5000 with `window`. Without `window`, the picture is sampled only when this is set. |
+| `managed` | Let Cappy create the scene and its inputs (default `false`). Needs `window`. |
+| `audio` | Managed only: `game` records the game's own sound (the default), `none` records no sound. |
+
+#### A named window
+
+Before recording starts, Cappy looks for the window among the ones OBS lists. If it is not open yet, for example because an emulator opens it later, recording starts and Cappy keeps looking. When the window appears, Cappy points the scene's source at it. The capture fails with `OBS_WINDOW_NOT_FOUND` when `waitMs` passes or the operation ends first; `error.details.openExecutables` lists the programs that had a window.
+
+In a scene you made, the scene must have exactly one visible Window Capture or Game Capture source, and only that source's window setting changes. It stays pointed at the last window. For the game's sound, turn on **Capture Audio** in that source, or use a managed scene.
+
+#### A black picture
+
+While recording, Cappy takes a small screenshot of the live scene four times a second until it shows something. A picture that stays black for `blackAfterMs` fails the capture with `OBS_PICTURE_BLACK`. One flat colour, such as the white window many games show while they load, counts neither as black nor as the game: Cappy keeps looking. When the window is open before recording starts, Cappy gives it up to two seconds to show a picture first, so the master does not open on black.
+
+A capture that fails with either code keeps its master in the capture's folder, so you can look at what was recorded.
+
+#### A managed scene
+
+With `managed`, Cappy makes the scene itself in the OBS that `obs` points to: the scene (`scene`, `obs.scene`, or `Cappy`), a window capture named `Cappy Window` that is scaled to fit the canvas, and an application audio capture named `Cappy Game Audio`. Both follow the window. Later captures reuse and update the same inputs, and the same preset changes nothing. Cappy never removes a scene or an input.
+
+For the length of the capture, the managed scene is live and every other input that has sound is muted, so the desktop and your microphone are not recorded. Afterwards Cappy unmutes what it muted and switches back to the scene that was live. If Cappy itself is ended during a capture, unmute them in OBS by hand.
+
+Application audio capture needs Windows 10 version 2004 or later.
+
+#### A portable OBS
+
+On Windows x64, `"obs": { "portable": true }` records with an OBS of Cappy's own instead of yours. Install it once with [`cappy obs install`](cli.md#cappy-obs-install). Each capture then starts it hidden in the system tray, on its own port and with its own password, and closes it at the end. Starting it adds some seconds to every capture, and more on a busy computer. `obs.url` and `obs.passwordEnv` are not used, and your own OBS is never contacted. Use managed presets with it: it has no scenes of its own.
+
+It records at 1920x1080 and 60 fps with x264. To change that, edit `config/obs-studio/basic/profiles/Cappy/basic.ini` in its folder after the first capture; Cappy keeps your changes. One Cappy command at a time can use it.
+
 ### `movie`: offline and frame-exact
 
 The game renders every frame offline at a fixed frame rate, however long each frame takes, and Cappy builds the master from exactly the frames of the operation. Use it for motion graphics, backgrounds, and anything that must be identical on every run.

@@ -133,6 +133,44 @@ describe("recorders", () => {
     });
   });
 
+  it("reads the OBS recorder's window, picture, and managed options", () => {
+    const config = valid({
+      ...minimal,
+      obs: { portable: true },
+      presets: {
+        plain: { recorder: { kind: "obs" } },
+        window: { recorder: { kind: "obs", window: { executable: "demo.exe" }, blackAfterMs: 2_000 } },
+        managed: { recorder: { kind: "obs", window: { title: "Demo", class: "Engine", waitMs: 500 }, managed: true, audio: "none" } },
+      },
+    });
+    expect(config.obs).toMatchObject({ portable: true });
+    // Nothing is filled in here, so an existing preset keeps its fingerprint.
+    expect(config.presets["plain"]?.recorder).toEqual({ kind: "obs" });
+    expect(config.presets["window"]?.recorder).toEqual({ kind: "obs", window: { executable: "demo.exe", waitMs: 10_000 }, blackAfterMs: 2_000 });
+    expect(config.presets["managed"]?.recorder).toEqual({ kind: "obs", window: { title: "Demo", class: "Engine", waitMs: 500 }, managed: true, audio: "none" });
+    expect(valid({ ...minimal, obs: {} }).obs?.portable).toBe(false);
+  });
+
+  it("rejects OBS recorder options that cannot work", () => {
+    const paths: string[] = issuesOf({
+      ...minimal,
+      presets: {
+        nameless: { recorder: { kind: "obs", window: { waitMs: 500 } } },
+        sourceless: { recorder: { kind: "obs", managed: true } },
+        unmanaged: { recorder: { kind: "obs", window: { title: "Demo" }, audio: "game" } },
+        instant: { recorder: { kind: "obs", blackAfterMs: 0 } },
+        movie: { recorder: { kind: "movie", fps: 30, window: { title: "Demo" } } },
+      },
+    }).map((issue: ConfigIssue) => issue.path);
+    expect(paths).toEqual([
+      "presets.nameless.recorder.window",
+      "presets.sourceless.recorder.window",
+      "presets.unmanaged.recorder.audio",
+      "presets.instant.recorder.blackAfterMs",
+      "presets.movie.recorder",
+    ]);
+  });
+
   it("validates the movie recorder", () => {
     const paths: string[] = issuesOf({
       ...minimal,

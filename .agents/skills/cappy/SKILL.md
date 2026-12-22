@@ -15,9 +15,9 @@ Help the user reach one verified capture (or one verified replay, if they have n
 - A preset whose recorder is `movie` renders offline into the capture and never records the screen; it still launches the game in a window.
 - `run`, `replay` (with capture), `record --capture`, `compare-builds`, and `batch` record the screen through OBS unless the preset uses the movie recorder. Confirm the scene shows only what the user intends before the first one.
 - `clean` without `--dry-run` deletes files. Show the dry-run result and get approval first.
-- Never create, edit, or switch OBS scenes, profiles, or settings for the user. Cappy never does either; the user makes the scene.
+- Never create, edit, or switch OBS scenes, profiles, or settings for the user yourself. Cappy changes the user's OBS only when a preset asks: `recorder.window` points the scene's one window source at the game, and `recorder.managed` adds a scene with two inputs, switches to it, and mutes other sound during the capture. Tell the user before adding `managed` to a preset that uses their own OBS.
 - Never write the OBS WebSocket password into `cappy.config.json`, a script, a log, or a commit. It lives only in the environment variable that `obs.passwordEnv` names. Do not print its value.
-- Do not install Node.js, Godot, FFmpeg, or OBS without the user's approval. Report what is missing instead.
+- Do not install Node.js, Godot, FFmpeg, or OBS without the user's approval. Report what is missing instead. `cappy obs install` downloads 236 MB, so ask before running it.
 - Real captures need a desktop session with a visible game window and a running OBS. In CI or a headless container, stop at `doctor`, `scenarios`, and `replay --no-capture`, and say that capture was not verified.
 
 ## Workflow

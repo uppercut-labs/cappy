@@ -10,7 +10,7 @@
 | `project` | yes | `{ "id", "name" }`. The ID ties sessions and captures to this project. |
 | `game` | yes | `{ "command", "args", "cwd", "env" }`. How to launch the game. Prefer absolute paths. `env` adds environment variables. |
 | `adapter` | no | `{ "host", "port", "requiredCapabilities", "expectedAdapter" }`. The host must be loopback; `port: 0` picks a free port. `expectedAdapter` is the adapter name the game must report (`cappy-godot` for the Godot addon); a launch that reaches another adapter fails with `ADAPTER_UNEXPECTED`. |
-| `obs` | for OBS capture | `{ "url", "passwordEnv", "scene", "switchScene" }`. Not needed when every capture uses the movie recorder. |
+| `obs` | for OBS capture | `{ "url", "passwordEnv", "scene", "switchScene", "portable" }`. Not needed when every capture uses the movie recorder. |
 | `tools` | no | `{ "ffmpeg", "ffprobe" }` paths when they are not on PATH. |
 | `workspace` | no | `{ "root" }` to move the managed `.cappy/` folder. |
 | `presets` | no | Named capture presets (below). |
@@ -20,7 +20,7 @@
 
 ## OBS
 
-- The user creates the scene in OBS with a Game, Window, or Display Capture source that shows the game window. Cappy checks that the scene exists and never creates or edits it.
+- Unless a preset is managed (below), the user creates the scene in OBS with a Game, Window, or Display Capture source that shows the game window, and Cappy checks that it exists.
 - `passwordEnv` names an environment variable; the password is read from it at run time and never written anywhere by Cappy. Remove the field only when OBS authentication is off.
 - On a fresh OBS install, finish or close first-launch dialogs (permissions review, auto-configuration wizard) before running Cappy. While one is open, OBS can stop answering WebSocket requests, which shows up as `OBS_START_FAILED` or a timeout.
 
@@ -65,6 +65,26 @@ Every capture's master is checked before it counts as succeeded: it must not be 
 ```
 
 Set `"sound": false` for a game without sound. The manifest's `videoCheck` holds each verdict and the measured values (`blackMs`, `longestMs`, `peakDb`). A failed capture keeps its master for a person to watch. `record --capture` is not checked.
+
+## OBS recorder options (Windows)
+
+```json
+"trailer": {
+  "recorder": {
+    "kind": "obs",
+    "window": { "title": "My Game", "executable": "my-game.exe", "waitMs": 10000 },
+    "blackAfterMs": 5000,
+    "managed": true,
+    "audio": "game"
+  }
+}
+```
+
+- `window` names the game's window by `title` (text it contains), `executable`, or `class` (both whole); every field given must match, in any letter case. The window may open up to `waitMs` after recording starts; Cappy then points the OBS source at it. An adapter needs no OBS code, address, or password for this. Without `managed`, the scene must have exactly one visible Window Capture or Game Capture source.
+- `blackAfterMs` fails a capture whose live picture stays black that long. It defaults to 5000 with `window`; without `window`, nothing is sampled unless it is set.
+- `managed` has Cappy create the scene, a window capture fitted to the canvas, and the game's sound, and reuse them later. During the capture its scene is live and all other sound is muted; both are put back afterwards. `audio` is `game` (default) or `none`.
+- `"obs": { "portable": true }` records with Cappy's own OBS, installed once with `npx cappy obs install` (Windows x64). `url` and `passwordEnv` are then not used and the user's OBS is not touched. Use managed presets with it. `CAPPY_OBS_HOME` moves it from `.cappy-obs` in the home directory; set it for every command.
+- Prefer `managed` with `portable` when the user has no OBS scene for the game yet. A 1.1.0 or older Cappy rejects these keys.
 
 ## Movie recorder (offline, frame-exact)
 
