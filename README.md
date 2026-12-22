@@ -59,6 +59,7 @@ For contributors using this checkout, build the workspace and invoke its launche
 npm run build
 node packages/cli/bin/cappy.js doctor              # check config, workspace, game command, FFmpeg/ffprobe, and OBS
 node packages/cli/bin/cappy.js scenarios           # launch the game and list the scenarios its adapter registers
+node packages/cli/bin/cappy.js obs install         # download Cappy's own portable OBS, for obs.portable (Windows)
 node packages/cli/bin/cappy.js doctor --json       # one structured JSON result on stdout
 node packages/cli/bin/cappy.js run boss_intro --param difficulty=3 --preset trailer   # capture a scenario with OBS
 node packages/cli/bin/cappy.js record              # record a freeform session; Enter stops, Ctrl+C cancels
@@ -102,6 +103,8 @@ A capture preset lists the derivatives FFmpeg makes from the verified master. Ti
 ```
 
 Each successful `cappy run` leaves `captures/<capture-id>/` with the master, its derivatives, and `manifest.json`, which records identity, take, tool versions, timing, timeline, and the SHA-256 and size of every artifact.
+
+On Windows, an OBS preset can name the game's window (`recorder.window`), so Cappy finds it even when it opens late, and fails a capture whose picture stays black. With `recorder.managed` Cappy makes the OBS scene itself, and with `obs.portable` it records with its own separate OBS. See [docs/presets.md](docs/presets.md#obs-default).
 
 The OBS WebSocket password is never stored in config. Set `obs.passwordEnv` to the name of an environment variable and export the password there.
 
