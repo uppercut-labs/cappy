@@ -175,6 +175,9 @@ describe.skipIf(process.platform === "win32")("running the portable OBS", () => 
     const user: string = await readFile(path.join(settings, "user.ini"), "utf8");
     expect(user).toContain("FirstRun=true");
     expect(user).toContain("SysTrayWhenStarted=true");
+    // Without a saved panel layout OBS activates its hidden window. Qt accepts this one: marker 0xff, version 0, no panels.
+    const layout: string | undefined = /^\[BasicWindow\]\nDockState=(.+)$/m.exec(user)?.[1];
+    expect(Buffer.from(layout ?? "", "base64").toString("hex")).toBe("000000ff00000000");
     // One empty scene, and no audio device keys: those would add desktop and microphone inputs.
     const collection = JSON.parse(await readFile(path.join(settings, "basic/scenes/Cappy.json"), "utf8")) as Record<string, unknown>;
     expect(collection).toMatchObject({ name: "Cappy", current_scene: "Empty", scene_order: [{ name: "Empty" }], sources: [{ id: "scene", name: "Empty" }] });

@@ -68,6 +68,14 @@ const GENERAL_SETTINGS: string = [
   "",
 ].join("\n");
 
+/**
+ * A valid, empty panel layout: Qt's version marker and version, and no panels.
+ * With no saved layout, OBS resets its panels at the start and then activates
+ * its window, which takes the keyboard from the user even though the window
+ * is hidden.
+ */
+const EMPTY_DOCK_STATE: string = "AAAA/wAAAAA=";
+
 const USER_SETTINGS: string = [
   GENERAL_SETTINGS + "[Basic]",
   `Profile=${NAME}`,
@@ -75,6 +83,7 @@ const USER_SETTINGS: string = [
   `SceneCollection=${NAME}`,
   `SceneCollectionFile=${NAME}`,
   "[BasicWindow]",
+  `DockState=${EMPTY_DOCK_STATE}`,
   "SysTrayEnabled=true",
   "SysTrayWhenStarted=true",
   "SysTrayMinimizeToTray=true",
