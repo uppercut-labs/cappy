@@ -144,6 +144,12 @@ it("asks for cappy obs install when a capture needs the portable OBS and it is n
 describe.skipIf(process.platform === "win32")("running the portable OBS", () => {
   let host: PortableObsHost;
   let settings: string;
+  const running: PortableObs[] = [];
+
+  // A test that fails half-way must not leave its OBS behind.
+  afterEach(async () => {
+    await Promise.all(running.splice(0).map((portable: PortableObs): Promise<void> => portable.stop()));
+  });
 
   async function installed(behavior: "serves" | "silent" | "exits"): Promise<void> {
     host = await offer();
@@ -158,6 +164,7 @@ describe.skipIf(process.platform === "win32")("running the portable OBS", () => 
 
   function started(result: Result<PortableObs>): PortableObs {
     if (!result.ok) throw new Error(`${result.error.message} ${JSON.stringify(result.error.details)}`);
+    running.push(result.value);
     return result.value;
   }
 
