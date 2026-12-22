@@ -87,8 +87,9 @@ the same checksum. The local candidate is generated at
 
 Publisher setup remains deliberately unperformed: verify Uppercut Labs npm
 scope rights, authorize the initial interactive publication, then configure
-trusted publishing and protect `npm-production` before enabling future CI
-publication. [releasing.md](releasing.md) documents this bootstrap and recovery.
+trusted publishing before enabling future CI publication (superseded by ADR-033:
+no protected environment). [releasing.md](releasing.md) documents the current
+release path.
 Real-tool capture acceptance is historical and was not rerun for packaging.
 
 Remote verification on `50b5eb1`:
