@@ -70,6 +70,8 @@ A third batch, frame-exact capture, followed on 2026-10-03 (ADR-029 to ADR-031),
 - **Liveness, environment, and runs without capture.** `timeouts.livenessMs` (5 minutes by default for movie captures), `game.env` with per-build `env`, and `cappy run --no-capture`.
 - **Batches.** `cappy batch <file.json>` captures a list of scenario and replay jobs, each with its own params, preset, and build.
 
+A preset can also have Cappy find the game's window, refuse a black picture, and make the OBS scene itself, and on Windows a project can record with a portable OBS of Cappy's own (2026-12-22, ADR-035 and ADR-036).
+
 ## Working System Model
 
 The editable living model is stored in `docs/system-model.dot` and is maintained as Graphviz DOT. SVG/PNG renders are derived artifacts.
@@ -160,7 +162,7 @@ V1 uses a localhost WebSocket connection with versioned JSON messages. Transport
 
 Primary V1 recorder, and still the default. Cappy controls recording through OBS WebSocket, verifies state transitions, and verifies that the expected master output exists.
 
-OBS remains responsible for scene/profile construction and source composition. Cappy project configuration references the intended OBS scene/profile expectations and fails clearly when they are unavailable.
+Unless a preset is managed (ADR-035), OBS remains responsible for scene/profile construction and source composition. Cappy project configuration references the intended OBS scene/profile expectations and fails clearly when they are unavailable.
 
 ### Offline renderer (post-V1)
 

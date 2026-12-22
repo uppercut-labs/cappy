@@ -133,6 +133,44 @@ describe("recorders", () => {
     });
   });
 
+  it("reads the OBS recorder's window, picture, and managed options", () => {
+    const config = valid({
+      ...minimal,
+      obs: { portable: true },
+      presets: {
+        plain: { recorder: { kind: "obs" } },
+        window: { recorder: { kind: "obs", window: { executable: "demo.exe" }, blackAfterMs: 2_000 } },
+        managed: { recorder: { kind: "obs", window: { title: "Demo", class: "Engine", waitMs: 500 }, managed: true, audio: "none" } },
+      },
+    });
+    expect(config.obs).toMatchObject({ portable: true });
+    // Nothing is filled in here, so an existing preset keeps its fingerprint.
+    expect(config.presets["plain"]?.recorder).toEqual({ kind: "obs" });
+    expect(config.presets["window"]?.recorder).toEqual({ kind: "obs", window: { executable: "demo.exe", waitMs: 10_000 }, blackAfterMs: 2_000 });
+    expect(config.presets["managed"]?.recorder).toEqual({ kind: "obs", window: { title: "Demo", class: "Engine", waitMs: 500 }, managed: true, audio: "none" });
+    expect(valid({ ...minimal, obs: {} }).obs?.portable).toBe(false);
+  });
+
+  it("rejects OBS recorder options that cannot work", () => {
+    const paths: string[] = issuesOf({
+      ...minimal,
+      presets: {
+        nameless: { recorder: { kind: "obs", window: { waitMs: 500 } } },
+        sourceless: { recorder: { kind: "obs", managed: true } },
+        unmanaged: { recorder: { kind: "obs", window: { title: "Demo" }, audio: "game" } },
+        instant: { recorder: { kind: "obs", blackAfterMs: 0 } },
+        movie: { recorder: { kind: "movie", fps: 30, window: { title: "Demo" } } },
+      },
+    }).map((issue: ConfigIssue) => issue.path);
+    expect(paths).toEqual([
+      "presets.nameless.recorder.window",
+      "presets.sourceless.recorder.window",
+      "presets.unmanaged.recorder.audio",
+      "presets.instant.recorder.blackAfterMs",
+      "presets.movie.recorder",
+    ]);
+  });
+
   it("validates the movie recorder", () => {
     const paths: string[] = issuesOf({
       ...minimal,
@@ -261,5 +299,28 @@ describe("cappy.config.example.json", () => {
     expect(parsed.value.obs?.passwordEnv).toBe("CAPPY_OBS_PASSWORD");
     expect(Object.keys(parsed.value.presets)).toEqual(["trailer", "master-only", "background"]);
     expect(parsed.value.presets["background"]?.recorder).toMatchObject({ kind: "movie", fps: 30 });
+  });
+});
+
+describe("preset check", () => {
+  const checkOf = (check: unknown) => {
+    const result = parseConfig({ ...minimal, presets: { a: check === undefined ? {} : { check } } });
+    return result.ok ? result.value.presets["a"]?.check : result.error.code;
+  };
+
+  it("stays absent when a preset has none, so older configurations keep their preset", () => {
+    expect(checkOf(undefined)).toBeUndefined();
+    expect(parseConfig({ ...minimal, presets: { a: {} } })).toMatchObject({ ok: true, value: { presets: { a: { derivatives: [] } } } });
+  });
+
+  it("turns every check on unless it is false, with a 5 s frozen limit", () => {
+    expect(checkOf({})).toEqual({ black: true, frozen: { maxMs: 5_000 }, sound: true });
+    expect(checkOf({ frozen: {} })).toEqual({ black: true, frozen: { maxMs: 5_000 }, sound: true });
+    expect(checkOf({ black: false, frozen: false, sound: false })).toEqual({ black: false, frozen: false, sound: false });
+    expect(checkOf({ frozen: { maxMs: 12_000 } })).toMatchObject({ frozen: { maxMs: 12_000 } });
+  });
+
+  it.each([{ frozen: true }, { frozen: { maxMs: 0 } }, { frozen: { maxMs: 1.5 } }, { black: "no" }, { silent: false }, false])("rejects %j", (check) => {
+    expect(checkOf(check)).toBe("CONFIG_INVALID");
   });
 });

@@ -75,7 +75,7 @@ describe("CLI shell", () => {
     const help = await cli(["--help"]);
     expect(help.code).toBe(0);
     expect(help.stdout).toContain("Usage: cappy <command>");
-    expect((await cli(["--version"])).stdout.trim()).toBe("1.1.0");
+    expect((await cli(["--version"])).stdout.trim()).toBe("1.2.0");
   });
 
   it("rejects unknown commands and flags with exit code 2", async () => {
@@ -88,7 +88,7 @@ describe("CLI shell", () => {
 
   it("accepts whole-token shorthands for global flags", async () => {
     expect((await cli(["-h"])).stdout).toContain("Usage: cappy <command>");
-    expect((await cli(["-v"])).stdout.trim()).toBe("1.1.0");
+    expect((await cli(["-v"])).stdout.trim()).toBe("1.2.0");
     await writeConfig();
     await writeFile(path.join(project, "alt.json"), await readFile(path.join(project, "cappy.config.json"), "utf8"));
     const long = json((await cli(["doctor", "--json", "--config", "alt.json"])).stdout);
@@ -160,6 +160,17 @@ describe("cappy doctor", () => {
     const parsed = json(result.stdout);
     expect(parsed["error"]).toMatchObject({ code: "DOCTOR_CHECKS_FAILED", details: { failed: ["game", "ffmpeg"] } });
     expect(checks(parsed)).toMatchObject({ game: "fail", ffmpeg: "fail", ffprobe: "pass" });
+  });
+
+  it("warns about an FFmpeg older than the oldest supported release", async () => {
+    await writeConfig();
+    const script: string = path.join(project, "fake-ffmpeg.cjs");
+    await writeFile(script, (await readFile(script, "utf8")).replaceAll("9.9.9-fake", "4.4.2"));
+    const result = await cli(["doctor", "--json"]);
+    expect(result.code).toBe(0);
+    const parsed = json(result.stdout);
+    expect(checks(parsed)).toMatchObject({ ffmpeg: "warn", ffprobe: "pass" });
+    expect(parsed["warnings"]).toEqual(["ffmpeg 4.4.2 is older than 5.1, which Cappy needs"]);
   });
 
   it("renders a readable human report", async () => {

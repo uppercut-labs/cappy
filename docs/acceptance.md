@@ -284,11 +284,39 @@ The same suite with `@uppercut-labs/cappy-adapter` 1.1.2 in place of 1.1.0 found
 
 A capture made while the OBS scene had no game source recorded a black picture and still reported `succeeded`. Cappy checks that the master is a valid video, not that it shows the game.
 
+## 1.2.0 release candidate (2026-12-22)
+
+The npm tarball packed from this tree has SHA-256 `32de151e546688c5cea2c1a35e5ec103336bbb6179ae2e4cb7da46cc03046df2`.
+
+**Apple silicon macOS** (Node.js 24.22.3, FFmpeg 9.1, Godot 4.7.2.stable.official): typecheck, lint, `npm run model:check`, `npm run site:check` and the package check passed. `CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 npm test` passed (533 tests, 4 skipped).
+
+**Windows 11 x64** (Node.js 24.22.2, FFmpeg 8.1.2, Godot 4.7.2 on Vulkan, OBS Studio 33.0.3 with WebSocket 5.7.6), from the tarball in an empty project, while a person was working on the same computer:
+
+| Check | Result |
+| --- | --- |
+| `cappy obs install` | Downloads, verifies and unpacks OBS, starts it once and closes it. A second run changes nothing |
+| Managed capture through the portable OBS, twice, with a game window that opens after recording starts | `succeeded`. The picture appears within 1.3 seconds of the window, fills the frame, and carries only the game's sound |
+| The same capture in an OBS the user already had open, twice | `succeeded`, and the scene that was live is live again afterwards |
+| The other OBS during the portable captures | Its scenes, inputs and mutes are unchanged |
+| A window that stays black | Fails with `OBS_PICTURE_BLACK` and keeps the master |
+| A window that never opens | Fails with `OBS_WINDOW_NOT_FOUND` and keeps the master |
+| An OBS scene with no source | Fails with `VIDEO_BLACK`. 1.1.0 reported success |
+| A silent recording with `check` set | Fails with `VIDEO_SILENT` |
+| Movie recorder, twice | `succeeded`, byte-identical masters |
+| Keyboard focus, sampled about seven times a second for 228 seconds | Never taken by OBS or the game, and no OBS left running |
+
+Found and fixed on real OBS, which the fake OBS had not shown:
+
+- With no saved panel layout, OBS activates its window at the start even when it is hidden in the tray, and takes the keyboard from the user. Cappy now gives its portable OBS an empty saved layout.
+- Windows Firewall asks about a new OBS the first time it listens. `cappy obs install` now starts it once, so the question comes then and not during a capture.
+- A change sent while OBS is still loading its scenes can lock OBS up for good. Cappy only reads until the scenes are there, waits, and replaces its own OBS once if it still locks up.
+
 ## Remaining limitations
 
 - The movie recorder is verified with Godot 4.7.2 on Windows (Vulkan), on Apple silicon macOS, and on Linux (OpenGL 3 on a software rasterizer, under a virtual display). Movie Maker needs a renderer, so `--headless` cannot use it; a host without a display needs a virtual one.
 
-- An OBS capture is not checked for a black or frozen picture. Look at the master after changing the scene.
+- `record --capture` saves its master into a session, not a capture, so the finished-video check does not see it.
+- `recorder.window`, managed scenes and the portable OBS need Windows.
 - Real OBS capture on Linux is unverified (see above).
 - The visual-regression check with real OBS was verified on macOS only. Windows ran the same flow against a color-source scene.
 - The acceptance OBS scenes are color test sources on both hosts, so the comparisons prove the pipeline, not visual differences in the game. Visual scoring against real changes is covered by the real-FFmpeg tests: a changed region lowers SSIM, and the worst frame falls inside it.

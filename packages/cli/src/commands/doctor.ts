@@ -13,8 +13,18 @@ import {
   resolveExecutable,
   selectBuild,
 } from "@uppercut-labs/cappy-internal-core";
-import { locateTool } from "@uppercut-labs/cappy-internal-media";
-import { expectedScenes, probeObs } from "@uppercut-labs/cappy-internal-obs";
+import { OLDEST_FFMPEG, isFfmpegTooOld, locateTool } from "@uppercut-labs/cappy-internal-media";
+import {
+  type PortableObsHost,
+  type PortableObsState,
+  expectedScenes,
+  inspectPortableObs,
+  portableMissing,
+  portableObsHost,
+  portableObsInUse,
+  probeObs,
+  unsupportedHost,
+} from "@uppercut-labs/cappy-internal-obs";
 import { ManagedWorkspace, checkGitIgnore, resolveWorkspaceRoot, unsafeRootReason } from "@uppercut-labs/cappy-internal-workspace";
 import { type AddonFinding, inspectAddon } from "../addon.js";
 import { gameWorkingDirectory } from "../game.js";
@@ -119,17 +129,22 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
   // FFmpeg and ffprobe.
   for (const tool of ["ffmpeg", "ffprobe"] as const) {
     const located = await locateTool(tool, config.tools, { projectDir, env: context.env });
-    checks.push(
-      located.ok
-        ? check(tool, "pass", `${tool} ${located.value.version}`, { path: located.value.path, version: located.value.version })
-        : fromError(tool, located.error),
-    );
+    if (!located.ok) {
+      checks.push(fromError(tool, located.error));
+      continue;
+    }
+    const { path: executable, version } = located.value;
+    const isTooOld: boolean = isFfmpegTooOld(version);
+    const summary: string = isTooOld ? `${tool} ${version} is older than ${OLDEST_FFMPEG}, which Cappy needs` : `${tool} ${version}`;
+    checks.push(check(tool, isTooOld ? "warn" : "pass", summary, { path: executable, version }));
   }
 
   // OBS.
   const scenes = expectedScenes(config);
   if (config.obs === undefined) {
     checks.push(check("obs", "skip", "OBS is not configured"));
+  } else if (config.obs.portable) {
+    checks.push(...(await portableChecks(portableObsHost(context.env), scenes)));
   } else {
     const probe = await probeObs(config.obs, { env: context.env, timeoutMs: config.timeouts.obsMs });
     if (!probe.ok) {
@@ -168,6 +183,32 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
     return commandFailure("doctor", error, { correlationId: context.correlationId, warnings, data: report });
   }
   return commandSuccess("doctor", report, { correlationId: context.correlationId, warnings });
+}
+
+/** The state of Cappy's portable OBS. It runs only during a capture, so doctor does not start it. */
+async function portableChecks(host: PortableObsHost, scenes: readonly string[]): Promise<readonly DoctorCheck[]> {
+  const unsupported: CappyError | undefined = unsupportedHost(host);
+  if (unsupported !== undefined) {
+    return [fromError("obs", unsupported)];
+  }
+  const { version } = host.release;
+  const state: PortableObsState = await inspectPortableObs(host);
+  if (state.kind !== "installed") {
+    return [fromError("obs", portableMissing(state, version))];
+  }
+  const ownerPid: number | undefined = await portableObsInUse(host, { endAbandoned: false });
+  const use: string = ownerPid === undefined ? "Cappy starts it for each capture" : `process ${ownerPid} is recording with it now`;
+  const installed: DoctorCheck = check("obs", "pass", `portable OBS ${version} is installed in ${state.directory}; ${use}`, {
+    portable: true,
+    obsVersion: version,
+    directory: state.directory,
+    ...(ownerPid === undefined ? {} : { ownerPid }),
+  });
+  if (scenes.length === 0) {
+    return [installed];
+  }
+  const names: string = scenes.map((scene: string): string => `"${scene}"`).join(", ");
+  return [installed, check("obs.scenes", "warn", `the portable OBS has only the scenes Cappy manages; set recorder.managed on the presets that record ${names}`, { scenes })];
 }
 
 function godotProjectDir(config: CappyConfig, projectDir: string): string {

@@ -286,6 +286,38 @@ export const movieRecordingSchema = z.strictObject({
 });
 export type MovieRecording = z.output<typeof movieRecordingSchema>;
 
+/**
+ * The finished-video check of a capture's master (SPEC 30): each check's
+ * verdict with what was measured, so a reader sees how close it came.
+ * `warning` is a problem that did not fail the capture; `skipped` is the frozen
+ * check of a master already failed as black.
+ */
+export const videoCheckSchema = z.strictObject({
+  black: z.strictObject({
+    verdict: z.enum(["passed", "failed", "off"]),
+    /** How long the picture is black, in total. */
+    blackMs: z.number().nonnegative(),
+    /** How long the picture lasts. */
+    durationMs: z.number().nonnegative(),
+  }),
+  frozen: z.strictObject({
+    verdict: z.enum(["passed", "failed", "warning", "skipped", "off"]),
+    /** The longest stretch without a change in the picture; 0 when none reached 100 ms. */
+    longestMs: z.number().nonnegative(),
+    maxMs: z.int().positive().optional(),
+  }),
+  sound: z.strictObject({
+    verdict: z.enum(["passed", "failed", "warning", "off"]),
+    tracks: z.int().nonnegative(),
+    /** The loudest track's peak and mean, in dBFS; absent without any audio sample. */
+    peakDb: z.number().optional(),
+    meanDb: z.number().optional(),
+    /** A peak at or below this is silence. */
+    silentAtDb: z.number(),
+  }),
+});
+export type VideoCheck = z.output<typeof videoCheckSchema>;
+
 const toolVersionSchema = z.strictObject({ version: nonEmpty }).catchall(z.unknown());
 
 export const verificationCheckSchema = z.strictObject({
@@ -333,6 +365,8 @@ export const manifestSchema = z
     artifacts: z.array(artifactSchema),
     /** Present when the movie recorder made the master. */
     movie: movieRecordingSchema.optional(),
+    /** Present when the finished-video check ran on the master. */
+    videoCheck: videoCheckSchema.optional(),
     result: z.strictObject({
       warnings: z.array(z.string()).default([]),
       checks: z.array(verificationCheckSchema),
@@ -358,6 +392,9 @@ export const manifestSchema = z
     }
     if (!manifest.artifacts.some((artifact) => artifact.role === "master")) {
       ctx.addIssue({ code: "custom", path: ["artifacts"], message: "successful manifests require a master artifact" });
+    }
+    if (manifest.videoCheck !== undefined && Object.values(manifest.videoCheck).some((entry) => entry.verdict === "failed")) {
+      ctx.addIssue({ code: "custom", path: ["videoCheck"], message: "successful manifests cannot carry a failed video check" });
     }
   });
 export type ArtifactManifest = z.output<typeof manifestSchema>;

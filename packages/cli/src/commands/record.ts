@@ -13,7 +13,7 @@ import {
 import type { ObsRecorder, RecordingStarted } from "@uppercut-labs/cappy-internal-obs";
 import type { AdapterOperation, OperationOutcome } from "@uppercut-labs/cappy-internal-protocol";
 import { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
-import { collectMaster, prepareRecorder, selectPreset } from "../capture.js";
+import { collectMaster, isPictureError, prepareRecorder, selectPreset } from "../capture.js";
 import type { CommandContext } from "../context.js";
 import { CommandLog, acquireRunLock, liveCorrelationIds } from "../log.js";
 import { launchGame } from "../game.js";
@@ -40,7 +40,7 @@ function parseDuration(value: string | boolean | readonly string[] | undefined):
   return { ok: true, value: Math.round(seconds * 1000) };
 }
 
-type Ending = { kind: "stop" } | { kind: "cancel" } | { kind: "settled"; result: Result<OperationOutcome> };
+type Ending = { kind: "stop" } | { kind: "cancel" } | { kind: "obs"; error: CappyError } | { kind: "settled"; result: Result<OperationOutcome> };
 
 /**
  * Record a freeform session: the developer plays normally while the adapter
@@ -102,7 +102,7 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
     },
   });
   if (!game.ok) {
-    recorder?.close();
+    await recorder?.close();
     return commandFailure("record", game.error, options);
   }
   const { connection } = game.value;
@@ -148,15 +148,16 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
       await store.save(session);
       return session;
     };
-    const fail = async (error: CappyError, operation?: AdapterOperation): Promise<CommandResult<RecordReport>> => {
+    const fail = async (error: CappyError, operation?: AdapterOperation, kept?: Artifact): Promise<CommandResult<RecordReport>> => {
       await recorder?.abort(config.timeouts.obsMs);
+      warnings.push(...(recorder?.takeWarnings() ?? []));
       const status = error.code === "OPERATION_CANCELLED" ? "cancelled" : "failed";
       const saved = await finish(status, operation);
       log.record(`session.${status}`, { session: saved.id, code: error.code });
       return commandFailure("record", error, {
         ...options,
         warnings,
-        data: { session: saved, replayable: false, events: operation?.events.length ?? 0, log: log.path },
+        data: { session: saved, replayable: false, events: operation?.events.length ?? 0, log: log.path, ...(kept === undefined ? {} : { master: kept }) },
       });
     };
 
@@ -183,6 +184,7 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
       interrupts.stop.then(() => ({ kind: "stop" as const })),
       interrupts.cancel.then(() => ({ kind: "cancel" as const })),
       operation.completion.then((result) => ({ kind: "settled" as const, result })),
+      ...(recorder === undefined ? [] : [recorder.failed.then((error: CappyError) => ({ kind: "obs" as const, error }))]),
       ...(duration.value === undefined
         ? []
         : [new Promise<Ending>((resolve) => timers.push(setTimeout(() => resolve({ kind: "stop" }), duration.value)))]),
@@ -192,6 +194,9 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
     let outcome: Result<OperationOutcome>;
     if (ending.kind === "cancel") {
       outcome = await operation.cancel("recording cancelled by the developer");
+    } else if (ending.kind === "obs") {
+      await operation.cancel(isPictureError(ending.error) ? ending.error.message : "OBS disconnected");
+      outcome = { ok: false, error: ending.error };
     } else if (ending.kind === "stop") {
       operation.stop();
       const timeout = new Promise<"timeout">((resolve) => timers.push(setTimeout(() => resolve("timeout"), config.timeouts.readyMs)));
@@ -211,8 +216,16 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
     } else {
       outcome = ending.result;
     }
+    const missingWindow: CappyError | undefined = outcome.ok ? recorder?.missingWindow() : undefined;
+    if (missingWindow !== undefined) {
+      outcome = { ok: false, error: missingWindow };
+    }
     if (!outcome.ok) {
-      return await fail(outcome.error, operation);
+      const kept: Result<Artifact> | undefined =
+        recorder !== undefined && recording !== undefined && isPictureError(outcome.error)
+          ? await collectMaster(recorder, recording, workspace.value, `sessions/${session.id}`, config.timeouts.obsMs)
+          : undefined;
+      return await fail(outcome.error, operation, kept?.ok === true ? kept.value : undefined);
     }
 
     let master: Artifact | undefined;
@@ -222,6 +235,7 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
         return await fail(collected.error, operation);
       }
       master = collected.value;
+      warnings.push(...recorder.takeWarnings());
     }
     const withMaster = master === undefined ? {} : { master };
 
@@ -250,7 +264,7 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
     return commandSuccess("record", { session: saved, replayable: true, events: operation.events.length, log: log.path, ...withMaster }, { ...options, warnings });
   } finally {
     await game.value.close();
-    recorder?.close();
+    await recorder?.close();
     interrupts.dispose();
     log.record("command.finished", {});
     await log.flush(workspace.value);

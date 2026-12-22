@@ -110,6 +110,8 @@
 
 **Consequences:** Preflight fails clearly when configured OBS expectations are unavailable. Cappy controls recording state, not scene construction.
 
+**Amended:** ADR-035 lets a preset opt in to Cappy pointing one source at the game's window or making a scene of its own. Without that opt-in, this decision stands.
+
 ## ADR-012 - Cleanup is an explicit command that deletes immediately
 
 **Status:** Accepted (2026-09-25, post-V1)
@@ -359,3 +361,33 @@ decision, so a second approval added delay without adding a check.
 
 **Consequences:** The tarball is the exact bytes that were tested. Releases carry no
 npm provenance. The trusted publisher must name `publish.yml` with no environment.
+
+## ADR-034 - Every master is checked for black, stillness, and sound
+
+**Status:** Accepted (2026-12-22, 1.2.0).
+
+**Decision:** Cappy decodes each capture's master once and checks that it is not black throughout, does not stand still, and has sound. A preset without a `check` key fails only on black and warns on the other two; a preset with one fails on every check it leaves on. The manifest records the measured values with the verdicts.
+
+**Rationale:** A recorder confirming start and stop says nothing about what was recorded; an OBS scene with no source produced a fully black recording that succeeded. A black master is never wanted, so it fails by default. Silent and still captures are sometimes intended, and failing them by default would break working captures in a minor release. `freezedetect` alone averages the whole picture, so a small object moving on a flat screen reads as frozen at its default tolerance; comparing 8x8 blocks with `mpdecimate` first keeps small motion and still ignores encoder noise. Black is strict, every pixel of every frame, because games on a black background are common and failing a real capture costs more than missing a nearly black one.
+
+**Consequences:** A preset with a `check` key needs FFmpeg even without derivatives. Without the key, a missing FFmpeg only adds a warning, so configurations written before the check keep working. The check adds a decode of the master to each capture. A silent game warns until its preset sets `sound: false`.
+
+## ADR-035 - A preset may let Cappy follow the game's window and manage a scene
+
+**Status:** Accepted (2026-12-22, post-V1). Amends ADR-011.
+
+**Decision:** An OBS preset can name the game's window (`recorder.window`). Cappy looks for it in the list OBS gives, before and during the recording, and points the capture scene's one window source at it. With a window named, or `blackAfterMs` set, Cappy samples the live scene and fails a capture that stays black. With `recorder.managed`, Cappy also creates the scene, a window capture fitted to the canvas, and the game's application audio, and reuses them from then on. Each capture may send only the requests its own options need, and no option allows a request that removes something. The options are off unless a preset sets them.
+
+**Rationale:** Some games open their window late, such as an emulator started by an adapter, so projects had each written their own OBS client, with the address and password, only to choose a window. A capture of an empty or wrong source recorded a black video and was reported as a success. OBS already matches windows, but only for a source set to the right one, and it cannot say that nothing matched. Creating inputs was where hand-written setups failed: OBS answers a removal before the input is gone, so remove-and-create leaves an empty scene. Reusing inputs avoids that. Sampling what the scene shows, rather than the source, checks what is recorded.
+
+**Consequences:** Windows are named the way OBS names them on Windows, so these options need OBS there. A managed capture in the user's own OBS switches the live scene and mutes other sound while it records, and puts both back; if Cappy is killed in between, the user must unmute. A game that opens on a black screen longer than `blackAfterMs` needs a larger value. A failed capture of this kind keeps its master in the capture's folder, because looking at it is how the cause is found.
+
+## ADR-036 - Cappy can run a portable OBS of its own
+
+**Status:** Accepted (2026-12-22, post-V1).
+
+**Decision:** On Windows x64, `obs.portable` records with a portable OBS that Cappy installs, starts, and stops. `cappy obs install` downloads one official release, whose version, size, and SHA-256 are pinned in the code from the OBS project's published checksums. It is unpacked whole into a folder for the user, not the project. Each capture starts it in the system tray with its own port and password and stops it afterwards. A capture never downloads anything.
+
+**Rationale:** Setting up OBS is the longest step before a first capture, and a managed scene in the user's own OBS still switches scenes in a program they may be using. A separate instance removes both. A pinned checksum makes the installed program a known one, and updating it is a reviewed change to Cappy. The release is kept whole because OBS loads none of its core modules, the WebSocket server included, when one is missing. A download of this size needs a decision, so it has its own command. Starting it for each capture leaves nothing running in the background. A change sent while OBS is still loading can lock it up for good, which only ending the process cures, so Cappy waits for the scenes before it writes and replaces its own OBS once if that still happens.
+
+**Consequences:** The first capture setup downloads 236 MB, once per user. Each capture waits at least a few seconds, and on a busy computer up to half a minute, for OBS to load. OBS updates arrive with Cappy releases. The profile Cappy writes records 1920x1080 at 60 fps, and the user may edit it. Captures that share the portable OBS run one at a time. macOS and Linux have no equivalent.

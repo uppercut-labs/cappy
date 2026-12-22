@@ -14,6 +14,7 @@ import {
   type Result,
   type ScenarioParameters,
   type TimelineEvent,
+  type VideoCheck,
   canTransition,
   cappyError,
   commandFailure,
@@ -22,11 +23,21 @@ import {
   newId,
   recorderOf,
 } from "@uppercut-labs/cappy-internal-core";
-import { type ToolInfo, expandDerivative, locateTool, probeMedia, produceDerivative, validateDerivatives } from "@uppercut-labs/cappy-internal-media";
+import {
+  type ToolInfo,
+  type VideoJudgement,
+  checkVideo,
+  expandDerivative,
+  isVideoCheckOn,
+  locateTool,
+  probeMedia,
+  produceDerivative,
+  validateDerivatives,
+} from "@uppercut-labs/cappy-internal-media";
 import type { ObsRecorder, RecordingStarted } from "@uppercut-labs/cappy-internal-obs";
 import type { AdapterConnection, AdapterOperation, OperationOutcome } from "@uppercut-labs/cappy-internal-protocol";
 import { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
-import { prepareRecorder, publishMaster, selectPreset } from "./capture.js";
+import { collectMaster, isPictureError, prepareRecorder, publishMaster, selectPreset } from "./capture.js";
 import type { CommandContext, Interrupts } from "./context.js";
 import { type GameSession, launchGame } from "./game.js";
 import { CommandLog, acquireRunLock, liveCorrelationIds } from "./log.js";
@@ -150,14 +161,19 @@ export async function preflightCapture(
     return derivativeOptions;
   }
   const tools: { ffmpeg?: ToolInfo; ffprobe?: ToolInfo } = {};
-  // The movie recorder encodes the master itself, so it always needs FFmpeg.
-  const needsFfmpeg: boolean = preset.derivatives.length > 0 || recorderConfig.kind === "movie";
-  for (const tool of needsFfmpeg ? (["ffprobe", "ffmpeg"] as const) : (["ffprobe"] as const)) {
+  // The movie recorder encodes the master itself, and a written `check` decodes it.
+  const needsFfmpeg: boolean =
+    preset.derivatives.length > 0 || recorderConfig.kind === "movie" || (preset.check !== undefined && isVideoCheckOn(preset.check));
+  let missingFfmpeg: string | undefined;
+  for (const tool of ["ffprobe", "ffmpeg"] as const) {
     const located = await locateTool(tool, config.tools, { projectDir, env: context.env });
-    if (!located.ok) {
+    if (located.ok) {
+      tools[tool] = located.value;
+    } else if (tool === "ffprobe" || needsFfmpeg) {
       return located;
+    } else {
+      missingFfmpeg = located.error.message;
     }
-    tools[tool] = located.value;
   }
   const workspace = await ManagedWorkspace.open({ projectDir, config });
   if (!workspace.ok) {
@@ -168,6 +184,9 @@ export async function preflightCapture(
   log.record("command.started", { command, preset: presetName });
 
   const warnings: string[] = [];
+  if (missingFfmpeg !== undefined && isVideoCheckOn(preset.check)) {
+    warnings.push(`the finished video will not be checked: ${missingFfmpeg}`);
+  }
   const reconciled = await reconcileOrphanedSessions(sessions, workspace.value, await liveCorrelationIds(workspace.value));
   if (reconciled.length > 0) {
     warnings.push(`marked ${reconciled.length} session(s) left active by an interrupted command as failed: ${reconciled.join(", ")}`);
@@ -181,6 +200,7 @@ export async function preflightCapture(
   }
 
   let recorder: CaptureRecorder;
+  let portableSecrets: readonly string[] = [];
   if (recorderConfig.kind === "movie") {
     recorder = { kind: "movie", config: recorderConfig };
   } else {
@@ -188,6 +208,7 @@ export async function preflightCapture(
     if (!prepared.ok) {
       return prepared;
     }
+    portableSecrets = prepared.value.secrets;
     recorder = { kind: "obs", obs: prepared.value.recorder, ...(prepared.value.scene === undefined ? {} : { scene: prepared.value.scene }) };
   }
   const release = await acquireRunLock(workspace.value, context.correlationId);
@@ -208,7 +229,7 @@ export async function preflightCapture(
       preset,
       tools,
       recorder,
-      secrets: config.obs?.passwordEnv === undefined ? [] : [context.env[config.obs.passwordEnv] ?? ""],
+      secrets: [...(config.obs?.passwordEnv === undefined ? [] : [context.env[config.obs.passwordEnv] ?? ""]), ...portableSecrets],
       log,
       warnings,
       release,
@@ -266,6 +287,7 @@ export async function executeCapture(
   let timeline: TimelineEvent[] = [];
   let sync: CaptureSync | undefined;
   let movie: MovieRecording | undefined;
+  let videoCheck: VideoCheck | undefined;
   let movieCapture: MovieCapture | undefined;
   let captured: CapturePlan | undefined;
   let take: number | undefined;
@@ -334,11 +356,13 @@ export async function executeCapture(
     },
     artifacts,
     ...(movie === undefined ? {} : { movie }),
+    ...(videoCheck === undefined ? {} : { videoCheck }),
     result: { warnings, checks, ...(error === undefined ? {} : { error: { code: error.code, message: error.message } }) },
   });
 
   const fail = async (error: CappyError): Promise<CommandResult<CaptureReport>> => {
     await obs?.abort(config.timeouts.obsMs);
+    warnings.push(...(obs?.takeWarnings() ?? []));
     const cancelled = error.code === "OPERATION_CANCELLED" && job.state !== "finalizing" && job.state !== "processing";
     job.to(cancelled ? "cancelled" : "failed");
     log.record(`job.${job.state}`, { code: error.code, message: error.message });
@@ -471,7 +495,7 @@ export async function executeCapture(
       operation.completion.then((result) => ({ kind: "settled" as const, result })),
       interrupts.cancel.then(() => ({ kind: "cancel" as const })),
       interrupts.stop.then(() => ({ kind: "stop" as const })),
-      (obs?.disconnected ?? never).then((error: CappyError) => ({ kind: "obs" as const, error })),
+      (obs?.failed ?? never).then((error: CappyError) => ({ kind: "obs" as const, error })),
     ]);
     let outcome: Result<OperationOutcome>;
     if (ending.kind === "cancel") {
@@ -480,15 +504,29 @@ export async function executeCapture(
       operation.stop();
       outcome = await operation.completion;
     } else if (ending.kind === "obs") {
-      // The recorder is gone, so the operation cannot be captured; report why.
-      await operation.cancel("OBS disconnected");
+      // The recorder is gone or is not recording the game, so the operation cannot be captured; report why.
+      await operation.cancel(isPictureError(ending.error) ? ending.error.message : "OBS disconnected");
       outcome = { ok: false, error: ending.error };
     } else {
       outcome = ending.result;
     }
     const operationEnded = performance.now();
     events = operation.events;
+    if (obs !== undefined) {
+      const missing: CappyError | undefined = outcome.ok ? obs.missingWindow() : undefined;
+      if (missing !== undefined) {
+        outcome = { ok: false, error: missing };
+      }
+      checks.push(...obs.checks);
+    }
     if (!outcome.ok) {
+      if (obs !== undefined && recording !== undefined && isPictureError(outcome.error)) {
+        const kept: Result<Artifact> = await collectMaster(obs, recording, workspace, directory, config.timeouts.obsMs);
+        if (kept.ok) {
+          artifacts.push(kept.value);
+          log.record("master.kept", { path: kept.value.path, code: outcome.error.code });
+        }
+      }
       return await fail(outcome.error);
     }
     checks.push({ name: `${captured.label.toLowerCase()}.completed`, passed: true });
@@ -539,6 +577,7 @@ export async function executeCapture(
       if (!stopped.ok) {
         return await fail(stopped.error);
       }
+      warnings.push(...obs.takeWarnings());
       const recordingStopped: number = performance.now();
       log.record("recording.stopped", { outputPath: stopped.value });
 
@@ -593,6 +632,30 @@ export async function executeCapture(
     }
 
     const masterHost: string = workspace.managed(master.path)?.hostPath ?? "";
+    // The finished-video check (SPEC 30), before anything is made from the master.
+    const { ffmpeg, ffprobe } = setup.tools;
+    const checked: Result<VideoJudgement | undefined> =
+      ffmpeg === undefined || ffprobe === undefined
+        ? { ok: true, value: undefined }
+        : await checkVideo(setup.preset.check, { ffmpeg: ffmpeg.path, ffprobe: ffprobe.path }, masterHost, config.timeouts.processMs);
+    if (!checked.ok) {
+      // A preset that never asked for the check keeps its capture when the check cannot run.
+      if (setup.preset.check === undefined) {
+        warnings.push(checked.error.message);
+        log.record("video.unchecked", { code: checked.error.code, message: checked.error.message });
+      } else {
+        checks.push({ name: "video.check", passed: false, detail: checked.error.message });
+        return await fail(checked.error);
+      }
+    } else if (checked.value !== undefined) {
+      videoCheck = checked.value.report;
+      checks.push(...checked.value.checks);
+      warnings.push(...checked.value.warnings);
+      log.record("video.checked", { black: videoCheck.black.verdict, frozen: videoCheck.frozen.verdict, sound: videoCheck.sound.verdict });
+      if (checked.value.failure !== undefined) {
+        return await fail(checked.value.failure);
+      }
+    }
     const timing = {
       timeline,
       ...(masterDurationMs === undefined ? {} : { masterDurationMs }),
@@ -645,7 +708,7 @@ export async function executeCapture(
     return commandSuccess(command, report(), { ...options, warnings });
   } finally {
     await closeGame(recorder.kind === "movie" ? MOVIE_EXIT_GRACE_MS : undefined);
-    obs?.close();
+    await obs?.close();
     if (movieCapture !== undefined) {
       await discardMovieFrames(workspace, directory);
     }

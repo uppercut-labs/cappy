@@ -8,7 +8,7 @@ produce validated media derivatives with FFmpeg.
 
 - Node.js 24 or newer
 - OBS Studio with OBS WebSocket for recording
-- FFmpeg and ffprobe for media validation and derivatives
+- FFmpeg and ffprobe 5.1 or newer for media validation and derivatives
 - A configured game and Cappy adapter
 
 Cappy does not install these external tools.
