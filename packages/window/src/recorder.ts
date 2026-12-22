@@ -47,8 +47,13 @@ type HelperExited = {
   readonly signal: NodeJS.Signals | null;
   readonly spawnError?: string;
 };
-/** How the helper ended: its last message, or no message at all. */
-type HelperEnding = StoppedMessage | ErrorMessage | HelperExited;
+/** A message that breaks the protocol. Waiting on would wait for an answer that never comes. */
+type HelperGarbled = {
+  readonly kind: "garbled";
+  readonly line: string;
+};
+/** How the helper ended: its last message, no message at all, or one that makes no sense. */
+type HelperEnding = StoppedMessage | ErrorMessage | HelperExited | HelperGarbled;
 type TimedOut = { readonly kind: "timeout" };
 type Cancelled = { readonly kind: "cancelled" };
 type StartFailure = HelperEnding | TimedOut | Cancelled;
@@ -97,13 +102,19 @@ class HelperProcess {
     });
     const lines: Interface = createInterface({ input: this.child.stdout });
     lines.on("line", (line: string): void => {
-      // A line outside the protocol is skipped; a recording that never reports its end fails as `exited`.
-      const message: RecordingMessage | undefined = recordingMessageSchema.safeParse(parseLine(line)).data;
-      if (message?.kind === "started") {
+      const value: unknown = parseLine(line);
+      if (value === undefined) {
+        // Not JSON, so not a message: something a system library printed.
+        return;
+      }
+      const message: RecordingMessage | undefined = recordingMessageSchema.safeParse(value).data;
+      if (message === undefined) {
+        onEnded({ kind: "garbled", line: line.slice(0, 200) });
+      } else if (message.kind === "started") {
         onStarted(message);
-      } else if (message?.kind === "clock") {
+      } else if (message.kind === "clock") {
         this.clockWaiters.shift()?.(message);
-      } else if (message !== undefined) {
+      } else {
         onEnded(message);
       }
     });
@@ -162,6 +173,9 @@ export class WindowRecorder {
     const failed: Promise<StartFailure> = Promise.race([running.ended, timeout.expired, ...(cancelled === undefined ? [] : [cancelled])]);
     const refuse = async (ending: StartFailure): Promise<Result<WindowRecorder>> => {
       if (ending.kind !== "timeout" && ending.kind !== "cancelled") {
+        if (ending.kind === "garbled") {
+          running.finish();
+        }
         return err(endingError(ending, options.application, running.stderr));
       }
       await running.kill();
@@ -282,6 +296,8 @@ function endingError(ending: HelperEnding, application: string, stderr: string):
       return ending.reason === "window-closed"
         ? windowError("WINDOW_NOT_FOUND", `the window of ${application} closed during the recording`, { application })
         : windowError("TOOL_FAILED", `the window recorder stopped: ${ending.message ?? "it was told to stop"}`, { frames: ending.frames });
+    case "garbled":
+      return windowError("TOOL_FAILED", "the window recorder sent a message Cappy does not understand", { line: ending.line });
     case "exited":
       return windowError("TOOL_FAILED", "the window recorder exited without completing its recording", {
         exitCode: ending.exitCode,

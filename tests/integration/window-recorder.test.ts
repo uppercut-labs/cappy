@@ -69,8 +69,8 @@ describe.skipIf(skipReason !== undefined)(`window recorder on a real window${ski
     );
   });
 
-  async function cappy(args: readonly string[], interruptAfterMs?: number): Promise<Run> {
-    const child = spawn(process.execPath, [cli, ...args, "--json", "-C", project], { stdio: ["ignore", "pipe", "inherit"] });
+  async function cappy(args: readonly string[], interruptAfterMs?: number, directory: string = project): Promise<Run> {
+    const child = spawn(process.execPath, [cli, ...args, "--json", "-C", directory], { stdio: ["ignore", "pipe", "inherit"] });
     let stdout: string = "";
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
     const closed = new Promise<number | null>((resolve) => child.once("close", resolve));
@@ -122,6 +122,18 @@ describe.skipIf(skipReason !== undefined)(`window recorder on a real window${ski
       expect(Number(tone?.[1]) * 1000).toBeGreaterThan(flash - 40);
       expect(Number(tone?.[1]) * 1000).toBeLessThan(flash + 250);
     }
+  });
+
+  it("records two projects at the same time without one ending the other", async () => {
+    const long: Promise<Run> = cappy(["run", "flash", "--param", "seconds=9"]);
+    await delay(4_000);
+    const second: string = await mkdtemp(path.join(holder, "project-"));
+    await writeFile(path.join(second, "cappy.config.json"), await readFile(path.join(project, "cappy.config.json"), "utf8"));
+    const short: Run = await cappy(["run", "flash", "--param", "seconds=2"], undefined, second);
+    expect(short.code, JSON.stringify(short.result["error"])).toBe(0);
+    const { code, result } = await long;
+    expect(code, JSON.stringify(result["error"])).toBe(0);
+    expect(decoded(await masterOf(result)).frames).toBeGreaterThan(9 * 60 - 1);
   });
 
   it("names the titles it saw when none matches", async () => {

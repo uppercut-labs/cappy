@@ -13,6 +13,8 @@ private let searchInterval: Duration = .milliseconds(100)
 private let settleTime: Duration = .milliseconds(400)
 /// How long past the wait a window that never keeps its size may take, before it is recorded as it is.
 private let settleLimit: Duration = .seconds(2)
+/// How long macOS may take to list the windows before it is asked again.
+private let listTimeout: Duration = .seconds(3)
 /// How long the first picture may take once the capture has started.
 private let firstFrameTimeout: Duration = .seconds(5)
 
@@ -85,10 +87,16 @@ private final class RecordCommand {
         let deadline: ContinuousClock.Instant = .now + .milliseconds(options.waitMs)
         var settling: (window: WindowCandidate, since: ContinuousClock.Instant)?
         while true {
-            let content: SCShareableContent = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+            let listed: SCShareableContent? = try await answer(within: listTimeout) {
+                try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+            }
             if isStopRequested {
                 emit(StoppedEvent(reason: .requested, message: nil, frames: 0))
                 exit(0)
+            }
+            guard let content: SCShareableContent = listed else {
+                guard .now < deadline else { throw RecordingFailure(message: "macOS did not list the windows on screen") }
+                continue
             }
             let candidates: [WindowCandidate] = content.windows.map { (window: SCWindow) -> WindowCandidate in
                 candidate(window, gameGroup: options.gameGroup)

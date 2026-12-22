@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
-import { access, chmod } from "node:fs/promises";
+import { access, chmod, copyFile } from "node:fs/promises";
 import { release } from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type CappyError, type ErrorCode, type Result, type RunResult, cappyError, err, ok, runProcess } from "@uppercut-labs/cappy-internal-core";
 import { checkSchema, parseLine } from "./messages.js";
@@ -14,6 +15,8 @@ const FIRST_DARWIN_RELEASE: number = 23;
 export type HelperCommand = {
   readonly command: string;
   readonly args: readonly string[];
+  /** Whether each recording runs a copy of the program at a path of its own; see `ownCopy`. */
+  readonly copyPerRecording?: boolean;
 };
 
 export type HostPlatform = {
@@ -71,9 +74,29 @@ async function shippedHelper(): Promise<Result<HelperCommand>> {
         return err(windowError("TOOL_FAILED", `the window recorder is not executable: ${file}`, { path: file, hint: "make it executable with chmod +x" }));
       }
     }
-    return ok({ command: file, args: [] });
+    return ok({ command: file, args: [], copyPerRecording: true });
   }
   return err(windowError("TOOL_NOT_FOUND", "this Cappy installation has no window recorder; reinstall the package", { looked: candidates }));
+}
+
+/**
+ * The helper to record with, copied into `directory` when it asks for that.
+ * macOS takes two processes of one program file for one client: when either
+ * leaves ScreenCaptureKit, the stream of the other ends with it. A path of its
+ * own keeps a recording apart from captures of other projects.
+ */
+export async function ownCopy(helper: HelperCommand, directory: string): Promise<Result<HelperCommand>> {
+  if (helper.copyPerRecording !== true) {
+    return ok(helper);
+  }
+  const copy: string = path.join(directory, HELPER_NAME);
+  try {
+    await copyFile(helper.command, copy);
+    await chmod(copy, 0o755);
+  } catch (cause) {
+    return err(windowError("TOOL_FAILED", `cannot copy the window recorder into the capture: ${String(cause)}`, { path: copy }));
+  }
+  return ok({ command: copy, args: helper.args });
 }
 
 /**

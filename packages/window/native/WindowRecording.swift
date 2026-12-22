@@ -13,6 +13,8 @@ private let fillDelaySeconds: Double = 0.5
 private let soundTimeoutSeconds: Double = 3
 /// How often to look where the window is. This is also how long a moved window is out of place in the picture.
 private let watchInterval: Double = 0.05
+/// How long macOS may take to start or to stop the capture.
+private let captureTimeout: Duration = .seconds(10)
 /// How long the writer may take to accept the last frames.
 private let drainTimeout: Duration = .seconds(10)
 
@@ -104,7 +106,9 @@ final class WindowRecording {
         guard writer.startWriting() else {
             throw RecordingFailure(message: "cannot write the video: \(describe(writer.error))")
         }
-        try await stream.startCapture()
+        guard try await answer(within: captureTimeout, { [stream] in try await stream.startCapture() }) != nil else {
+            throw RecordingFailure(message: "macOS did not start the capture")
+        }
         clock = stream.synchronizationClock ?? clock
         let timer: any DispatchSourceTimer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now() + watchInterval, repeating: watchInterval)
@@ -230,7 +234,7 @@ final class WindowRecording {
         watch?.cancel()
         Task { @MainActor in
             // Throws when the stream has already ended by itself, which leaves nothing to stop.
-            try? await stream.stopCapture()
+            _ = try? await answer(within: captureTimeout) { [stream] in try await stream.stopCapture() }
             onStopped(await finish(reason, message))
         }
     }
@@ -364,6 +368,28 @@ private func currentFrame(_ id: CGWindowID) -> CGRect? {
     let found: [[CFString: Any]]? = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[CFString: Any]]
     guard let bounds: NSDictionary = found?.first?[kCGWindowBounds] as? NSDictionary else { return nil }
     return CGRect(dictionaryRepresentation: bounds)
+}
+
+/// What an operation returns, or nil when it has not answered in time. ScreenCaptureKit asks other processes,
+/// and on a stalled system some of its calls never return, which would leave Cappy waiting without a reason.
+@MainActor
+func answer<Value>(within limit: Duration, _ operation: @escaping @MainActor () async throws -> Value) async throws -> Value? {
+    let (answers, answered) = AsyncThrowingStream<Value, any Error>.makeStream()
+    Task { @MainActor in
+        do {
+            answered.yield(try await operation())
+            answered.finish()
+        } catch {
+            answered.finish(throwing: error)
+        }
+    }
+    let timer: Task<Void, any Error> = Task { @MainActor in
+        try await Task.sleep(for: limit)
+        answered.finish()
+    }
+    defer { timer.cancel() }
+    for try await value: Value in answers { return value }
+    return nil
 }
 
 func describe(_ error: (any Error)?) -> String {
