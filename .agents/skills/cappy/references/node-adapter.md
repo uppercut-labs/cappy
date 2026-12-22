@@ -7,7 +7,7 @@ Write it with the npm package `@uppercut-labs/cappy-adapter`, which implements t
 ## Install
 
 ```bash
-npm install --save-dev @uppercut-labs/cappy @uppercut-labs/cappy-adapter@1.1.2
+npm install --save-dev @uppercut-labs/cappy @uppercut-labs/cappy-adapter@2.0.0
 ```
 
 The adapter package needs Node.js 22 or newer and has no dependencies of its own. Its README, in `node_modules/@uppercut-labs/cappy-adapter/`, is the full API reference.
@@ -77,7 +77,7 @@ This adapter launches a Node game from `game.mjs` beside it. The game receives t
 - Event names start with a letter and use letters, digits, `_`, `.`, `:`, and `-`. Put extra values in the event's payload, the third argument; Cappy refuses unknown message fields.
 - For freeform recording and replay, add `startRecording` and `prepareReplay` to the handler and the `freeform_recording` and `replay` capabilities. Add `deterministic_replay` only if a replay reproduces the same events.
 
-Use `@uppercut-labs/cappy-adapter` 1.1.2 or newer. On Windows, 1.1.0 could leave the game's processes running after a capture stopped.
+Use `@uppercut-labs/cappy-adapter` 2.0.0 or newer. An adapter written for 1.x keeps working on 1.1.2; the kit's README lists what changed in 2.0. On Windows, 1.1.0 could leave the game's processes running after a capture stopped.
 
 ## Point Cappy at it
 
@@ -119,7 +119,7 @@ The adapter then reads the folder with `readMovieLaunch()`, which returns a vali
 
 ## Which kit helper fits the job?
 
-| Adapter input or output | Helper in the 1.1 kit | What the game still decides |
+| Adapter input or output | Helper in the kit | What the game still decides |
 | --- | --- | --- |
 | One executable, ROM or other game file | `fileSha256(path)` streams the file. Prefix the digest with `sha256:` when reporting a build. | Which file identifies the actual build. |
 | A child process | `ProcessSupervisor` owns the process and stops it on disconnect. | Arguments, when the game started, and what success means. |

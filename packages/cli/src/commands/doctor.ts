@@ -13,7 +13,7 @@ import {
   resolveExecutable,
   selectBuild,
 } from "@uppercut-labs/cappy-internal-core";
-import { locateTool } from "@uppercut-labs/cappy-internal-media";
+import { OLDEST_FFMPEG, isFfmpegTooOld, locateTool } from "@uppercut-labs/cappy-internal-media";
 import {
   type PortableObsHost,
   type PortableObsState,
@@ -129,11 +129,14 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
   // FFmpeg and ffprobe.
   for (const tool of ["ffmpeg", "ffprobe"] as const) {
     const located = await locateTool(tool, config.tools, { projectDir, env: context.env });
-    checks.push(
-      located.ok
-        ? check(tool, "pass", `${tool} ${located.value.version}`, { path: located.value.path, version: located.value.version })
-        : fromError(tool, located.error),
-    );
+    if (!located.ok) {
+      checks.push(fromError(tool, located.error));
+      continue;
+    }
+    const { path: executable, version } = located.value;
+    const isTooOld: boolean = isFfmpegTooOld(version);
+    const summary: string = isTooOld ? `${tool} ${version} is older than ${OLDEST_FFMPEG}, which Cappy needs` : `${tool} ${version}`;
+    checks.push(check(tool, isTooOld ? "warn" : "pass", summary, { path: executable, version }));
   }
 
   // OBS.

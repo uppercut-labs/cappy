@@ -1403,7 +1403,7 @@ A failed check fails the job with `VIDEO_BLACK`, `VIDEO_FROZEN`, or `VIDEO_SILEN
 
 ## 31. OBS windows, managed scenes, and a portable OBS (post-V1)
 
-**Status:** Implemented on 2026-12-22 (not published).
+**Status:** Implemented on 2026-12-22 for 1.2.0.
 **Decisions:** ADR-035 and ADR-036.
 
 - `recorder.window` finds the game's window, also when it opens after recording started (section 12.2).

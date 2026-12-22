@@ -19,5 +19,6 @@ export function renderObs(result: CommandResult<PortableInstallReport>): string 
     return "";
   }
   const { version, directory, changed }: PortableInstallReport = result.data;
-  return changed ? `Installed the portable OBS ${version} in ${directory}.\n` : `The portable OBS ${version} is already installed in ${directory}.\n`;
+  return changed
+    ? `Installed the portable OBS ${version} in ${directory}.\nThe first capture may bring up a Windows Firewall question about OBS. You can refuse it: Cappy connects from this computer only.\n` : `The portable OBS ${version} is already installed in ${directory}.\n`;
 }

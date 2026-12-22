@@ -75,7 +75,9 @@ This writes `addons/cappy/` and `addons/cappy.lock.json`. Existing unrelated fil
 
 Windows x64 only. Downloads the official portable release of OBS Studio that this version of Cappy is pinned to (33.0.3, 236 MB) from the OBS project's GitHub releases, checks its size and SHA-256, and unpacks it (about 620 MB). Captures use it when the config sets [`obs.portable`](presets.md#a-portable-obs). A capture never downloads it: without it, the capture fails with `OBS_PORTABLE_MISSING` (exit 4).
 
-It goes into `.cappy-obs` in your home directory, or the folder named by the `CAPPY_OBS_HOME` environment variable, which later commands need too. Running the command again does nothing unless files are missing; then it installs them again and keeps the settings. To remove the portable OBS, delete that folder. A failed download or check installs nothing and reports `TOOL_FAILED`.
+It goes into `.cappy-obs` in your home directory, or the folder named by the `CAPPY_OBS_HOME` environment variable, which later commands need too. Running the command again does nothing unless files are missing; then it installs them again and keeps the settings. To remove the portable OBS, delete that folder.
+
+The first capture may bring up a Windows Firewall question, because OBS listens for connections. You can refuse it: Cappy connects from the same computer only. A failed download or check installs nothing and reports `TOOL_FAILED`.
 
 ## `cappy scenarios`
 
