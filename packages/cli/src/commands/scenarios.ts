@@ -11,14 +11,15 @@ export interface ScenariosReport {
 
 /** Launch the game, negotiate with its adapter, and list registered scenarios. Records nothing. */
 export async function scenarios(context: CommandContext): Promise<CommandResult<ScenariosReport>> {
-  const options = { correlationId: context.correlationId };
+  const warnings: string[] = [];
+  const options: { correlationId: string; warnings: string[] } = { correlationId: context.correlationId, warnings };
   const loaded = await loadCommandConfig(context);
   if (!loaded.ok) {
     return commandFailure("scenarios", loaded.error, options);
   }
   const { config, projectDir } = loaded.value;
 
-  const session = await launchGame({ config, projectDir, env: context.env, signal: context.signal });
+  const session = await launchGame({ config, projectDir, env: context.env, signal: context.signal, onAddonWarning: (warning: string): void => { warnings.push(warning); } });
   if (!session.ok) {
     return commandFailure("scenarios", session.error, options);
   }

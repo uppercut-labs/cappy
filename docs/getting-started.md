@@ -17,7 +17,7 @@ In OBS, create the scene Cappy should record (for example `Capture`) with a Game
 
 ## 2. Install Cappy
 
-When the first npm release is available, install the public package globally or invoke it once with its scoped name:
+Install the public package globally, or run it once with its scoped name:
 
 ```bash
 npm install --global @uppercut-labs/cappy
@@ -25,7 +25,7 @@ cappy doctor -C /path/to/project
 npx @uppercut-labs/cappy doctor -C /path/to/project
 ```
 
-The package requires Node.js 24 or newer. It does not install Godot, FFmpeg, or OBS for you. Until that release, use the contributor checkout steps below.
+The package requires Node.js 24 or newer. It does not install Godot, FFmpeg, or OBS for you. To work on Cappy itself, use the contributor checkout steps below.
 
 ## 3. Build Cappy and the demo
 

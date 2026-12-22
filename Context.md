@@ -63,6 +63,13 @@ A second batch was promoted the same day (ADR-017 to ADR-022):
 - **Presentation for replays.** Replay captures can run in slow motion (`timeScale`) or through another camera (`camera`). Event times are what is on screen.
 - **Linux.** Linux is a supported host, verified in a container; real OBS capture on Linux is unverified.
 
+A third batch, frame-exact capture, followed on 2026-10-03 (ADR-029 to ADR-031), for a consumer that renders motion graphics and moving backgrounds from a Godot world:
+
+- **Movie recorder.** A preset can choose `"recorder": { "kind": "movie", "fps": 30, ... }` instead of OBS. The game renders every frame offline (Godot's Movie Maker), the adapter reports the operation's start and end frames (`frame_exact`), and Cappy keeps exactly those frames, hashes each one, and encodes the master. The timeline is exact: frame n starts at n * 1000 / fps ms.
+- **Frame clock.** Under Movie Maker the Godot addon counts rendered frames, not wall-clock time.
+- **Liveness, environment, and runs without capture.** `timeouts.livenessMs` (5 minutes by default for movie captures), `game.env` with per-build `env`, and `cappy run --no-capture`.
+- **Batches.** `cappy batch <file.json>` captures a list of scenario and replay jobs, each with its own params, preset, and build.
+
 ## Working System Model
 
 The editable living model is stored in `docs/system-model.dot` and is maintained as Graphviz DOT. SVG/PNG renders are derived artifacts.
@@ -151,9 +158,13 @@ V1 uses a localhost WebSocket connection with versioned JSON messages. Transport
 
 ### OBS
 
-Primary V1 recorder. Cappy controls recording through OBS WebSocket, verifies state transitions, and verifies that the expected master output exists.
+Primary V1 recorder, and still the default. Cappy controls recording through OBS WebSocket, verifies state transitions, and verifies that the expected master output exists.
 
 OBS remains responsible for scene/profile construction and source composition. Cappy project configuration references the intended OBS scene/profile expectations and fails clearly when they are unavailable.
+
+### Offline renderer (post-V1)
+
+An engine's own fixed-rate movie writer, such as Godot's Movie Maker, started by the movie recorder's launch arguments. It writes a numbered PNG sequence (and audio) into a scratch directory Cappy creates inside the capture. Cappy owns the trimming, verification, hashing, and encoding; the engine owns rendering.
 
 ### FFmpeg / ffprobe
 
@@ -227,7 +238,15 @@ A project may configure an external managed artifact root. The manifest records 
 
 **Timeline Event** — A timestamped semantic event emitted by the game adapter or Cappy, such as `SCENARIO_READY`, `SPELL_CAST`, or `CAPTURE_STARTED`.
 
-**Master** — The primary OBS recording for a successful capture job.
+**Master** — The primary recording for a successful capture job: from OBS, or encoded by Cappy from the movie recorder's frames.
+
+**Recorder** — How a preset makes its master: `obs` (real time, the default) or `movie` (offline and frame-exact).
+
+**Movie Recorder** — The recorder that has the game render every frame offline at a fixed rate and builds the master from exactly the frames of the operation, with a SHA-256 per frame.
+
+**Frame-Exact Adapter** — An adapter with the `frame_exact` capability: its game renders offline and it reports the frame that shows the operation's start, each event, and the end.
+
+**Batch** — A list of capture jobs run one after another by `cappy batch`, each an ordinary `run` or `replay`.
 
 **Derivative** — Media created from a master, such as an MP4, clip, thumbnail, or still.
 

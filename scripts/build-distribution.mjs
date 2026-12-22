@@ -19,6 +19,7 @@ for (const [from, to] of [
   await rm(path.join(packageDir, to), { recursive: true, force: true });
   await cp(path.join(root, from), path.join(packageDir, to), { recursive: true });
 }
+await copyFile(path.join(root, "LICENSE"), path.join(packageDir, "addons/cappy/LICENSE"));
 await build({
   entryPoints: [path.join(root, "packages/cli/src/bin.ts")],
   outfile: path.join(outputDir, "cappy.js"),

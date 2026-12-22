@@ -1,6 +1,6 @@
 # cappy skill
 
-Helps an agent set up and run Cappy, the reproducible game capture tool: install the Godot addon, write `cappy.config.json` and presets, register scenarios and replay providers, run `doctor`, `scenarios`, `run`, `record`, `replay`, `compare`, `timeline export`, and `clean`, and explain Cappy error codes.
+Helps an agent set up and run Cappy, the reproducible game capture tool: install the Godot addon or write a Node adapter for a game that is not Godot, write `cappy.config.json` and presets, register scenarios and replay providers, run `doctor`, `scenarios`, `run`, `record`, `replay`, `compare`, `timeline export`, and `clean`, and explain Cappy error codes.
 
 Example: `Use the cappy skill to connect this Godot game to Cappy and capture the boss_intro scenario.`
 

@@ -1,3 +1,6 @@
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import WebSocket from "ws";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -135,6 +138,21 @@ describe("handshake", () => {
     ).rejects.toBeInstanceOf(SimulatorRejectedError);
     const result = await accepted;
     expect(!result.ok && result.error).toMatchObject({ code: "CAPABILITY_MISSING", details: { missing: ["replay"] } });
+  });
+
+  it("rejects an adapter that is not the one the project expects", async () => {
+    const server: AdapterServer = await listen({ expectedAdapter: "my-game-capture" });
+    const accepted = server.accept(2_000);
+    await expect(AdapterSimulator.connect({ endpoint: server.endpoint, token: server.token })).rejects.toBeInstanceOf(SimulatorRejectedError);
+    const result = await accepted;
+    expect(!result.ok && result.error).toMatchObject({
+      code: "ADAPTER_UNEXPECTED",
+      details: { expected: "my-game-capture", connected: "cappy-adapter-simulator" },
+    });
+
+    const named: AdapterServer = await listen({ expectedAdapter: "cappy-adapter-simulator" });
+    const { connection } = await connect(named);
+    expect(connection.negotiated.adapter.name).toBe("cappy-adapter-simulator");
   });
 
   it("turns away connections with the wrong session token and keeps waiting", async () => {
@@ -354,6 +372,45 @@ describe("protocol violations", () => {
     expect(!outcome.ok && outcome.error.code).toBe("PROTOCOL_INVALID_MESSAGE");
   });
 
+  it("fails a scenario request at once when the scenario list breaks its schema", async () => {
+    const server: AdapterServer = await listen();
+    // A hand-rolled adapter whose scenario list carries a field the protocol does not define.
+    const socket: WebSocket = new WebSocket(server.endpoint);
+    socket.on("message", (data) => {
+      if ((JSON.parse(data.toString()) as { type: string }).type === "list_scenarios") {
+        socket.send(JSON.stringify({ type: "scenarios", scenarios: [{ id: "boss_intro", name: "Boss intro", description: "not a scenario field" }] }));
+      }
+    });
+    await new Promise((resolve) => socket.once("open", resolve));
+    socket.send(
+      JSON.stringify({
+        type: "hello",
+        protocol: { min: 1, max: 1 },
+        token: server.token,
+        adapter: { name: "wordy", version: "1.0.0" },
+        game: { id: "wordy" },
+        capabilities: ["scenarios"],
+      }),
+    );
+    const accepted = await server.accept(1_000);
+    if (!accepted.ok) {
+      throw new Error(accepted.error.message);
+    }
+    const started: number = Date.now();
+    const listed = await accepted.value.listScenarios(10_000);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(listed).toMatchObject({ ok: false, error: { code: "PROTOCOL_INVALID_MESSAGE", message: expect.stringContaining("description") } });
+    socket.close();
+  });
+
+  it("keeps a scenario request waiting through an invalid message of another kind", async () => {
+    const server: AdapterServer = await listen();
+    const { simulator, connection } = await connect(server);
+    const listed = connection.listScenarios(2_000);
+    simulator.sendRaw(JSON.stringify({ type: "ready", op: "op_stray", extra: true }));
+    expect(await listed).toMatchObject({ ok: true });
+  });
+
   it("records violations that arrive while idle", async () => {
     const server = await listen();
     const { simulator, connection } = await connect(server);
@@ -393,5 +450,43 @@ describe("liveness", () => {
     await new Promise((resolve) => setTimeout(resolve, 120));
     const listed = await connection.listScenarios(500);
     expect(listed.ok).toBe(true);
+  });
+});
+
+describe("frame-exact adapters", () => {
+  it("report the frames that show an operation's start, events, and end", async () => {
+    const directory: string = await mkdtemp(path.join(tmpdir(), "cappy-frames-"));
+    try {
+      const server: AdapterServer = await listen();
+      const { simulator, connection } = await connect(server, { movie: { file: path.join(directory, "frame.png"), fps: 30 } });
+      expect(connection.capabilities).toContain("frame_exact");
+      const prepared = await connection.prepareScenario("boss_intro", {}, timing);
+      if (!prepared.ok) throw new Error(prepared.error.message);
+      expect((await prepared.value.start(1_000)).ok).toBe(true);
+      const start: number | undefined = prepared.value.startedFrame;
+      expect(start).toEqual(expect.any(Number));
+      const outcome = await prepared.value.completion;
+      if (!outcome.ok) throw new Error(outcome.error.message);
+      simulator.close();
+      const startFrame: number = start ?? 0;
+      // An event at t ms is first shown ceil(t * 30 / 1000) frames after the start; the operation ends after IMPACT (500 + 120 ms).
+      expect(outcome.value.events.map((event) => [event.type, event.t, (event.frame ?? 0) - startFrame])).toEqual([
+        ["BOSS_APPEAR", 100, 3],
+        ["SPELL_CAST", 350, 11],
+        ["IMPACT", 500, 15],
+      ]);
+      expect(outcome.value.completedFrame).toBe(startFrame + 19);
+      expect((await readdir(directory)).filter((file: string) => file.endsWith(".png")).length).toBeGreaterThanOrEqual(startFrame + 19);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("accepts frame numbers only as non-negative integers", () => {
+    expect(parseAdapterMessage(JSON.stringify({ type: "started", op: "op_1", frame: 12 })).ok).toBe(true);
+    expect(parseAdapterMessage(JSON.stringify({ type: "completed", op: "op_1", frame: 40 })).ok).toBe(true);
+    expect(parseAdapterMessage(JSON.stringify({ type: "event", op: "op_1", t: 0, event: "X", frame: 3 })).ok).toBe(true);
+    expect(parseAdapterMessage(JSON.stringify({ type: "started", op: "op_1", frame: -1 })).ok).toBe(false);
+    expect(parseAdapterMessage(JSON.stringify({ type: "completed", op: "op_1", frame: 1.5 })).ok).toBe(false);
   });
 });

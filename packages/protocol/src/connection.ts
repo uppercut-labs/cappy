@@ -29,6 +29,8 @@ export interface OperationOutcome {
   readonly result?: Readonly<Record<string, unknown>>;
   readonly replay?: ReplayHandoff;
   readonly events: readonly TimelineEvent[];
+  /** frame_exact adapters: the first frame after the operation (its frames are [startedFrame, completedFrame)). */
+  readonly completedFrame?: number;
 }
 
 export interface HeartbeatOptions {
@@ -62,6 +64,15 @@ class Deferred<T> {
   }
 }
 
+/** Whether a message that failed validation was meant as the scenario list. */
+function claimsScenarios(text: string): boolean {
+  try {
+    return (JSON.parse(text) as { type?: unknown } | null)?.type === "scenarios";
+  } catch {
+    return false;
+  }
+}
+
 function inlineDigestMatches(replay: ReplayHandoff): boolean {
   if (replay.kind !== "inline") {
     return true;
@@ -76,6 +87,7 @@ export class AdapterOperation {
   private readonly timeline: TimelineEvent[] = [];
   private readonly settled = new Deferred<Result<OperationOutcome>>();
   private waiter: { expect: "ready" | "started"; deferred: Deferred<Result<void>>; timer: NodeJS.Timeout } | undefined;
+  private reportedStartFrame: number | undefined;
 
   /** Resolves once the operation completes, fails, or is cancelled. */
   readonly completion: Promise<Result<OperationOutcome>> = this.settled.promise;
@@ -94,6 +106,11 @@ export class AdapterOperation {
 
   get events(): readonly TimelineEvent[] {
     return this.timeline;
+  }
+
+  /** frame_exact adapters: the frame that shows the operation's time zero, from its `started`. */
+  get startedFrame(): number | undefined {
+    return this.reportedStartFrame;
   }
 
   /** Begin a prepared scenario or replay and wait for the adapter to confirm. */
@@ -152,6 +169,7 @@ export class AdapterOperation {
           return this.violation(`"started" is not valid in state "${this.currentState}"`);
         }
         this.currentState = "running";
+        this.reportedStartFrame = message.frame;
         return this.acknowledge("started");
       case "event":
         this.timeline.push({
@@ -162,6 +180,7 @@ export class AdapterOperation {
           type: message.event,
           ...(message.durationMs === undefined ? {} : { durationMs: message.durationMs }),
           ...(message.payload === undefined ? {} : { payload: message.payload }),
+          ...(message.frame === undefined ? {} : { frame: message.frame }),
           correlationId: this.correlationId,
         });
         return;
@@ -177,6 +196,7 @@ export class AdapterOperation {
             ...(message.result === undefined ? {} : { result: message.result }),
             ...(message.replay === undefined ? {} : { replay: message.replay }),
             events: this.timeline,
+            ...(message.frame === undefined ? {} : { completedFrame: message.frame }),
           }),
         );
       case "failed":
@@ -238,7 +258,7 @@ export class AdapterOperation {
 export class AdapterConnection {
   private active: AdapterOperation | undefined;
   private registered: readonly Scenario[] = [];
-  private scenarioWaiters: Deferred<readonly Scenario[]>[] = [];
+  private scenarioWaiters: Deferred<Result<readonly Scenario[]>>[] = [];
   private sequence = 0;
   private closedWith: CappyError | undefined;
   private readonly closed = new Deferred<CappyError>();
@@ -297,16 +317,16 @@ export class AdapterConnection {
     if (this.closedWith !== undefined) {
       return err(this.closedWith);
     }
-    const waiter = new Deferred<readonly Scenario[]>();
+    const waiter = new Deferred<Result<readonly Scenario[]>>();
     this.scenarioWaiters.push(waiter);
     this.send({ type: "list_scenarios" });
     const timeout = new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), timeoutMs).unref());
-    const outcome = await Promise.race([waiter.promise, timeout, this.closed.promise]);
+    const outcome = await Promise.race([waiter.promise, timeout, this.closed.promise.then((reason: CappyError) => err(reason))]);
     this.scenarioWaiters = this.scenarioWaiters.filter((entry) => entry !== waiter);
     if (outcome === "timeout") {
       return err(protocolError("OPERATION_TIMEOUT", `adapter did not list scenarios within ${timeoutMs} ms`));
     }
-    return Array.isArray(outcome) ? ok(outcome) : err(outcome as CappyError);
+    return outcome;
   }
 
   /** Ask the adapter to prepare an authored scenario and wait until it is ready. */
@@ -391,7 +411,15 @@ export class AdapterConnection {
     }
     const parsed = parseAdapterMessage(text);
     if (!parsed.ok) {
-      return this.violation(protocolError("PROTOCOL_INVALID_MESSAGE", parsed.reason));
+      const error: CappyError = protocolError("PROTOCOL_INVALID_MESSAGE", parsed.reason);
+      // A scenario list that breaks its schema never arrives, so whoever asked for it hears why now, not at the timeout.
+      if (claimsScenarios(text)) {
+        for (const waiter of this.scenarioWaiters) {
+          waiter.resolve(err(error));
+        }
+        this.scenarioWaiters = [];
+      }
+      return this.violation(error);
     }
     const message = parsed.message;
     switch (message.type) {
@@ -403,7 +431,7 @@ export class AdapterConnection {
       case "scenarios":
         this.registered = message.scenarios;
         for (const waiter of this.scenarioWaiters) {
-          waiter.resolve(message.scenarios);
+          waiter.resolve(ok(message.scenarios));
         }
         this.scenarioWaiters = [];
         return;

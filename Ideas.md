@@ -12,10 +12,11 @@ A first step was designed on 2026-09-25 and deferred by the owner: `cappy ui`, a
 
 - Unity adapter.
 - Unreal adapter.
-- Native/custom-engine adapter templates.
-- Emulator-specific adapters for systems such as DuckStation or Dolphin.
+- Adapters that live inside an emulator, such as a DuckStation or Dolphin plugin or script.
 
-V1 preserves adapter boundaries without implementing these merely to prove generality. Titan, the owner's Windows machine, has Unity 2022.3.44f1 and Unreal Engine 5.2 installed, so a Unity adapter is feasible there; Unreal needs a C++ plugin and long builds.
+Games in emulators, native and custom-engine games, offline renderers, and tools no longer wait on these: they connect through a Node adapter, a script Cappy launches as the game (ADR-032, [adapters/node](adapters/node/README.md)). What remains here is an adapter inside an engine or emulator that has no scripting route to one.
+
+V1 preserves adapter boundaries without implementing these merely to prove generality. The Windows validation host has Unity 2022.3.44f1 and Unreal Engine 5.2 installed, so a Unity adapter is feasible there; Unreal needs a C++ plugin and long builds.
 
 ## Linux OBS capture
 
@@ -38,7 +39,18 @@ Run Cappy controllers or capture workers on another machine, CI host, or dedicat
 
 ## Additional recording backends
 
-Direct FFmpeg/window capture or platform-native capture APIs could become alternative recorders if OBS proves insufficient.
+Direct FFmpeg/window capture or platform-native capture APIs could become alternative recorders if OBS proves insufficient. The offline movie recorder (the engine renders its own frames) was promoted as ADR-029; live screen-capture alternatives to OBS remain ideas.
+
+## Movie recorder follow-ups
+
+- A managed `batches/` area so batch summaries become cleanable items instead of user-owned files.
+- Keeping the trimmed PNG frames themselves as managed files, which needs a batched registry write.
+- Engine presets that supply `launchArgs` (for example a Godot preset), kept out of the engine-neutral core.
+- Comparing two movie captures frame by frame by their hashes, without decoding.
+
+## Adapter follow-ups
+
+- Keep the adapter's `completed` result in the capture manifest. Today it is in the session and the command result; the manifest's own `result` holds the checks, warnings, and error.
 
 ## Managed tool binaries
 

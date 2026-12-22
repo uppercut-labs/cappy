@@ -8,6 +8,7 @@ import {
   commandFailure,
   commandSuccess,
   missingCapabilities,
+  recorderOf,
 } from "@uppercut-labs/cappy-internal-core";
 import type { ObsRecorder, RecordingStarted } from "@uppercut-labs/cappy-internal-obs";
 import type { AdapterOperation, OperationOutcome } from "@uppercut-labs/cappy-internal-protocol";
@@ -47,7 +48,8 @@ type Ending = { kind: "stop" } | { kind: "cancel" } | { kind: "settled"; result:
  * completion, cancellation (Ctrl+C), or failure.
  */
 export async function record(context: CommandContext): Promise<CommandResult<RecordReport>> {
-  const options = { correlationId: context.correlationId };
+  const warnings: string[] = [];
+  const options: { correlationId: string; warnings: string[] } = { correlationId: context.correlationId, warnings };
   const duration = parseDuration(context.flags["duration"]);
   if (!duration.ok) {
     return commandFailure("record", duration.error, options);
@@ -65,8 +67,9 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
   const log = new CommandLog(context.correlationId);
   log.record("command.started", { command: "record", capture: context.flags["capture"] === true });
   const reconciled = await reconcileOrphanedSessions(store, workspace.value, await liveCorrelationIds(workspace.value));
-  const warnings =
-    reconciled.length === 0 ? [] : [`marked ${reconciled.length} session(s) left active by an interrupted command as failed: ${reconciled.join(", ")}`];
+  if (reconciled.length > 0) {
+    warnings.push(`marked ${reconciled.length} session(s) left active by an interrupted command as failed: ${reconciled.join(", ")}`);
+  }
 
   // Optional OBS master capture, preflighted before the game launches.
   let recorder: ObsRecorder | undefined;
@@ -75,6 +78,15 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
     if (!selected.ok) {
       return commandFailure("record", selected.error, options);
     }
+    if (recorderOf(selected.value.preset).kind !== "obs") {
+      return commandFailure(
+        "record",
+        cappyError("USAGE_INVALID", `record --capture records live play with OBS; preset "${selected.value.name}" uses the movie recorder, which captures run and replay`, "record", {
+          retryable: false,
+        }),
+        options,
+      );
+    }
     const prepared = await prepareRecorder(config, selected.value.preset, context.env);
     if (!prepared.ok) {
       return commandFailure("record", prepared.error, options);
@@ -82,7 +94,13 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
     recorder = prepared.value.recorder;
   }
 
-  const game = await launchGame({ config, projectDir, env: context.env, signal: context.signal });
+  const game = await launchGame({
+    config, projectDir, env: context.env, signal: context.signal,
+    onAddonWarning: (warning: string): void => {
+      warnings.push(warning);
+      log.record("addon.stale", { warning });
+    },
+  });
   if (!game.ok) {
     recorder?.close();
     return commandFailure("record", game.error, options);

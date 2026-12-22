@@ -15,6 +15,7 @@ export const KNOWN_CAPABILITIES = [
   "alternate_cameras",
   "telemetry",
   "time_scale",
+  "frame_exact",
 ] as const;
 
 export type KnownCapability = (typeof KNOWN_CAPABILITIES)[number];

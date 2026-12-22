@@ -74,6 +74,12 @@ export const timelineEventSchema = z.strictObject({
   type: z.string().regex(/^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/),
   durationMs: z.number().nonnegative().optional(),
   payload: z.unknown().optional(),
+  /**
+   * The video frame that first shows the event, when frames are exact: on a
+   * capture's master, the master's frame index (movie recorder); in an
+   * adapter's own events, the adapter's frame counter.
+   */
+  frame: z.int().nonnegative().optional(),
   correlationId: nonEmpty.optional(),
 });
 export type TimelineEvent = z.output<typeof timelineEventSchema>;
@@ -242,15 +248,43 @@ export type Artifact = z.output<typeof artifactSchema>;
 export const MANIFEST_SCHEMA_VERSION = 1;
 
 /**
- * How timeline times map onto the master. Times are milliseconds from the
- * moment OBS confirmed recording; adapter events are shifted by
- * `adapterOffsetMs`. The true start lies up to `uncertaintyMs` earlier.
+ * How timeline times map onto the master. With OBS (`obs_recording_confirmed`),
+ * times are milliseconds from the moment OBS confirmed recording; adapter
+ * events are shifted by `adapterOffsetMs`, and the true start lies up to
+ * `uncertaintyMs` earlier. With the movie recorder (`movie_frames`), the
+ * master's first frame is the operation's time zero and frame n starts at
+ * n * 1000 / fps ms, so the offset and uncertainty are 0.
  */
 export const captureSyncSchema = z.strictObject({
-  reference: z.literal("obs_recording_confirmed"),
+  reference: z.enum(["obs_recording_confirmed", "movie_frames"]),
   adapterOffsetMs: z.number().nonnegative(),
   uncertaintyMs: z.number().nonnegative(),
+  /** movie_frames: the master's frame rate. */
+  fps: z.number().positive().optional(),
 });
+
+/**
+ * A movie-recorder master (SPEC 12.1): which of the game's frames it holds,
+ * and the SHA-256 of each frame's decoded pixels, so two renders can be
+ * compared frame by frame.
+ */
+export const movieRecordingSchema = z.strictObject({
+  fps: z.int().positive(),
+  /** The game's movie frames in the master: [start, end), from the adapter's started and completed. */
+  sourceFrames: z.strictObject({ start: z.int().nonnegative(), end: z.int().nonnegative() }),
+  frameCount: z.int().nonnegative(),
+  width: z.int().positive(),
+  height: z.int().positive(),
+  /** Whether the master carries the game's trimmed audio. */
+  audio: z.boolean(),
+  frameHashes: z.strictObject({
+    algorithm: z.literal("sha256"),
+    /** The hashed bytes: each frame decoded to 8-bit RGBA, row by row. */
+    pixelFormat: z.literal("rgba"),
+    frames: z.array(sha256Schema),
+  }),
+});
+export type MovieRecording = z.output<typeof movieRecordingSchema>;
 
 const toolVersionSchema = z.strictObject({ version: nonEmpty }).catchall(z.unknown());
 
@@ -297,6 +331,8 @@ export const manifestSchema = z
       preset: z.strictObject({ name: nonEmpty, fingerprint: sha256Schema }),
     }),
     artifacts: z.array(artifactSchema),
+    /** Present when the movie recorder made the master. */
+    movie: movieRecordingSchema.optional(),
     result: z.strictObject({
       warnings: z.array(z.string()).default([]),
       checks: z.array(verificationCheckSchema),
@@ -304,6 +340,9 @@ export const manifestSchema = z
     }),
   })
   .superRefine((manifest, ctx) => {
+    if (manifest.movie !== undefined && manifest.movie.frameHashes.frames.length !== manifest.movie.frameCount) {
+      ctx.addIssue({ code: "custom", path: ["movie", "frameHashes"], message: "a movie master needs one frame hash per frame" });
+    }
     if (manifest.status !== "succeeded") {
       if (manifest.result.error === undefined) {
         ctx.addIssue({ code: "custom", path: ["result", "error"], message: "non-successful manifests must record their error" });

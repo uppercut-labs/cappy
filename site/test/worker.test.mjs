@@ -54,7 +54,7 @@ test('a real SDK HTTP client initializes, searches, reads guides and discovers r
       assert.equal(read.structuredContent.url, `https://docs.uppercut-labs.com/cappy/${guide.id}.md`);
     }
     const resources = await client.listResources();
-    assert.equal(resources.resources.length, GUIDES.length + 4);
+    assert.equal(resources.resources.length, GUIDES.length + 5);
     const resource = await client.readResource({ uri: resources.resources[0].uri });
     assert.match(resource.contents[0].text, /^#/);
     const skill = await client.callTool({ name: 'read_skill', arguments: { reference: 'main' } });
@@ -62,7 +62,7 @@ test('a real SDK HTTP client initializes, searches, reads guides and discovers r
     assert.match(skill.structuredContent.markdown, /## Workflow/);
     const skillResource = await client.readResource({ uri: 'https://docs.uppercut-labs.com/cappy/skill/SKILL.md' });
     assert.equal(skillResource.contents[0].text, skill.structuredContent.markdown);
-    for (const reference of ['configuration', 'godot-adapter', 'troubleshooting']) {
+    for (const reference of ['configuration', 'godot-adapter', 'node-adapter', 'troubleshooting']) {
       const read = await client.callTool({ name: 'read_skill', arguments: { reference } });
       assert(read.structuredContent.markdown.length > 500);
     }

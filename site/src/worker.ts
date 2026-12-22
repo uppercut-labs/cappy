@@ -13,18 +13,20 @@ export const GUIDES = [
   { id: "getting-started", title: "Install Cappy and make a first capture", summary: "Node.js, game project, OBS, FFmpeg, doctor, scenarios and first capture." },
   { id: "cli", title: "CLI reference", summary: "Commands, flags, parameters, JSON results, exit codes, recording, replay and comparison." },
   { id: "godot", title: "Godot adapter", summary: "Install the bundled Godot addon, register scenarios and support replay." },
+  { id: "node-adapter", title: "Node adapters", summary: "Connect an emulator, a native game, an offline renderer or a tool through a Node script and the cappy-adapter package." },
   { id: "presets", title: "Presets and event anchors", summary: "Configure derivatives, thumbnails, clips and named game events." },
   { id: "mcp", title: "MCP setup", summary: "Hosted guidance over HTTP, full local capture control over stdio, client configuration." },
   { id: "skill", title: "Cappy agent skill", summary: "Use the bundled agent instructions to set up, operate and troubleshoot Cappy." },
   { id: "troubleshooting", title: "Troubleshooting", summary: "Missing configuration, OBS authentication, dependencies, adapter capabilities and capture errors." },
 ] as const;
 
-const topicSchema = z.enum(["getting-started", "cli", "godot", "presets", "mcp", "skill", "troubleshooting"]);
+const topicSchema = z.enum(["getting-started", "cli", "godot", "node-adapter", "presets", "mcp", "skill", "troubleshooting"]);
 type Topic = z.infer<typeof topicSchema>;
 const SKILL_FILES = {
   main: "SKILL.md",
   configuration: "references/configuration.md",
   "godot-adapter": "references/godot-adapter.md",
+  "node-adapter": "references/node-adapter.md",
   troubleshooting: "references/troubleshooting.md",
 } as const;
 type SkillReference = keyof typeof SKILL_FILES;
@@ -44,7 +46,7 @@ export function createGuidanceServer(readGuide: (topic: Topic) => Promise<string
 
   server.registerTool("search_docs", {
     title: "Find Cappy instructions",
-    description: "Find the relevant official Cappy guide for installation, Godot, capture, replay, comparison, presets, skills, MCP or troubleshooting. Returns a bounded list of guides; use read_guide for complete instructions.",
+    description: "Find the relevant official Cappy guide for installation, Godot, Node adapters for emulators and other engines, capture, replay, comparison, presets, skills, MCP or troubleshooting. Returns a bounded list of guides; use read_guide for complete instructions.",
     inputSchema: { query: z.string().trim().min(1).max(200), limit: z.number().int().min(1).max(7).default(5) },
     annotations,
   }, async ({ query, limit }) => {
@@ -67,8 +69,8 @@ export function createGuidanceServer(readGuide: (topic: Topic) => Promise<string
 
   server.registerTool("read_skill", {
     title: "Read the Cappy agent skill",
-    description: "Retrieve the complete public Cappy operating skill or one of its declared configuration, Godot adapter or troubleshooting references. Read main first, then any references needed for the user's task.",
-    inputSchema: { reference: z.enum(["main", "configuration", "godot-adapter", "troubleshooting"]).default("main") }, annotations,
+    description: "Retrieve the complete public Cappy operating skill or one of its declared configuration, Godot adapter, Node adapter or troubleshooting references. Read main first, then any references needed for the user's task.",
+    inputSchema: { reference: z.enum(["main", "configuration", "godot-adapter", "node-adapter", "troubleshooting"]).default("main") }, annotations,
   }, async ({ reference }) => result({ reference, url: `${DOCS}/skill/${SKILL_FILES[reference]}`, markdown: await readSkill(reference) }));
 
   server.registerTool("setup_cappy", {

@@ -4,15 +4,26 @@ The addon connects a Godot 4.x game to Cappy. The game never talks to OBS or FFm
 
 ## Install
 
-1. Copy `node_modules/@uppercut-labs/cappy/addons/cappy/` into the game's `addons/` folder, so the game has `res://addons/cappy/`. Copy it again after upgrading Cappy, so the addon matches the CLI. It is four files: `cappy_adapter.gd`, `cappy_operation.gd`, `plugin.cfg`, and `plugin.gd`.
-2. Enable **Cappy** under Project Settings > Plugins, or add the autoload yourself:
+Run from the Godot project directory after installing Cappy, or pass the directory containing `project.godot`:
 
-   ```ini
-   [autoload]
-   Cappy="*res://addons/cappy/cappy_adapter.gd"
-   ```
+```bash
+npm install --save-dev @uppercut-labs/cappy
+npx cappy addon install
+# From another directory: npx cappy addon install ./path-to-godot-project
+```
 
-3. Register scenarios and a replay provider during startup, for example in the main scene's `_ready()`. The adapter sends its handshake after the first frames, so anything registered in `_ready()` is included; anything registered later is not.
+This copies the bundled addon to `addons/cappy/` and locks its version and file SHA-256s in `addons/cappy.lock.json`. Run it again after upgrading Cappy. It replaces Cappy's own files, preserves other files, and writes nothing when the addon is already current. Commit the lock with the addon. Leave the addon unmodified.
+
+The shipped files are `cappy_adapter.gd`, `cappy_operation.gd`, `cappy_replay_payload.gd`, `plugin.cfg`, `plugin.gd`, and `LICENSE`.
+
+Enable **Cappy** under Project Settings > Plugins, or add the autoload yourself:
+
+```ini
+[autoload]
+Cappy="*res://addons/cappy/cappy_adapter.gd"
+```
+
+`cappy doctor` warns about old versions or files that differ from the lock. Cappy also warns at the handshake when a running game reports an old addon; it does not refuse the session. Local MCP exposes the same install as `cappy_addon_install`, with an optional path inside the configured project.
 
 The adapter is inert unless Cappy launched the game (`CAPPY_ENDPOINT` and `CAPPY_SESSION_TOKEN` are set). Pressing Play in the editor therefore does nothing visible: that is expected, not a bug. To test the wiring, run `npx cappy scenarios -C <project-dir>`.
 
@@ -67,7 +78,7 @@ func _start_boss(op: CappyOperation) -> void:
 	op.complete({"result": "win"})  # or op.fail("CODE", "why")
 ```
 
-- Parameter specs support `type` (`string`, `number`, `integer`, `boolean`), `description`, `required`, `default`, `enum`, `minimum`, and `maximum`. The adapter validates them and applies defaults before `prepare` runs.
+- Parameter specs support `type` (`string`, `number`, `integer`, `boolean`), `description`, `required`, `default`, `enum`, `minimum`, and `maximum`. The adapter validates them and applies defaults before `prepare` runs. An invalid spec is not registered; Godot logs `CAPPY_PARAMETER_SPEC_INVALID`, including in release builds.
 - Cappy starts recording between `mark_ready()` and `start`, so `prepare` must leave the game still and ready to show.
 - Every operation must end in exactly one `op.complete(...)` or `op.fail(code, message)`. An operation that never ends hits Cappy's timeouts.
 
@@ -77,6 +88,10 @@ func _start_boss(op: CappyOperation) -> void:
 
 - `t_msec` is **simulation time in milliseconds since the operation started**, not wall-clock time. Derive it from the game's fixed tick (`tick * 1000.0 / 60.0`) so the same input gives the same timeline. `op.elapsed_msec()` is a fallback for games without a simulation clock.
 - Use stable UPPER_SNAKE names and small dictionary payloads. Presets can filter on payload fields with `where`.
+
+## Movie Maker (frame-exact capture)
+
+When the game runs with Movie Maker (`Engine.get_write_movie_path()` is set), the addon advertises `frame_exact` and stamps its messages with Movie Maker frame numbers, so Cappy's movie recorder can keep exactly the operation's frames. Nothing changes in your scenario code: time events by your simulation tick, or with `op.elapsed_msec()`, which counts rendered frames while Movie Maker runs. `op.elapsed_frames()`, `Cappy.current_frame()`, `Cappy.frame_rate()`, and `Cappy.is_frame_exact()` expose the frame clock. Frame N is the frame drawn at the end of the main-loop iteration in which `Engine.get_process_frames()` is N. Avoid wall-clock time, unseeded randomness, and anything else that differs between runs, or the frames will too.
 
 ## Freeform recording and replay
 

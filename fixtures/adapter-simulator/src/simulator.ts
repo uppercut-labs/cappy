@@ -9,6 +9,7 @@ import {
   parseControllerMessage,
 } from "@uppercut-labs/cappy-internal-protocol";
 import WebSocket from "ws";
+import { MovieClock, type MovieOptions } from "./movie.js";
 
 export interface ScriptedEvent {
   readonly event: string;
@@ -62,6 +63,14 @@ export interface SimulatorOptions {
   readonly replayDir?: string;
   /** Complete freeform recordings without a replay payload. */
   readonly omitReplay?: boolean;
+  /**
+   * Render offline like an engine's movie writer: frames go to this movie
+   * file, the adapter advertises frame_exact, events and completion follow the
+   * frames, and started, event, and completed messages carry frame numbers.
+   */
+  readonly movie?: MovieOptions;
+  /** With a movie, leave frame numbers out of started and completed, like an adapter that cannot report them. */
+  readonly omitFrames?: boolean;
 }
 
 /** JSON-serializable subset of options accepted through CAPPY_SIM_OPTIONS. */
@@ -79,6 +88,12 @@ export interface SimulatorProcessOptions {
   readonly receivedReplayDir?: string;
   /** Replace the default scenarios, for example to simulate a build whose events differ. */
   readonly scenarios?: readonly SimulatedScenario[];
+  /** Movie rendering options; the movie file comes from `--movie <file>` and the rate from CAPPY_FRAME_RATE. */
+  readonly movie?: { readonly blank?: boolean; readonly audio?: boolean; readonly frameIntervalMs?: number };
+  /** With a movie, leave frame numbers out of started and completed. */
+  readonly omitFrames?: boolean;
+  /** Answer heartbeat pings (default true); false simulates a game that stops responding. */
+  readonly respondToPings?: boolean;
 }
 
 export const SIMULATOR_REPLAY_FORMAT = "cappy-sim-replay-v1";
@@ -205,11 +220,13 @@ export class AdapterSimulator {
   readonly receivedReplays: Uint8Array[] = [];
   private active: ActiveOperation | undefined;
   private recorded: ScriptedEvent[] = [];
+  private stopFrames: (() => void) | undefined;
 
   private constructor(
     private readonly socket: WebSocket,
     private readonly options: SimulatorOptions,
     readonly protocolVersion: number,
+    private readonly movie?: MovieClock,
   ) {}
 
   /** Connect, send the hello, and wait for Cappy's welcome. */
@@ -257,6 +274,10 @@ export class AdapterSimulator {
       ...(options.build === undefined ? {} : { build: options.build }),
       capabilities: [...(options.capabilities ?? DEFAULT_CAPABILITIES)],
     };
+    const movie: MovieClock | undefined = options.movie === undefined ? undefined : new MovieClock(options.movie);
+    if (movie !== undefined && !hello.capabilities.includes("frame_exact")) {
+      hello.capabilities.push("frame_exact");
+    }
     socket.send(JSON.stringify(hello));
     const parsed = parseControllerMessage(await firstMessage);
     if (!parsed.ok) {
@@ -265,6 +286,7 @@ export class AdapterSimulator {
     }
     const message = parsed.message;
     if (message.type === "reject") {
+      movie?.stop();
       socket.close();
       throw new SimulatorRejectedError(message.code, message.message);
     }
@@ -272,7 +294,9 @@ export class AdapterSimulator {
       socket.close();
       throw new Error(`expected welcome, received ${message.type}`);
     }
-    const simulator = new AdapterSimulator(socket, options, message.protocol);
+    const simulator: AdapterSimulator = new AdapterSimulator(socket, options, message.protocol, movie);
+    // Like an engine quitting when Cappy disconnects, the movie ends with the connection.
+    socket.once("close", () => movie?.stop());
     deliver = (text) => simulator.receive(text);
     for (const text of queue.splice(0)) {
       simulator.receive(text);
@@ -307,12 +331,14 @@ export class AdapterSimulator {
 
   close(): void {
     this.clearActive();
+    this.movie?.stop();
     this.socket.close();
   }
 
   /** Drop the connection without a close handshake, like a crashed game. */
   crash(): void {
     this.clearActive();
+    this.movie?.stop();
     this.socket.terminate();
   }
 
@@ -371,7 +397,7 @@ export class AdapterSimulator {
       case "record_start":
         this.recorded = [];
         this.active = { op: message.op, kind: "freeform", script: this.options.freeformScript ?? DEFAULT_FREEFORM_SCRIPT, timers: [] };
-        this.send({ type: "started", op: message.op });
+        this.send({ type: "started", op: message.op, ...this.frameOf(this.movie?.beginOperation()) });
         return this.play(this.active);
       case "prepare_replay": {
         const bytes = handoffBytes(message.replay);
@@ -399,7 +425,7 @@ export class AdapterSimulator {
       }
       case "start":
         if (this.active?.op === message.op) {
-          this.send({ type: "started", op: message.op });
+          this.send({ type: "started", op: message.op, ...this.frameOf(this.movie?.beginOperation()) });
           this.play(this.active);
         }
         return;
@@ -418,8 +444,19 @@ export class AdapterSimulator {
     }
   }
 
-  /** Emit the operation's scripted events, then finish scenarios and replays. */
+  /** A frame number for a message, unless frames are being withheld. */
+  private frameOf(frame: number | undefined): { frame?: number } {
+    return frame === undefined || this.options.omitFrames === true ? {} : { frame };
+  }
+
+  /**
+   * Emit the operation's scripted events, then finish scenarios and replays.
+   * With a movie, events and completion happen on the frames that show them.
+   */
   private play(operation: ActiveOperation): void {
+    if (this.movie !== undefined) {
+      return this.playFrames(operation, this.movie);
+    }
     const scale = this.options.timeScale ?? 0;
     // Scripted times are simulation time; events report presented time (SPEC 9.4), with simT alongside.
     const presented = operation.presentationScale ?? 1;
@@ -460,7 +497,48 @@ export class AdapterSimulator {
     operation.timers.push(setTimeout(finish, (end / presented) * scale + 1));
   }
 
+  /**
+   * Play an operation on the movie clock. An event at presented time t is
+   * first shown on frame ceil(t * fps / 1000) after the start, and the
+   * operation ends on the frame after its last event (and duration).
+   */
+  private playFrames(operation: ActiveOperation, movie: MovieClock): void {
+    const start: number = movie.currentFrame;
+    const presented: number = operation.presentationScale ?? 1;
+    const frameAt = (ms: number): number => start + Math.ceil((ms * movie.fps) / 1000 - 1e-9);
+    const pending = operation.script.map((event: ScriptedEvent) => ({ event, frame: frameAt(event.t / presented) }));
+    const endMs: number = Math.max(0, ...operation.script.map((event: ScriptedEvent) => (event.t + (event.durationMs ?? 0)) / presented));
+    const end: number = Math.max(start + 1, frameAt(endMs));
+    this.stopFrames = movie.onFrame((frame: number) => {
+      if (this.active !== operation) {
+        return;
+      }
+      for (const due of pending.filter((entry) => entry.frame === frame)) {
+        if (operation.kind === "freeform") {
+          this.recorded.push(due.event);
+        }
+        const payload =
+          presented === 1
+            ? due.event.payload
+            : { ...(typeof due.event.payload === "object" && due.event.payload !== null ? (due.event.payload as Record<string, unknown>) : {}), simT: due.event.t };
+        this.send({
+          type: "event",
+          op: operation.op,
+          t: due.event.t / presented,
+          event: due.event.event,
+          ...(due.event.durationMs === undefined ? {} : { durationMs: due.event.durationMs / presented }),
+          ...(payload === undefined ? {} : { payload }),
+          frame,
+        });
+      }
+      if (frame >= end && operation.kind !== "freeform") {
+        this.complete(operation);
+      }
+    });
+  }
+
   private complete(operation: ActiveOperation): void {
+    const frame = this.frameOf(this.movie?.currentFrame);
     this.clearActive();
     if (operation.fail !== undefined) {
       this.send({ type: "failed", op: operation.op, code: operation.fail.code, message: operation.fail.message });
@@ -469,13 +547,13 @@ export class AdapterSimulator {
     if (operation.kind === "freeform") {
       const result = { events: this.recorded.length };
       if (this.options.omitReplay === true) {
-        this.send({ type: "completed", op: operation.op, result });
+        this.send({ type: "completed", op: operation.op, result, ...frame });
         return;
       }
-      this.send({ type: "completed", op: operation.op, result, replay: this.handoff(this.options.replayPayload ?? encodeEvents(this.recorded)) });
+      this.send({ type: "completed", op: operation.op, result, replay: this.handoff(this.options.replayPayload ?? encodeEvents(this.recorded)), ...frame });
       return;
     }
-    this.send({ type: "completed", op: operation.op, result: { events: operation.script.length } });
+    this.send({ type: "completed", op: operation.op, result: { events: operation.script.length }, ...frame });
   }
 
   private handoff(bytes: Uint8Array): ReplayHandoff {
@@ -493,6 +571,9 @@ export class AdapterSimulator {
     for (const timer of this.active?.timers ?? []) {
       clearTimeout(timer);
     }
+    this.stopFrames?.();
+    this.stopFrames = undefined;
+    this.movie?.endOperation();
     this.active = undefined;
   }
 }

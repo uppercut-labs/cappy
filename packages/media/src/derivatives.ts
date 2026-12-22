@@ -7,6 +7,7 @@ import {
   type DerivativeSpec,
   type Result,
   type TimelineEvent,
+  X264_PRESETS,
   cappyError,
   err,
   ok,
@@ -16,8 +17,6 @@ import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
 import { z } from "zod";
 import { type DerivativeTime, type EventAnchor, derivativeTimeSchema, describeAnchor, findAnchorEvent, findAnchorEvents } from "./anchors.js";
 import { type MediaInfo, probeMedia } from "./probe.js";
-
-const X264_PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"] as const;
 
 const encode = {
   crf: z.int().min(0).max(51).default(20),

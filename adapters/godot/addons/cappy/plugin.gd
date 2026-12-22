@@ -1,9 +1,9 @@
 @tool
 extends EditorPlugin
 
-## Registers the Cappy autoload when the plugin is enabled.
+## Registers the Cappy Autoload when the plugin is enabled.
 
-const AUTOLOAD_NAME := "Cappy"
+const AUTOLOAD_NAME: String = "Cappy"
 
 
 func _enable_plugin() -> void:

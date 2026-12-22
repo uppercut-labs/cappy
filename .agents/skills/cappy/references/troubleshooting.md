@@ -21,6 +21,7 @@ Run the failing command again with `--json` and read `error.code`, `error.messag
 | `GAME_EXITED` | The game quit before its adapter connected. | Run the same command and arguments by hand and read the engine's error. A wrong `--path` is common. |
 | `ADAPTER_CONNECT_TIMEOUT` | The game started but never connected. | The addon is missing or disabled, the autoload is not named `Cappy`, the command launched the editor or another project, or it launched a release export without `cappy/allow_release_builds` (see the Godot adapter reference). A slow first import may need a larger `timeouts.connectMs`. |
 | `CAPABILITY_MISSING` | The game did not advertise a capability the command, preset, or `adapter.requiredCapabilities` needs. | Register a scenario (`scenarios`), a replay provider (`replay`), or declare `time_scale` and `alternate_cameras` for presentation. Register during startup, before the handshake. |
+| `ADAPTER_UNEXPECTED` | The adapter that connected is not the one `adapter.expectedAdapter` names. | The command launched a different game or adapter. Fix `game.command` and `game.args`, or correct the name in `adapter.expectedAdapter`. |
 | `SCENARIO_NOT_FOUND` | The scenario ID is not registered. | Run `cappy scenarios` and use an ID it lists. |
 | `PARAMETER_INVALID` | A `--param` value fails the scenario's spec or its validate hook. | Check types and ranges shown by `cappy scenarios`. |
 | `OPERATION_TIMEOUT` | The game never called `mark_ready()`, `complete()`, or `fail()`. | Make every operation end exactly once, including on error paths. |
@@ -48,6 +49,13 @@ Run the failing command again with `--json` and read `error.code`, `error.messag
 | `EXPORT_TARGET_EXISTS` | `timeline export --out` names an existing file. | Choose a new path; Cappy never overwrites exports. |
 | `CLEAN_INCOMPLETE` | Some selected files were refused. | Cappy removed what it could prove it owns; `data.refused` says why the rest stayed. |
 | `WORKSPACE_REGISTRY_INVALID` | `.cappy/cappy-workspace.json` is unreadable. | Cappy refuses to guess ownership. Ask the user before touching the workspace. |
+| `ADAPTER_UNRESPONSIVE` | The game stopped answering heartbeats for `timeouts.livenessMs`. | A frozen or very slow main loop. Raise `timeouts.livenessMs` for heavy loading; movie captures already allow 5 minutes. |
+| `MOVIE_FRAMES_UNREPORTED` | A movie capture's adapter did not report the operation's start or end frame. | Update the addon to one that reports frames, or use an OBS preset. |
+| `MOVIE_FRAMES_MISSING`, `MOVIE_FRAMES_INVALID` | The game did not write every frame of the operation, or wrote frames of different or odd sizes. | Check that `launchArgs` start offline rendering into `{movieFile}`, and that the window size does not change during the operation. |
+| `MOVIE_FRAMES_BLANK` | Every sampled frame is a flat colour. | The game did not render: it ran with `--headless`, its camera saw nothing, or the renderer failed. |
+| `MOVIE_ENCODE_FAILED` | FFmpeg could not hash or encode the frames, or the master did not match them. | `error.details.stderr` has FFmpeg's message. A timeout means `timeouts.processMs` is too small for the render. |
+| `BATCH_INVALID` | The batch file is missing, not JSON, or has an invalid job (exit 2). | `error.details.issues` lists every problem. Set params, presets, and builds in the file, not as flags. |
+| `BATCH_INCOMPLETE` | At least one batch job failed (exit 1). | `data.jobs` gives each job's status and error; rerun with `--keep-going` to run the rest anyway. |
 | `OPERATION_CANCELLED` | Ctrl+C (exit 130). | Cappy stopped any recording it started; `clean --failed --dry-run` shows leftovers. |
 
 ## Symptoms without a code
