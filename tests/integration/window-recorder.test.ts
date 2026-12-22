@@ -63,7 +63,7 @@ describe.skipIf(skipReason !== undefined)(`window recorder on a real window${ski
         project: { id: "window-smoke", name: "Window Smoke" },
         game: { command: process.execPath, args: [path.join(repoRoot, "fixtures/window-app/adapter.mjs"), application] },
         adapter: { port: 0, expectedAdapter: "cappy-window-fixture" },
-        presets: { window: { recorder: window, check: {} }, missing: { recorder: { ...window, title: "Another Title", waitMs: 1_000 } } },
+        presets: { window: { recorder: window, check: {} }, missing: { recorder: { ...window, title: "Another Title", waitMs: 5_000 } } },
         defaultPreset: "window",
       }),
     );
