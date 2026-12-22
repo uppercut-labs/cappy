@@ -154,7 +154,8 @@ const obsRecorderSchema = z
  * How a preset records its master (SPEC 12, 12.1). `obs` (the default) records
  * in real time through OBS. `movie` has the game render every frame offline at
  * a fixed frame rate; Cappy trims the frames to the operation and encodes the
- * master, so the timeline is exact.
+ * master, so the timeline is exact. `window` records one application window in
+ * real time on Apple silicon macOS, without OBS (SPEC 12.2).
  */
 export const recorderSchema = z.discriminatedUnion("kind", [
   obsRecorderSchema,
@@ -176,11 +177,25 @@ export const recorderSchema = z.discriminatedUnion("kind", [
      */
     launchArgs: z.array(z.string()).default([]),
   }),
+  z.strictObject({
+    kind: z.literal("window"),
+    /** The application's name or bundle identifier, whole and in any case. */
+    application: nonEmpty,
+    /** Text the window's title contains, when the application has several windows. */
+    title: nonEmpty.optional(),
+    /** How long to wait for the window once the game is ready. */
+    waitMs: z.int().min(0).max(3_600_000).default(10_000),
+    /** Frames per second of the master. */
+    fps: z.int().min(1).max(240).default(60),
+    /** Record the application's own sound. */
+    audio: z.boolean().default(true),
+  }),
 ]);
 export type RecorderConfig = z.output<typeof recorderSchema>;
 export type MovieRecorderConfig = Extract<RecorderConfig, { kind: "movie" }>;
 export type ObsRecorderConfig = Extract<RecorderConfig, { kind: "obs" }>;
 export type WindowTarget = NonNullable<ObsRecorderConfig["window"]>;
+export type WindowRecorderConfig = Extract<RecorderConfig, { kind: "window" }>;
 
 const derivativeSchema = z.strictObject({
   kind: z.enum(DERIVATIVE_KINDS),
@@ -226,8 +241,8 @@ const presetSchema = z
     if (camera !== undefined && (typeof camera !== "string" || camera.trim() === "")) {
       ctx.addIssue({ code: "custom", path: ["presentation", "camera"], message: "use an adapter-defined camera name" });
     }
-    if (preset.recorder?.kind === "movie" && preset.scene !== undefined) {
-      ctx.addIssue({ code: "custom", path: ["scene"], message: "scene is an OBS setting; a preset with the movie recorder does not use OBS" });
+    if ((preset.recorder?.kind === "movie" || preset.recorder?.kind === "window") && preset.scene !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["scene"], message: `scene is an OBS setting; a preset with the ${preset.recorder.kind} recorder does not use OBS` });
     }
     const seen = new Set<string>();
     preset.derivatives.forEach((derivative, index) => {

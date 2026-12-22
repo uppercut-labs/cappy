@@ -253,13 +253,15 @@ export const MANIFEST_SCHEMA_VERSION = 1;
  * events are shifted by `adapterOffsetMs`, and the true start lies up to
  * `uncertaintyMs` earlier. With the movie recorder (`movie_frames`), the
  * master's first frame is the operation's time zero and frame n starts at
- * n * 1000 / fps ms, so the offset and uncertainty are 0.
+ * n * 1000 / fps ms, so the offset and uncertainty are 0. With the window
+ * recorder (`window_first_frame`), times are milliseconds from the master's
+ * first frame, and the true time lies within `uncertaintyMs` either way.
  */
 export const captureSyncSchema = z.strictObject({
-  reference: z.enum(["obs_recording_confirmed", "movie_frames"]),
+  reference: z.enum(["obs_recording_confirmed", "movie_frames", "window_first_frame"]),
   adapterOffsetMs: z.number().nonnegative(),
   uncertaintyMs: z.number().nonnegative(),
-  /** movie_frames: the master's frame rate. */
+  /** movie_frames and window_first_frame: the master's frame rate. */
   fps: z.number().positive().optional(),
 });
 
@@ -358,6 +360,8 @@ export const manifestSchema = z
     }),
     tooling: z.strictObject({
       obs: toolVersionSchema.optional(),
+      /** The window recorder, with the window it recorded. */
+      window: toolVersionSchema.optional(),
       ffmpeg: toolVersionSchema.optional(),
       ffprobe: toolVersionSchema.optional(),
       preset: z.strictObject({ name: nonEmpty, fingerprint: sha256Schema }),
