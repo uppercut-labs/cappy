@@ -153,7 +153,7 @@ What happens:
 3. The master, `master.mp4`, is H.264 at a constant `fps`, tagged bt709, with AAC sound. Its size is the window's size in pixels when the recording started, at most 4096x2304.
 4. If the window closes in the middle, the capture fails with `WINDOW_NOT_FOUND`. A failed or cancelled capture keeps what was recorded until then as its master.
 
-`timing.sync` is `{ "reference": "window_first_frame", "adapterOffsetMs": …, "uncertaintyMs": …, "fps": 60 }`. Times count from the master's first frame, and the true time lies within `uncertaintyMs` either way: one frame, plus the error of comparing two clocks, which is usually well under a millisecond. The manifest's `tooling.window` names the window that was recorded.
+`timing.sync` is `{ "reference": "window_first_frame", "adapterOffsetMs": …, "uncertaintyMs": …, "fps": 60 }`. Times count from the master's first frame, and the true time lies within `uncertaintyMs` either way: one frame, plus the error of comparing two clocks, which is usually well under a millisecond. The time the game itself takes to show an event comes on top, as with OBS; it was two to three frames in our test application. The manifest's `tooling.window` names the window that was recorded.
 
 What the picture and the sound hold:
 
