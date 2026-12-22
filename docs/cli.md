@@ -77,7 +77,7 @@ Windows x64 only. Downloads the official portable release of OBS Studio that thi
 
 It goes into `.cappy-obs` in your home directory, or the folder named by the `CAPPY_OBS_HOME` environment variable, which later commands need too. Running the command again does nothing unless files are missing; then it installs them again and keeps the settings. To remove the portable OBS, delete that folder.
 
-The first capture may bring up a Windows Firewall question, because OBS listens for connections. You can refuse it: Cappy connects from the same computer only. A failed download or check installs nothing and reports `TOOL_FAILED`.
+After installing, the command starts this OBS once, hidden, and closes it again, to check that it works. Windows Firewall may ask about it then, because OBS listens for connections. You can refuse: Cappy connects from the same computer only. If OBS does not start, the command reports `OBS_UNREACHABLE` (exit 4) and names its log; the installed files stay. A failed download or check installs nothing and reports `TOOL_FAILED`.
 
 ## `cappy scenarios`
 
