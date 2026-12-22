@@ -10,7 +10,7 @@
 | `project` | yes | `{ "id", "name" }`. The ID ties sessions and captures to this project. |
 | `game` | yes | `{ "command", "args", "cwd", "env" }`. How to launch the game. Prefer absolute paths. `env` adds environment variables. |
 | `adapter` | no | `{ "host", "port", "requiredCapabilities", "expectedAdapter" }`. The host must be loopback; `port: 0` picks a free port. `expectedAdapter` is the adapter name the game must report (`cappy-godot` for the Godot addon); a launch that reaches another adapter fails with `ADAPTER_UNEXPECTED`. |
-| `obs` | for OBS capture | `{ "url", "passwordEnv", "scene", "switchScene", "portable" }`. Not needed when every capture uses the movie recorder. |
+| `obs` | for OBS capture | `{ "url", "passwordEnv", "scene", "switchScene", "portable" }`. Not needed when every capture uses the movie or window recorder. |
 | `tools` | no | `{ "ffmpeg", "ffprobe" }` paths when they are not on PATH. |
 | `workspace` | no | `{ "root" }` to move the managed `.cappy/` folder. |
 | `presets` | no | Named capture presets (below). |
@@ -101,6 +101,20 @@ A preset with `"recorder": { "kind": "movie", ... }` does not use OBS. The game 
 - The game's adapter must advertise `frame_exact`; the Godot addon does whenever Movie Maker is on.
 - The manifest's `movie` section holds the frame rate, frame count, the game's frames, and a SHA-256 per frame. Two runs of a deterministic scenario give identical hashes.
 - `record --capture` stays on OBS. Long renders may need a larger `timeouts.processMs` for the encode.
+
+## Window recorder (Apple silicon macOS, no OBS)
+
+A preset with `"recorder": { "kind": "window", ... }` records one application's window and that application's sound in real time, without OBS. It needs Apple silicon and macOS 14 or later.
+
+```json
+"window": { "recorder": { "kind": "window", "application": "PPSSPP" }, "check": {} }
+```
+
+- `application` is the application's whole name or bundle identifier, in any case. `title` is text the window's title contains. `waitMs` (10000) is how long to wait for the window once the game is ready. `fps` defaults to 60 and `audio` to true.
+- macOS must allow the application Cappy runs in (the terminal or editor) under System Settings, Privacy & Security, Screen & System Audio Recording. The user grants it and restarts that application. `cappy doctor` reports it as `recorder.window` without opening a prompt.
+- The master holds the whole window, title bar included, at the window's size in pixels. Launch the game borderless for a picture of the game alone. Other windows may cover it, but it must stay on the current desktop and on one display.
+- The sound of other programs started from the same terminal session is recorded too.
+- A failed or cancelled capture keeps what was recorded as its master. `record --capture` stays on OBS.
 
 ## Builds
 

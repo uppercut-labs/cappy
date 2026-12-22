@@ -13,7 +13,7 @@ Help the user reach one verified capture (or one verified replay, if they have n
 
 - `doctor`, `scenarios`, `run --no-capture`, `replay --no-capture`, `timeline export` to standard output, and `clean --dry-run` only read or play back. Run them freely.
 - A preset whose recorder is `movie` renders offline into the capture and never records the screen; it still launches the game in a window.
-- `run`, `replay` (with capture), `record --capture`, `compare-builds`, and `batch` record the screen through OBS unless the preset uses the movie recorder. Confirm the scene shows only what the user intends before the first one.
+- `run`, `replay` (with capture), `record --capture`, `compare-builds`, and `batch` record the screen through OBS unless the preset uses the movie recorder or, on Apple silicon macOS, the window recorder, which records one named window. Confirm the scene or window shows only what the user intends before the first one.
 - `clean` without `--dry-run` deletes files. Show the dry-run result and get approval first.
 - Never create, edit, or switch OBS scenes, profiles, or settings for the user yourself. Cappy changes the user's OBS only when a preset asks: `recorder.window` points the scene's one window source at the game, and `recorder.managed` adds a scene with two inputs, switches to it, and mutes other sound during the capture. Tell the user before adding `managed` to a preset that uses their own OBS.
 - Never write the OBS WebSocket password into `cappy.config.json`, a script, a log, or a commit. It lives only in the environment variable that `obs.passwordEnv` names. Do not print its value.
@@ -75,7 +75,7 @@ Start small and add presets later:
 - Add `.cappy/` to the project's `.gitignore`; `doctor` warns until it is ignored.
 - `adapter.requiredCapabilities` (for example `["scenarios"]`) makes every command that launches the game fail with `CAPABILITY_MISSING` until the game advertises that capability. Leave it out while the game is still being wired up.
 
-Presets, event-anchored clips, presentation (slow motion, named cameras), the offline movie recorder, named builds, and build environments are in [the configuration reference](references/configuration.md).
+Presets, event-anchored clips, presentation (slow motion, named cameras), the offline movie recorder, the macOS window recorder, named builds, and build environments are in [the configuration reference](references/configuration.md).
 
 ### 4. Check, then explore
 

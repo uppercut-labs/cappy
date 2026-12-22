@@ -2,7 +2,7 @@
 
 <img src="assets/brand/cappy.svg" width="260" alt="Cappy, a movie camera mascot wearing a purple cap beside a purple C">
 
-Cappy is a local developer system for reproducible game capture: authored scenarios, replayable freeform sessions, OBS recording or frame-exact offline rendering, FFmpeg derivatives, and verifiable capture manifests.
+Cappy is a local developer system for reproducible game capture: authored scenarios, replayable freeform sessions, OBS recording, macOS window recording, or frame-exact offline rendering, FFmpeg derivatives, and verifiable capture manifests.
 
 Maintained and published by Uppercut Labs. Created and maintained by Devin Thomas; licensed under MIT.
 
@@ -116,6 +116,7 @@ Opt-in smoke tests against real tools:
 CAPPY_REAL_TOOLS=1 npm test                          # FFmpeg/ffprobe and Godot 4.x on PATH
 CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 npm test      # also Godot Movie Maker under the movie recorder (needs a desktop session)
 CAPPY_OBS_SMOKE=1 CAPPY_OBS_SCENE=Capture npm test   # a running OBS with WebSocket enabled
+CAPPY_WINDOW_SMOKE=1 npm test                        # the window recorder: Apple silicon macOS, Xcode, Screen Recording allowed; opens a window
 npm run model:check                                  # validate docs/system-model.dot (Graphviz via WebAssembly)
 ```
 
@@ -170,6 +171,7 @@ Cappy footage. Generated Blender scenes and intermediate frames stay out of Git.
 | `@uppercut-labs/cappy-internal-protocol` | Private versioned loopback WebSocket protocol, schemas, negotiation, operation state, and heartbeats. |
 | `@uppercut-labs/cappy-fixture-adapter-simulator` (`fixtures/`) | Private deterministic protocol-speaking acceptance fixture. |
 | `@uppercut-labs/cappy-internal-obs` | Private OBS WebSocket v5 client and recorder. |
+| `@uppercut-labs/cappy-internal-window` | Private macOS window recorder: the Swift program in `native/` and the client that drives it. |
 | `@uppercut-labs/cappy-internal-media` | Private FFmpeg/ffprobe discovery, derivatives, event anchors, and capture comparison. |
 | `@uppercut-labs/cappy-internal-cli` | Private CLI implementation used to build the public executable. |
 | `@uppercut-labs/cappy-fixture-fake-obs` (`fixtures/`) | Private fake OBS WebSocket v5 server for automated tests. |
