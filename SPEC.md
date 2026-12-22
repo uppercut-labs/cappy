@@ -1151,7 +1151,8 @@ Prepare a manually initiated release workflow with an approval gate and a
 runbook. Before enabling publication, verify current npm/GitHub requirements
 from their official documentation, organization rights, and authentication
 availability. Prefer supported trusted publishing; keep any required bootstrap
-or credential configuration explicit and never commit tokens.
+or credential configuration explicit and never commit tokens. (Superseded by
+ADR-033: releases publish through trusted publishing with no approval gate.)
 
 Publication must select only the public package, validate that tag, manifest,
 and CLI versions match, and publish the exact tested tarball. Retain its checksum
