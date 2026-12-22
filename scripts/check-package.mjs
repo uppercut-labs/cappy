@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import console from "node:console";
+import { constants } from "node:fs";
 import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -9,6 +10,7 @@ import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { runProcess } from "@uppercut-labs/cappy-internal-core";
+import { RECORDER_NAME, recorderProblem, sourceHash } from "./window-recorder.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const packageDir = path.join(root, "packages/cappy");
@@ -126,6 +128,8 @@ try {
   for (const member of required) {
     assert(members.includes(member), `tarball is missing ${member}`);
   }
+  const recorder = `native/window-recorder/${RECORDER_NAME}`;
+  assert(members.includes("package/native/window-recorder/main.swift"), "tarball is missing the window recorder's sources");
 
   // Published files may link to Cappy's own public repository and nothing else,
   // so a stale or unrelated repository never ships. The CLI also names the one
@@ -152,6 +156,11 @@ try {
   const adapterSource = await readFile(path.join(unpacked, "package/addons/cappy/cappy_adapter.gd"), "utf8");
   const adapterVersion = /^const ADAPTER_VERSION(?:\s*:=|\s*:\s*String\s*=)\s*"([^"]*)"\s*$/m.exec(adapterSource)?.[1];
   assert(adapterVersion === packedVersion, `addons/cappy/cappy_adapter.gd ADAPTER_VERSION ${adapterVersion} does not match package version ${packedVersion}`);
+
+  // The macOS window recorder is a built program, so a tarball packed on any platform must carry the one
+  // that was built from the sources beside it.
+  const problem = recorderProblem(path.join(unpacked, "package", recorder), path.join(unpacked, "package/native/window-recorder"));
+  assert(problem === undefined, `the tarball cannot ship: ${problem}, then build the distribution again`);
 
   const digest = createHash("sha256").update(await readFile(tarball)).digest("hex");
   const installRoot = path.join(scratch, "consumer");
@@ -190,6 +199,21 @@ try {
   const version = await runCli(projectLauncher, ["--version"], installRoot);
   assert(version.code === 0 && version.stdout.trim() === installedPackage.version, "installed local cappy --version does not match the package version");
   await checked(process.execPath, [path.join(root, "scripts/check-mcp-package.mjs"), projectPackageLauncher], { cwd: installRoot });
+
+  // Windows keeps no executable bit, so what a Windows pack does to it shows only on the other platforms.
+  const installedRecorder = path.join(installRoot, "node_modules/@uppercut-labs/cappy", recorder);
+  let windowRecorder = "matches its sources";
+  if (process.platform !== "win32") {
+    await access(installedRecorder, constants.X_OK).catch((cause) => {
+      throw new Error(`the installed window recorder is not executable; pack the release on macOS or Linux: ${installedRecorder}`, { cause });
+    });
+    windowRecorder += ", executable";
+  }
+  if (process.platform === "darwin" && process.arch === "arm64") {
+    const answer = jsonResult((await checked(installedRecorder, ["version"])).stdout, "window recorder version");
+    assert(answer.kind === "version" && answer.sourceSha256 === sourceHash(), `the installed window recorder reports other sources: ${JSON.stringify(answer)}`);
+    windowRecorder += ", answers its version";
+  }
 
   const empty = path.join(scratch, "empty-project");
   await mkdir(empty, { recursive: true });
@@ -291,6 +315,7 @@ try {
     files: members.length,
     skillAndAddon: "present",
     addonVersion: "matches package",
+    windowRecorder,
     otherRepositoryReferences: "none",
     normalInstall: "passed",
     globalInstall: "passed",

@@ -11,6 +11,7 @@
     "dist/cappy.js",
     ".agents/skills/cappy/",
     "addons/cappy/",
+    "native/window-recorder/",
     "README.md",
     "LICENSE"
   ],
