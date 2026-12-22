@@ -7,7 +7,7 @@ Write it with the npm package `@uppercut-labs/cappy-adapter`, which implements t
 ## Install
 
 ```bash
-npm install --save-dev @uppercut-labs/cappy @uppercut-labs/cappy-adapter@1.1.0
+npm install --save-dev @uppercut-labs/cappy @uppercut-labs/cappy-adapter@1.1.2
 ```
 
 The adapter package needs Node.js 22 or newer and has no dependencies of its own. Its README, in `node_modules/@uppercut-labs/cappy-adapter/`, is the full API reference.
@@ -77,7 +77,7 @@ This adapter launches a Node game from `game.mjs` beside it. The game receives t
 - Event names start with a letter and use letters, digits, `_`, `.`, `:`, and `-`. Put extra values in the event's payload, the third argument; Cappy refuses unknown message fields.
 - For freeform recording and replay, add `startRecording` and `prepareReplay` to the handler and the `freeform_recording` and `replay` capabilities. Add `deterministic_replay` only if a replay reproduces the same events.
 
-For the 1.1 kit, install `@uppercut-labs/cappy-adapter@1.1.0` alongside Cappy.
+Use `@uppercut-labs/cappy-adapter` 1.1.2 or newer. On Windows, 1.1.0 could leave the game's processes running after a capture stopped.
 
 ## Point Cappy at it
 

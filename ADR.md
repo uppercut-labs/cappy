@@ -338,3 +338,24 @@ requires an assembled-preview approval before final export.
 **Rationale:** Projects had already connected emulated games, a native-engine template, offline frame renderers, and a tool this way, each with a hand-rolled copy of the protocol, while the repository listed Godot as the only adapter. Per-engine adapters inside this repository would repeat the handshake and operation rules once per engine; a script on a shared client keeps those rules in one place and leaves each project only the part that is about its game. Running the example in the test suite makes the published client and this controller a tested pair, so neither can change a message the other depends on without a failing test. Launch scripts name their adapter, so the expected-adapter check stops a wrong command or path from capturing the wrong game.
 
 **Consequences:** `adapters/` lists two routes, the Godot addon and Node adapters. The example exercises scenarios, freeform recording and replay, and the movie recorder, so it must keep working with every protocol change. A change to the protocol that the published client cannot speak needs a client release first. Adapters that live inside an engine or an emulator without a scripting route stay in [Ideas.md](Ideas.md).
+
+## ADR-033 - Releases publish to npm from a GitHub release through trusted publishing
+
+**Status:** Accepted (2026-12-22). Supersedes the protected `npm-production`
+environment, the `CAPPY_NPM_PUBLISH_ENABLED` variable and the gated publish job
+described in the release runbook before 1.0.4.
+
+**Decision:** A release is built, tested and checked on the maintainer's machine.
+Publishing the GitHub release with the tarball attached starts
+`.github/workflows/publish.yml`, which uploads that tarball to npm through trusted
+publishing. No npm token exists and no approval step sits between the release and
+npm. The workflow runs no package code and publishes without a provenance
+statement, since it does not build the tarball. The `release.yml` workflow keeps
+only the preparation job.
+
+**Rationale:** npm is ending token publishing, and trusted publishing works only
+from hosted CI runners. Publishing the release is already the owner's release
+decision, so a second approval added delay without adding a check.
+
+**Consequences:** The tarball is the exact bytes that were tested. Releases carry no
+npm provenance. The trusted publisher must name `publish.yml` with no environment.

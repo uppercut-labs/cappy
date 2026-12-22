@@ -5,7 +5,7 @@ A Node adapter connects anything that is not a Godot game to Cappy: a game runni
 The protocol part comes from the npm package `@uppercut-labs/cappy-adapter`: the handshake, the heartbeat, the scenario registry, the operation state Cappy checks, replay payload handoffs, and a child-process runner that stops what it started. You write the handler that runs the game.
 
 ```bash
-npm install --save-dev @uppercut-labs/cappy @uppercut-labs/cappy-adapter@1.1.0
+npm install --save-dev @uppercut-labs/cappy @uppercut-labs/cappy-adapter@1.1.2
 ```
 
 It needs Node.js 22 or newer; Cappy itself needs 24.
