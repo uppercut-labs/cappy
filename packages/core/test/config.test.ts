@@ -263,3 +263,26 @@ describe("cappy.config.example.json", () => {
     expect(parsed.value.presets["background"]?.recorder).toMatchObject({ kind: "movie", fps: 30 });
   });
 });
+
+describe("preset check", () => {
+  const checkOf = (check: unknown) => {
+    const result = parseConfig({ ...minimal, presets: { a: check === undefined ? {} : { check } } });
+    return result.ok ? result.value.presets["a"]?.check : result.error.code;
+  };
+
+  it("stays absent when a preset has none, so older configurations keep their preset", () => {
+    expect(checkOf(undefined)).toBeUndefined();
+    expect(parseConfig({ ...minimal, presets: { a: {} } })).toMatchObject({ ok: true, value: { presets: { a: { derivatives: [] } } } });
+  });
+
+  it("turns every check on unless it is false, with a 5 s frozen limit", () => {
+    expect(checkOf({})).toEqual({ black: true, frozen: { maxMs: 5_000 }, sound: true });
+    expect(checkOf({ frozen: {} })).toEqual({ black: true, frozen: { maxMs: 5_000 }, sound: true });
+    expect(checkOf({ black: false, frozen: false, sound: false })).toEqual({ black: false, frozen: false, sound: false });
+    expect(checkOf({ frozen: { maxMs: 12_000 } })).toMatchObject({ frozen: { maxMs: 12_000 } });
+  });
+
+  it.each([{ frozen: true }, { frozen: { maxMs: 0 } }, { frozen: { maxMs: 1.5 } }, { black: "no" }, { silent: false }, false])("rejects %j", (check) => {
+    expect(checkOf(check)).toBe("CONFIG_INVALID");
+  });
+});

@@ -138,6 +138,21 @@ const derivativeSchema = z.strictObject({
   options: z.record(z.string(), z.unknown()).default({}),
 });
 
+/** How long the picture may stand still unless a preset says otherwise. */
+export const DEFAULT_FROZEN_MAX_MS: 5000 = 5_000;
+
+/**
+ * The finished-video check of a preset (SPEC 30). Writing the key makes every
+ * check that is not `false` fail the capture.
+ */
+const videoCheckRulesSchema = z.strictObject({
+  black: z.boolean().default(true),
+  frozen: z
+    .union([z.literal(false), z.strictObject({ maxMs: z.int().positive().default(DEFAULT_FROZEN_MAX_MS) })])
+    .default({ maxMs: DEFAULT_FROZEN_MAX_MS }),
+  sound: z.boolean().default(true),
+});
+
 const presetSchema = z
   .strictObject({
     scene: nonEmpty.optional(),
@@ -147,6 +162,8 @@ const presetSchema = z
     presentation: z.record(z.string(), z.unknown()).default({}),
     /** How the master is recorded; OBS when absent. */
     recorder: recorderSchema.optional(),
+    /** Absent: only a black master fails, and a frozen or silent one warns. */
+    check: videoCheckRulesSchema.optional(),
   })
   .superRefine((preset, ctx) => {
     const { timeScale, camera } = preset.presentation;
