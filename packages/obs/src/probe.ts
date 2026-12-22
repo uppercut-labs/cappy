@@ -1,4 +1,4 @@
-import { type CappyConfig, type CappyError, type Result, cappyError, err, ok } from "@uppercut-labs/cappy-internal-core";
+import { type CappyConfig, type CappyError, type CapturePreset, type RecorderConfig, type Result, cappyError, err, ok, recorderOf } from "@uppercut-labs/cappy-internal-core";
 import { ObsClient } from "./client.js";
 
 export interface ObsProbe {
@@ -8,12 +8,15 @@ export interface ObsProbe {
   readonly currentScene?: string;
 }
 
+/** Where OBS listens and the environment variable that holds its password. */
+export type ObsAddress = Pick<NonNullable<CappyConfig["obs"]>, "url" | "passwordEnv">;
+
 /**
  * Read the OBS password from the environment variable named in config.
  * The value never leaves this function except to authenticate.
  */
 export function resolveObsPassword(
-  obs: NonNullable<CappyConfig["obs"]>,
+  obs: ObsAddress,
   env: NodeJS.ProcessEnv,
 ): Result<string | undefined> {
   if (obs.passwordEnv === undefined) {
@@ -33,7 +36,7 @@ export function resolveObsPassword(
 
 /** Connect to OBS, read versions and scenes, and disconnect. Never mutates OBS. */
 export async function probeObs(
-  obs: NonNullable<CappyConfig["obs"]>,
+  obs: ObsAddress,
   options: { env: NodeJS.ProcessEnv; timeoutMs: number },
 ): Promise<Result<ObsProbe>> {
   const password = resolveObsPassword(obs, options.env);
@@ -74,14 +77,21 @@ export async function probeObs(
   }
 }
 
-/** Scenes the project config expects OBS to provide. */
+function isManaged(preset: Pick<CapturePreset, "recorder">): boolean {
+  const recorder: RecorderConfig = recorderOf(preset);
+  return recorder.kind === "obs" && recorder.managed === true;
+}
+
+/** Scenes the project config expects OBS to provide. Cappy creates the scenes of managed presets itself. */
 export function expectedScenes(config: Pick<CappyConfig, "obs" | "presets">): string[] {
   const scenes = new Set<string>();
-  if (config.obs?.scene !== undefined) {
+  const presets: readonly CapturePreset[] = Object.values(config.presets);
+  const obsPresets: readonly CapturePreset[] = presets.filter((preset: CapturePreset): boolean => recorderOf(preset).kind === "obs");
+  if (config.obs?.scene !== undefined && (obsPresets.length === 0 || !obsPresets.every(isManaged))) {
     scenes.add(config.obs.scene);
   }
-  for (const preset of Object.values(config.presets)) {
-    if (preset.scene !== undefined) {
+  for (const preset of presets) {
+    if (preset.scene !== undefined && !isManaged(preset)) {
       scenes.add(preset.scene);
     }
   }
