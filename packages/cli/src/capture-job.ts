@@ -14,6 +14,7 @@ import {
   type Result,
   type ScenarioParameters,
   type TimelineEvent,
+  type VideoCheck,
   canTransition,
   cappyError,
   commandFailure,
@@ -22,7 +23,17 @@ import {
   newId,
   recorderOf,
 } from "@uppercut-labs/cappy-internal-core";
-import { type ToolInfo, expandDerivative, locateTool, probeMedia, produceDerivative, validateDerivatives } from "@uppercut-labs/cappy-internal-media";
+import {
+  type ToolInfo,
+  type VideoJudgement,
+  checkVideo,
+  expandDerivative,
+  isVideoCheckOn,
+  locateTool,
+  probeMedia,
+  produceDerivative,
+  validateDerivatives,
+} from "@uppercut-labs/cappy-internal-media";
 import type { ObsRecorder, RecordingStarted } from "@uppercut-labs/cappy-internal-obs";
 import type { AdapterConnection, AdapterOperation, OperationOutcome } from "@uppercut-labs/cappy-internal-protocol";
 import { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
@@ -150,8 +161,8 @@ export async function preflightCapture(
     return derivativeOptions;
   }
   const tools: { ffmpeg?: ToolInfo; ffprobe?: ToolInfo } = {};
-  // The movie recorder encodes the master itself, so it always needs FFmpeg.
-  const needsFfmpeg: boolean = preset.derivatives.length > 0 || recorderConfig.kind === "movie";
+  // The movie recorder encodes the master itself, and the finished-video check decodes it.
+  const needsFfmpeg: boolean = preset.derivatives.length > 0 || recorderConfig.kind === "movie" || isVideoCheckOn(preset.check);
   for (const tool of needsFfmpeg ? (["ffprobe", "ffmpeg"] as const) : (["ffprobe"] as const)) {
     const located = await locateTool(tool, config.tools, { projectDir, env: context.env });
     if (!located.ok) {
@@ -266,6 +277,7 @@ export async function executeCapture(
   let timeline: TimelineEvent[] = [];
   let sync: CaptureSync | undefined;
   let movie: MovieRecording | undefined;
+  let videoCheck: VideoCheck | undefined;
   let movieCapture: MovieCapture | undefined;
   let captured: CapturePlan | undefined;
   let take: number | undefined;
@@ -334,6 +346,7 @@ export async function executeCapture(
     },
     artifacts,
     ...(movie === undefined ? {} : { movie }),
+    ...(videoCheck === undefined ? {} : { videoCheck }),
     result: { warnings, checks, ...(error === undefined ? {} : { error: { code: error.code, message: error.message } }) },
   });
 
@@ -593,6 +606,26 @@ export async function executeCapture(
     }
 
     const masterHost: string = workspace.managed(master.path)?.hostPath ?? "";
+    // The finished-video check (SPEC 30), before anything is made from the master.
+    const checked: Result<VideoJudgement | undefined> = await checkVideo(
+      setup.preset.check,
+      { ffmpeg: setup.tools.ffmpeg?.path ?? "ffmpeg", ffprobe: setup.tools.ffprobe?.path ?? "ffprobe" },
+      masterHost,
+      config.timeouts.processMs,
+    );
+    if (!checked.ok) {
+      checks.push({ name: "video.check", passed: false, detail: checked.error.message });
+      return await fail(checked.error);
+    }
+    if (checked.value !== undefined) {
+      videoCheck = checked.value.report;
+      checks.push(...checked.value.checks);
+      warnings.push(...checked.value.warnings);
+      log.record("video.checked", { black: videoCheck.black.verdict, frozen: videoCheck.frozen.verdict, sound: videoCheck.sound.verdict });
+      if (checked.value.failure !== undefined) {
+        return await fail(checked.value.failure);
+      }
+    }
     const timing = {
       timeline,
       ...(masterDurationMs === undefined ? {} : { masterDurationMs }),
