@@ -5,6 +5,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { CAPPY_VERSION, type CommandResult, cappyError, commandFailure, commandSuccess, loadConfig, newCorrelationId, serializeCommandResult } from "@uppercut-labs/cappy-internal-core";
 import { ManagedWorkspace, resolveWorkspaceRoot } from "@uppercut-labs/cappy-internal-workspace";
 import { z } from "zod";
+import { addon } from "./commands/addon.js";
 import { clean } from "./commands/clean.js";
 import { compare } from "./commands/compare.js";
 import { compareBuilds } from "./commands/compare-builds.js";
@@ -157,9 +158,17 @@ export function createLocalMcp(options: LocalMcpOptions): LocalMcp {
 
   const annotations = (readOnlyHint = false, destructiveHint = false, openWorldHint = true) => ({ readOnlyHint, destructiveHint, idempotentHint: readOnlyHint, openWorldHint });
   server.registerTool("cappy_doctor", {
-    description: "Check this project's configuration, game, workspace, FFmpeg, and OBS. May initialize the managed workspace; does not launch the game or capture.",
+    description: "Check this project's configuration, game, Godot addon and file hashes, workspace, FFmpeg, and OBS. May initialize the managed workspace; does not launch the game or capture.",
     inputSchema: z.object({}).strict(), annotations: annotations(),
   }, (_input, extra) => execute("doctor", doctor, {}, [], extra.signal));
+  server.registerTool("cappy_addon_install", {
+    description: "Install or update the shipped Godot addon and its lock file. Replaces managed addon files. Target defaults to the configured project; an optional path must stay inside it.",
+    inputSchema: z.object({ path: name.optional() }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  }, ({ path }, extra) => execute(
+    "addon", (context: CommandContext): ReturnType<typeof addon> => addon(context, true), {},
+    path === undefined ? ["install"] : ["install", path], extra.signal,
+  ));
   server.registerTool("cappy_scenarios", {
     description: "Launch the configured local game, list its adapter's authored scenarios, then close the game. Records nothing.",
     inputSchema: z.object({ build: name.optional() }).strict(), annotations: annotations(),
@@ -169,15 +178,15 @@ export function createLocalMcp(options: LocalMcpOptions): LocalMcp {
     inputSchema: z.object({ kind: z.enum(["capture", "session", "comparison", "log"]).optional() }).strict(), annotations: annotations(true, false, false),
   }, (input, extra) => execute("inventory", inventory, input, [], extra.signal));
   server.registerTool("cappy_run", {
-    description: "Capture an authored scenario using the configured local game and OBS; create derivatives and a manifest. Use cappy_scenarios to discover scenario IDs.",
-    inputSchema: z.object({ scenario: name, parameters, ...captureOptions }).strict(), annotations: annotations(),
+    description: "Capture an authored scenario using the configured local game and the preset's recorder (OBS, or the offline movie recorder); create derivatives and a manifest. Set noCapture to run the scenario and store its timeline without video. Use cappy_scenarios to discover scenario IDs.",
+    inputSchema: z.object({ scenario: name, parameters, noCapture: z.boolean().optional(), ...captureOptions }).strict(), annotations: annotations(),
   }, ({ scenario, ...input }, extra) => execute("run", run, input, [scenario], extra.signal));
   server.registerTool("cappy_record", {
     description: "Launch the game and record a replayable freeform session for a bounded duration (0.001 to 3600 seconds). Set capture to also create an OBS master. Cancel the request to abort.",
     inputSchema: z.object({ durationSeconds: z.number().min(0.001).max(3600), capture: z.boolean().optional(), build: name.optional(), preset: name.optional() }).strict(), annotations: annotations(),
   }, (input, extra) => execute("record", record, input, [], extra.signal));
   server.registerTool("cappy_replay", {
-    description: "Replay a stored session in the local game and capture it through OBS, or set noCapture to verify playback without video.",
+    description: "Replay a stored session in the local game and capture it with the preset's recorder (OBS, or the offline movie recorder), or set noCapture to verify playback without video.",
     inputSchema: z.object({ sessionId: name, noCapture: z.boolean().optional(), ...captureOptions }).strict(), annotations: annotations(),
   }, ({ sessionId, ...input }, extra) => execute("replay", replay, input, [sessionId], extra.signal));
   server.registerTool("cappy_compare", {

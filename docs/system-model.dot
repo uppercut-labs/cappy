@@ -5,19 +5,20 @@ digraph Cappy {
 
   developer [label="Developer / Agent"];
   distribution [label="Public npm Package\n@uppercut-labs/cappy\n(cappy executable)"];
-  cli [label="Cappy CLI\ndoctor / scenarios / run / record / replay\nclean / compare / compare-builds\ntimeline export\nHuman + JSON modes"];
+  cli [label="Cappy CLI\ndoctor / scenarios / run / record / replay\nclean / compare / compare-builds / batch\ntimeline export\nHuman + JSON modes"];
   core [label="Cappy Controller\ncapture job state machine"];
-  config [label="Project Config\ncappy.config.json (source-controlled)\npresets + named builds"];
+  config [label="Project Config\ncappy.config.json (source-controlled)\npresets + recorders + named builds + env"];
   secrets [label="Environment\nOBS password (never stored)"];
   workspace [label="Managed Workspace\n.cappy/ or external root\nownership registry + retired takes"];
   sessions [label="Sessions\nsession.json + replay.bin + timeline.json"];
   logs [label="Correlated Logs + Run Locks\nlogs/, cache/running/"];
   protocol [label="Versioned Loopback\nWebSocket Protocol\n(session token)"];
-  adapter [label="Game Adapter\n(capability owner)\ne.g. Godot addon"];
+  adapter [label="Game Adapter\n(capability owner)\nGodot addon, or a Node adapter script"];
   game [label="Instrumented Game"];
   replay [label="Opaque Replay Payload"];
   timeline [label="Timeline\non the master clock"];
-  obs [label="OBS\nRecorder"];
+  obs [label="OBS\nReal-time recorder (default)"];
+  movie [label="Movie Recorder\noffline frames, trimmed to the operation\nper-frame SHA-256, encoded master"];
   ffmpeg [label="FFmpeg / ffprobe"];
   artifacts [label="Capture\nmaster + derivatives + manifest"];
   comparisons [label="Comparison\ntriptych + scores + worst frames\n+ timeline diff + gates + manifest"];
@@ -51,6 +52,10 @@ digraph Cappy {
 
   core -> obs [label="start / stop / verify"];
   obs -> artifacts [label="master (moved in, hashed)"];
+  game -> movie [label="numbered PNG frames\n(frame_exact adapter)"];
+  core -> movie [label="launch args + frame range"];
+  movie -> ffmpeg [label="hash / encode"];
+  movie -> artifacts [label="frame-exact master\n(+ lossless sequence)"];
 
   core -> ffmpeg [label="probe / derive"];
   artifacts -> ffmpeg [label="master input"];

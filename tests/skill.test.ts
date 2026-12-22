@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile as readRaw, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -72,6 +73,25 @@ describe("cappy skill package", () => {
   it("ships agent metadata and a README", () => {
     expect(existsSync(path.join(skillDir, "agents/openai.yaml"))).toBe(true);
     expect(existsSync(path.join(skillDir, "README.md"))).toBe(true);
+  });
+
+  it("declares every reference in dvn.json with the git blob hash of the file as it is", async () => {
+    // A git blob hash is the SHA-1 of "blob <byte length>\0" followed by the content.
+    const blobHash = (text: string): string => {
+      const content: Buffer<ArrayBuffer> = Buffer.from(text, "utf8");
+      return createHash("sha1").update(`blob ${content.length}\0`).update(content).digest("hex");
+    };
+    const manifest = JSON.parse(await readFile(path.join(skillDir, "dvn.json"), "utf8")) as {
+      skillBlobSha: string;
+      resources: { path: string; gitBlobSha: string }[];
+    };
+    const documents: Map<string, string> = await skillDocuments();
+    expect(manifest.skillBlobSha).toBe(blobHash(documents.get("SKILL.md") ?? ""));
+    const references: string[] = [...documents.keys()].filter((name: string) => name.startsWith("references/")).sort();
+    expect(manifest.resources.map((resource) => resource.path).sort()).toEqual(references);
+    for (const resource of manifest.resources) {
+      expect(resource.gitBlobSha, resource.path).toBe(blobHash(documents.get(resource.path) ?? ""));
+    }
   });
 
   it("links only to files inside the skill, so it works when copied on its own", async () => {
@@ -187,7 +207,7 @@ describe("cappy skill matches the Godot addon", () => {
 
   it("names the addon's release-build setting as the addon reads it", async () => {
     const adapter = await readFile(path.join(addonDir, "cappy_adapter.gd"), "utf8");
-    const setting = /const ALLOW_RELEASE_SETTING := "([^"]+)"/.exec(adapter)?.[1];
+    const setting = /const ALLOW_RELEASE_SETTING(?:\s*:=|\s*:\s*String\s*=)\s*"([^"]+)"/.exec(adapter)?.[1];
     expect(setting).toBeDefined();
     const [section, key] = (setting ?? "").split("/");
     const guide = (await skillDocuments()).get("references/godot-adapter.md") ?? "";
@@ -197,11 +217,10 @@ describe("cappy skill matches the Godot addon", () => {
 
   it("lists the addon's files as they are", async () => {
     const guide = (await skillDocuments()).get("references/godot-adapter.md") ?? "";
-    const files = (await readdir(addonDir)).filter((file) => !file.endsWith(".uid")).sort();
-    expect(guide).toContain(`It is ${files.length === 4 ? "four" : String(files.length)} files`);
-    for (const file of files) {
-      expect(guide).toContain(`\`${file}\``);
-    }
+    const files: string[] = (await readdir(addonDir)).filter((file: string): boolean => !file.endsWith(".uid"));
+    const list: string = /^The shipped files are (.+)$/m.exec(guide)?.[1] ?? "";
+    const documented: string[] = [...list.matchAll(/`([^`]+)`/g)].map((match: RegExpExecArray): string => match[1] ?? "");
+    expect(documented.sort()).toEqual([...files, "LICENSE"].sort());
   });
 });
 

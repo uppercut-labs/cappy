@@ -19,6 +19,8 @@ export const LOOPBACK_HOSTS = ["127.0.0.1", "::1", "localhost"] as const;
 /** Environment variables a launched game reads to find and authenticate to Cappy. */
 export const ENDPOINT_ENV = "CAPPY_ENDPOINT";
 export const TOKEN_ENV = "CAPPY_SESSION_TOKEN";
+/** Set only for the movie recorder: the fixed frame rate the game renders at (SPEC 12.1). */
+export const FRAME_RATE_ENV = "CAPPY_FRAME_RATE" as const;
 
 export interface AdapterServerOptions {
   /** Loopback host to bind. Defaults to 127.0.0.1; anything else is refused. */
@@ -29,6 +31,8 @@ export interface AdapterServerOptions {
   readonly token?: string;
   /** Capabilities the adapter must advertise for the handshake to succeed. */
   readonly requiredCapabilities?: readonly string[];
+  /** The adapter name the handshake must report. Any adapter is accepted when omitted. */
+  readonly expectedAdapter?: string;
   readonly handshakeTimeoutMs?: number;
   readonly heartbeat?: HeartbeatOptions;
   readonly controller?: AdapterIdentity;
@@ -219,6 +223,18 @@ export class AdapterServer {
             OPERATION,
             { details: { adapter: hello.data.protocol, supported: SUPPORTED_PROTOCOL }, retryable: false },
           ),
+        );
+        return;
+      }
+
+      const expected: string | undefined = this.options.expectedAdapter;
+      if (expected !== undefined && hello.data.adapter.name !== expected) {
+        this.fail(
+          socket,
+          cappyError("ADAPTER_UNEXPECTED", `adapter "${hello.data.adapter.name}" connected, but the project expects "${expected}"`, OPERATION, {
+            details: { expected, connected: hello.data.adapter.name },
+            retryable: false,
+          }),
         );
         return;
       }

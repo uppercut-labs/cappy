@@ -8,7 +8,7 @@ The second batch is verified end to end with real OBS, FFmpeg, and Godot on both
 
 ## Scope
 
-On each of macOS and Windows (Titan, portable OBS), with the Godot demo:
+On each of macOS and Windows (portable OBS), with the Godot demo:
 
 - an `"every"` clip preset over `BOUNCE` events;
 - `compare-builds` between the base build and the demo variant, with gates;
@@ -41,7 +41,7 @@ Completed 2026-09-25 (America/Chicago). Evidence per host is in `docs/acceptance
   - `compare-builds orb_launch base b -pa power=4 --min-ssim 0.999` produced two captures and a comparison that regressed (`failedGates: ["minSsim"]`, mean SSIM 0.9971), because the variant draws a larger green orb. The worst-frame stills show exactly that. Without gates it succeeds.
   - A WebVTT export of the capture was read by FFmpeg (10 of 10 cues).
   - A half-speed, close-camera replay has the same 13 events over twice the span, with matching `simT`, and comparing it with the normal-speed replay warns about the presentation.
-- **Windows, run separately on Titan with the portable OBS and headless Godot.** The same flow passed and is recorded separately. Titan's OBS scene is a color source, so `compare-builds` there proves the pipeline (builds `0.1.0` and `0.1.0+b`, `succeeded`), and the visual-regression check is recorded as verified on macOS only.
+- **Windows, run separately on Windows 11 with portable OBS and headless Godot.** The same flow passed and is recorded separately. The Windows OBS scene is a color source, so `compare-builds` there proves the pipeline (builds `0.1.0` and `0.1.0+b`, `succeeded`), and the visual-regression check is recorded as verified on macOS only.
 - **Full suites with the real-tool switches:**
   - macOS: 302 passed (every real tool, including OBS); `npm test`: 284 passed, 18 skipped.
   - Windows: 300 passed, 2 skipped (the POSIX-only signal tests); `npx vitest run`: 282 passed, 20 skipped.

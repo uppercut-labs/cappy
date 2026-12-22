@@ -95,7 +95,9 @@ async function waitForSession(project, timeoutMs) {
 try {
   if (tarball === undefined) {
     const packOutput = await checkedNpm(["pack", "--json", "--pack-destination", scratch, packageDir], { cwd: root });
-    const [packed] = jsonResult(packOutput.stdout, "npm pack");
+    // npm 11 reports an array of packed packages; npm 12 an object keyed by package name.
+    const report = jsonResult(packOutput.stdout, "npm pack");
+    const [packed] = Array.isArray(report) ? report : Object.values(report ?? {});
     assert(typeof packed?.filename === "string", "npm pack did not report a tarball filename");
     tarball = path.join(scratch, packed.filename);
   }
@@ -113,8 +115,11 @@ try {
     "package/dist/cappy.js",
     "package/.agents/skills/cappy/SKILL.md",
     "package/.agents/skills/cappy/references/godot-adapter.md",
+    "package/.agents/skills/cappy/references/node-adapter.md",
     "package/addons/cappy/cappy_adapter.gd",
     "package/addons/cappy/cappy_operation.gd",
+    "package/addons/cappy/cappy_replay_payload.gd",
+    "package/addons/cappy/LICENSE",
     "package/addons/cappy/plugin.cfg",
     "package/addons/cappy/plugin.gd",
   ];
@@ -143,7 +148,7 @@ try {
   const pluginVersion = /^version="([^"]*)"\s*$/m.exec(pluginCfg)?.[1];
   assert(pluginVersion === packedVersion, `addons/cappy/plugin.cfg version ${pluginVersion} does not match package version ${packedVersion}`);
   const adapterSource = await readFile(path.join(unpacked, "package/addons/cappy/cappy_adapter.gd"), "utf8");
-  const adapterVersion = /^const ADAPTER_VERSION := "([^"]*)"\s*$/m.exec(adapterSource)?.[1];
+  const adapterVersion = /^const ADAPTER_VERSION(?:\s*:=|\s*:\s*String\s*=)\s*"([^"]*)"\s*$/m.exec(adapterSource)?.[1];
   assert(adapterVersion === packedVersion, `addons/cappy/cappy_adapter.gd ADAPTER_VERSION ${adapterVersion} does not match package version ${packedVersion}`);
 
   const digest = createHash("sha256").update(await readFile(tarball)).digest("hex");
@@ -189,6 +194,22 @@ try {
   const missingConfig = await runCli(projectLauncher, ["doctor", "--json", "-C", empty], empty);
   const missing = parseJsonEnvelope(missingConfig.stdout, "doctor missing-config JSON");
   assert(missingConfig.code === 3 && !missing.ok && missing.error.code === "CONFIG_NOT_FOUND", "missing configuration must return CONFIG_NOT_FOUND (exit 3)");
+
+  const godotProject = path.join(scratch, "godot-project");
+  await mkdir(godotProject);
+  await writeFile(path.join(godotProject, "project.godot"), "config_version=5\n");
+  const installArgs = ["addon", "install", godotProject, "--json"];
+  const installed = await runCli(projectLauncher, installArgs, installRoot);
+  const addon = parseJsonEnvelope(installed.stdout, "installed package Godot addon JSON");
+  assert(installed.code === 0 && addon.ok && addon.data.version === installedPackage.version, "the installed Cappy tarball could not install its Godot addon");
+  const lock = JSON.parse(await readFile(path.join(godotProject, "addons/cappy.lock.json"), "utf8"));
+  for (const [file, row] of Object.entries(lock.files)) {
+    const filePath = path.join(godotProject, "addons/cappy", file);
+    assert(row.sha256 === createHash("sha256").update(await readFile(filePath)).digest("hex"), "the installed addon lock hash did not match " + file);
+  }
+  const repeated = await runCli(projectLauncher, installArgs, installRoot);
+  const unchanged = parseJsonEnvelope(repeated.stdout, "installed package Godot addon no-op JSON");
+  assert(repeated.code === 0 && unchanged.ok && unchanged.data.changed.length === 0, "a repeated packaged addon install wrote files");
 
   const simulator = path.join(root, "fixtures/adapter-simulator/dist/bin.js");
   await access(simulator);

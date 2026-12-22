@@ -41,7 +41,10 @@
       "properties": {
         "reference": {
           "type": "string",
-          "const": "obs_recording_confirmed"
+          "enum": [
+            "obs_recording_confirmed",
+            "movie_frames"
+          ]
         },
         "adapterOffsetMs": {
           "type": "number",
@@ -50,6 +53,10 @@
         "uncertaintyMs": {
           "type": "number",
           "minimum": 0
+        },
+        "fps": {
+          "type": "number",
+          "exclusiveMinimum": 0
         }
       },
       "required": [
@@ -93,6 +100,11 @@
             "minimum": 0
           },
           "payload": {},
+          "frame": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
           "correlationId": {
             "type": "string",
             "minLength": 1

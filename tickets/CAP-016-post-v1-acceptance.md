@@ -36,7 +36,7 @@ Completed 2026-09-25 (America/Chicago). Evidence per host is in `docs/acceptance
   - Two replay captures of one recorded session compared `succeeded`: triptych, frames, three worst-frame stills, SSIM 1.0, and five event types with 0 ms drift.
   - `clean --failed` and `clean <comparison> <capture>` each removed exactly what their dry runs previewed. The replayed session was kept, take 1 was retired, and `replay -t 1` exits 2 with `TAKE_EXISTS`.
   - A dry run on a project with no workspace created nothing.
-- **Windows, run separately on Titan (Windows 11), with a portable OBS 32.2.2 (port 4456), FFmpeg 6.0, and headless Godot 4.7.2:** the same flow passed and is recorded on its own. Shorthands also work when typed at a PowerShell prompt.
+- **Windows 11, run separately, with a portable OBS 32.2.2 (port 4456), FFmpeg 6.0, and headless Godot 4.7.2:** the same flow passed and is recorded on its own. Shorthands also work when typed at a PowerShell prompt.
 - **Full suites with the real-tool switches:** macOS, `CAPPY_REAL_TOOLS=1 CAPPY_OBS_SMOKE=1 CAPPY_OBS_SCENE=Capture npx vitest run`: 267 passed. Windows, the same switches: 265 passed, 2 skipped (the POSIX-only signal tests).
 - **Limitations stated explicitly in `docs/acceptance.md`:**
   - Both hosts' OBS scenes are color test sources, so the pipeline is proven rather than game pixels.

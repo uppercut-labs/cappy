@@ -2,7 +2,16 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type ConfigIssue, loadConfig, parseConfig } from "@uppercut-labs/cappy-internal-core";
+import {
+  type CappyConfig,
+  type ConfigIssue,
+  gameArguments,
+  livenessTimeout,
+  loadConfig,
+  parseConfig,
+  recorderOf,
+  selectBuild,
+} from "@uppercut-labs/cappy-internal-core";
 
 const minimal = {
   schemaVersion: 1,
@@ -100,6 +109,101 @@ describe("parseConfig", () => {
   });
 });
 
+function valid(raw: unknown): CappyConfig {
+  const result = parseConfig(raw);
+  if (!result.ok) {
+    throw new Error(JSON.stringify(result.error.details));
+  }
+  return result.value;
+}
+
+describe("recorders", () => {
+  it("records with OBS unless a preset names the movie recorder, which gets defaults", () => {
+    const config = valid({ ...minimal, presets: { live: {}, movie: { recorder: { kind: "movie", fps: 30, launchArgs: ["--write-movie", "{movieFile}"] } } } });
+    expect(recorderOf(config.presets["live"] ?? {})).toEqual({ kind: "obs" });
+    expect(config.presets["live"]).not.toHaveProperty("recorder");
+    expect(recorderOf(config.presets["movie"] ?? {})).toEqual({
+      kind: "movie",
+      fps: 30,
+      crf: 16,
+      preset: "medium",
+      audio: true,
+      lossless: false,
+      launchArgs: ["--write-movie", "{movieFile}"],
+    });
+  });
+
+  it("validates the movie recorder", () => {
+    const paths: string[] = issuesOf({
+      ...minimal,
+      presets: {
+        fast: { recorder: { kind: "movie", fps: 0 } },
+        slow: { recorder: { kind: "movie", fps: 30, preset: "glacial", crf: 60 } },
+        scene: { scene: "Capture", recorder: { kind: "movie", fps: 30 } },
+        other: { recorder: { kind: "vhs" } },
+      },
+    }).map((issue: ConfigIssue) => issue.path);
+    expect(paths).toEqual(
+      expect.arrayContaining(["presets.fast.recorder.fps", "presets.slow.recorder.preset", "presets.slow.recorder.crf", "presets.scene.scene", "presets.other.recorder.kind"]),
+    );
+  });
+
+  it("defaults the liveness timeout by recorder, unless configured", () => {
+    expect([livenessTimeout(valid(minimal)), livenessTimeout(valid(minimal), "movie")]).toEqual([6_000, 300_000]);
+    const configured = valid({ ...minimal, timeouts: { livenessMs: 20_000 } });
+    expect([livenessTimeout(configured), livenessTimeout(configured, "movie")]).toEqual([20_000, 20_000]);
+    expect(issuesOf({ ...minimal, timeouts: { livenessMs: 500 } })).toEqual([expect.objectContaining({ path: "timeouts.livenessMs" })]);
+  });
+});
+
+describe("game launch arguments", () => {
+  const movie = { movieFile: "/tmp/cap/.movie/frame.png", movieDir: "/tmp/cap/.movie", fps: 30, launchArgs: ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"] };
+
+  it("puts the movie recorder's arguments before the game's first --, with tokens substituted", () => {
+    const game = valid({ ...minimal, game: { command: "engine", args: ["--path", ".", "--", "--level={fps}fps"] } }).game;
+    expect(gameArguments(game, movie)).toEqual({
+      ok: true,
+      value: ["--path", ".", "--write-movie", "/tmp/cap/.movie/frame.png", "--fixed-fps", "30", "--", "--level=30fps"],
+    });
+    const plain = valid({ ...minimal, game: { command: "engine", args: ["--path", "."] } }).game;
+    expect(gameArguments(plain, movie)).toMatchObject({ value: ["--path", ".", "--write-movie", "/tmp/cap/.movie/frame.png", "--fixed-fps", "30"] });
+    expect(gameArguments(plain)).toEqual({ ok: true, value: ["--path", "."] });
+  });
+
+  it("accepts tokens in the game's own arguments", () => {
+    const game = valid({ ...minimal, game: { command: "engine", args: ["--frames={movieDir}"] } }).game;
+    expect(gameArguments(game, { ...movie, launchArgs: [] })).toMatchObject({ ok: true, value: ["--frames=/tmp/cap/.movie"] });
+  });
+
+  it("refuses a movie launch that never says where to write, and tokens outside one", () => {
+    const game = valid(minimal).game;
+    expect(gameArguments(game, { ...movie, launchArgs: ["--fixed-fps", "{fps}"] })).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID" } });
+    const tokens = valid({ ...minimal, game: { command: "engine", args: ["--write-movie", "{movieFile}"] } }).game;
+    expect(gameArguments(tokens)).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID", details: { argument: "{movieFile}" } } });
+  });
+});
+
+describe("game environment", () => {
+  it("merges a build's env over game.env", () => {
+    const config = valid({
+      ...minimal,
+      game: { command: "demo-game", env: { LEVEL: "1", LOOK: "ps1" } },
+      builds: { n64: { env: { LOOK: "n64" } }, plain: { game: { args: ["--plain"] } } },
+    });
+    expect(selectBuild(config, "n64")).toMatchObject({ ok: true, value: { game: { command: "demo-game", env: { LEVEL: "1", LOOK: "n64" } } } });
+    expect(selectBuild(config, "plain")).toMatchObject({ ok: true, value: { game: { args: ["--plain"], env: { LEVEL: "1", LOOK: "ps1" } } } });
+  });
+
+  it("refuses to configure the variables Cappy sets for every launch", () => {
+    const paths: string[] = issuesOf({
+      ...minimal,
+      game: { command: "demo-game", env: { CAPPY_ENDPOINT: "ws://example.com:1" } },
+      builds: { a: { env: { CAPPY_FRAME_RATE: "60" } }, b: { env: { "BAD NAME": "x" } } },
+    }).map((issue: ConfigIssue) => issue.path);
+    expect(paths).toEqual(expect.arrayContaining(["game.env.CAPPY_ENDPOINT", "builds.a.env.CAPPY_FRAME_RATE", "builds.b.env.BAD NAME"]));
+  });
+});
+
 describe("loadConfig", () => {
   let dir: string;
 
@@ -155,6 +259,7 @@ describe("cappy.config.example.json", () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.value.obs?.passwordEnv).toBe("CAPPY_OBS_PASSWORD");
-    expect(Object.keys(parsed.value.presets)).toEqual(["trailer", "master-only"]);
+    expect(Object.keys(parsed.value.presets)).toEqual(["trailer", "master-only", "background"]);
+    expect(parsed.value.presets["background"]?.recorder).toMatchObject({ kind: "movie", fps: 30 });
   });
 });

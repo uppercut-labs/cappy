@@ -19,7 +19,7 @@ try {
   await client.connect(transport);
   assert.equal(client.getServerVersion().version, version);
   const listed = await client.listTools();
-  assert.equal(listed.tools.length, 11);
+  assert.equal(listed.tools.length, 12);
   const missing = await client.callTool({ name: "cappy_doctor", arguments: {} });
   assert.equal(missing.isError, true);
   assert.equal(missing.structuredContent.error.code, "CONFIG_NOT_FOUND");

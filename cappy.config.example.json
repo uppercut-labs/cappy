@@ -40,16 +40,29 @@
         { "kind": "still", "role": "poster", "required": false, "options": { "at": 2 } }
       ]
     },
-    "master-only": {}
+    "master-only": {},
+    "background": {
+      "recorder": {
+        "kind": "movie",
+        "fps": 30,
+        "crf": 16,
+        "lossless": true,
+        "launchArgs": ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"]
+      },
+      "derivatives": [
+        { "kind": "still", "role": "poster", "options": { "at": { "event": "SCENARIO_STARTED", "offset": 1 } } }
+      ]
+    }
   },
   "defaultPreset": "trailer",
   "builds": {
-    "nightly": { "game": { "args": ["--path", "/absolute/path/to/my-game-nightly"] } }
+    "nightly": { "game": { "args": ["--path", "/absolute/path/to/my-game-nightly"] }, "env": { "MY_GAME_CHANNEL": "nightly" } }
   },
   "timeouts": {
     "connectMs": 30000,
     "readyMs": 60000,
     "obsMs": 10000,
-    "processMs": 300000
+    "processMs": 300000,
+    "livenessMs": 6000
   }
 }

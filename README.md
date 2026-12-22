@@ -2,7 +2,7 @@
 
 <img src="assets/brand/cappy.svg" width="260" alt="Cappy, a movie camera mascot wearing a purple cap beside a purple C">
 
-Cappy is a local developer system for reproducible game capture: authored scenarios, replayable freeform sessions, OBS recording, FFmpeg derivatives, and verifiable capture manifests.
+Cappy is a local developer system for reproducible game capture: authored scenarios, replayable freeform sessions, OBS recording or frame-exact offline rendering, FFmpeg derivatives, and verifiable capture manifests.
 
 Maintained and published by Uppercut Labs. Created and maintained by Devin Thomas; licensed under MIT.
 
@@ -21,6 +21,7 @@ Maintained and published by Uppercut Labs. Created and maintained by Devin Thoma
 - Capture presets and event anchors: [docs/presets.md](docs/presets.md)
 - Host acceptance status: [docs/acceptance.md](docs/acceptance.md)
 - Configuration example: [cappy.config.example.json](cappy.config.example.json)
+- Adapters (Godot addon, Node adapters): [adapters/](adapters/README.md)
 - Adapter protocol reference: [docs/protocol.md](docs/protocol.md)
 - Tickets: [tickets/](tickets/)
 - Agent skill for using Cappy: [.agents/skills/cappy](.agents/skills/cappy/SKILL.md)
@@ -66,6 +67,9 @@ node packages/cli/bin/cappy.js record --duration 30
 node packages/cli/bin/cappy.js replay <session-id>              # capture the replay: OBS master, derivatives, manifest
 node packages/cli/bin/cappy.js replay <session-id> --no-capture # only play it back
 node packages/cli/bin/cappy.js run boss_intro --take 3          # explicit take; never overwrites an existing one
+node packages/cli/bin/cappy.js run boss_intro --no-capture      # run the scenario and keep its timeline, without recording
+node packages/cli/bin/cappy.js run flyover -p background        # a preset with the movie recorder: offline, frame-exact master
+node packages/cli/bin/cappy.js batch renders.json --keep-going  # capture a list of scenario and replay jobs, with a summary
 node packages/cli/bin/cappy.js run boss_intro -pa difficulty=3 -p trailer -j   # every flag has a whole-token shorthand
 node packages/cli/bin/cappy.js compare <capture-a> <capture-b> --min-ssim 0.97  # triptych video + SSIM/PSNR; exit 1 if regressed
 node packages/cli/bin/cappy.js compare-builds <session-id> v1 v2 -rse           # replay one session on two named builds and compare
@@ -105,13 +109,17 @@ Opt-in smoke tests against real tools:
 
 ```bash
 CAPPY_REAL_TOOLS=1 npm test                          # FFmpeg/ffprobe and Godot 4.x on PATH
+CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 npm test      # also Godot Movie Maker under the movie recorder (needs a desktop session)
 CAPPY_OBS_SMOKE=1 CAPPY_OBS_SCENE=Capture npm test   # a running OBS with WebSocket enabled
 npm run model:check                                  # validate docs/system-model.dot (Graphviz via WebAssembly)
 ```
 
-## Godot
+## Adapters
 
-The Godot addon lives in [adapters/godot](adapters/godot/README.md). `npm run godot:demo` assembles the demo fixture with the addon into `.godot-demo/`.
+[adapters/](adapters/README.md) lists the ways a game connects to Cappy.
+
+- **Godot.** The addon lives in [adapters/godot](adapters/godot/README.md) and ships in the npm package. `npm run godot:demo` assembles the demo fixture with the addon into `.godot-demo/`.
+- **Everything else.** A game in an emulator, a native game, an offline renderer, or a tool connects through a small Node script written with the npm package `@uppercut-labs/cappy-adapter`. [adapters/node](adapters/node/README.md) explains how, and [adapters/node/example](adapters/node/example/cappy/adapter.mjs) is a complete adapter that the test suite runs through the CLI.
 
 ## MCP
 

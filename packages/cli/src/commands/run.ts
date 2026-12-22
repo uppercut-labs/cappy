@@ -1,36 +1,62 @@
 import {
+  type CappyConfig,
+  type CapturePreset,
   type CommandResult,
   type Result,
+  type ScenarioParameters,
   type Session,
+  type TimelineEvent,
   cappyError,
   commandFailure,
+  commandSuccess,
   err,
   missingCapabilities,
   presentationCapabilities,
   ok,
   resolveScenarioParameters,
 } from "@uppercut-labs/cappy-internal-core";
-import type { AdapterConnection } from "@uppercut-labs/cappy-internal-protocol";
-import { type CaptureReport, type CapturePlan, JobState, type CaptureSetup, executeCapture, preflightCapture } from "../capture-job.js";
+import type { AdapterConnection, OperationOutcome } from "@uppercut-labs/cappy-internal-protocol";
+import { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+import { type CaptureReport, type CapturePlan, JobState, executeCapture, preflightCapture } from "../capture-job.js";
+import { selectPreset } from "../capture.js";
 import type { CommandContext } from "../context.js";
-import { newSessionId } from "../sessions.js";
+import { launchGame } from "../game.js";
+import { CommandLog, acquireRunLock, liveCorrelationIds } from "../log.js";
+import { loadCommandConfig } from "../project.js";
+import { SessionStore, newSessionId, reconcileOrphanedSessions } from "../sessions.js";
 
-export type RunReport = CaptureReport;
+/** A scenario run with `--no-capture`: no recording, but a stored scenario session and timeline. */
+export type ScenarioPlaybackReport = {
+  readonly captured: false;
+  readonly sessionId: string;
+  readonly scenario: { readonly id: string; readonly parameters: ScenarioParameters };
+  readonly status: Session["status"];
+  readonly events: readonly TimelineEvent[];
+  readonly result?: Readonly<Record<string, unknown>>;
+  /** The scenario session's timeline, inside the managed workspace. */
+  readonly timeline?: string;
+  readonly log: string;
+};
+
+export type RunReport = CaptureReport | ScenarioPlaybackReport;
+
+const USAGE = "usage: cappy run <scenario> [--param key=value]... [--preset name] [--take n] [--no-capture]";
 
 /**
  * Capture an authored scenario through the full pipeline. The scenario and
  * its parameters are validated against the adapter's registry, and the run
  * is recorded as a scenario session that the manifest references.
+ * `--no-capture` runs the scenario without recording anything but that
+ * session and its timeline.
  */
 export async function run(context: CommandContext): Promise<CommandResult<RunReport>> {
   const options = { correlationId: context.correlationId };
   const scenarioId = context.positionals[0];
   if (scenarioId === undefined || context.positionals.length > 1) {
-    return commandFailure(
-      "run",
-      cappyError("USAGE_INVALID", "usage: cappy run <scenario> [--param key=value]... [--preset name] [--take n]", "run"),
-      options,
-    );
+    return commandFailure("run", cappyError("USAGE_INVALID", USAGE, "run"), options);
+  }
+  if (context.flags["no-capture"] === true) {
+    return playScenario(context, scenarioId);
   }
   const job = new JobState();
   const setup = await preflightCapture(context, "run", job);
@@ -40,7 +66,13 @@ export async function run(context: CommandContext): Promise<CommandResult<RunRep
   return executeCapture(context, "run", setup.value, job, (connection) => planScenario(context, setup.value, connection, scenarioId));
 }
 
-async function planScenario(context: CommandContext, setup: CaptureSetup, connection: AdapterConnection, scenarioId: string): Promise<Result<CapturePlan>> {
+type ScenarioContext = {
+  readonly config: CappyConfig;
+  readonly preset: CapturePreset;
+  readonly sessions: SessionStore;
+};
+
+async function planScenario(context: CommandContext, setup: ScenarioContext, connection: AdapterConnection, scenarioId: string): Promise<Result<CapturePlan>> {
   const { config, preset, sessions } = setup;
   const missing = missingCapabilities(connection.capabilities, ["scenarios", ...preset.requiredCapabilities, ...presentationCapabilities(preset.presentation)]);
   if (missing.length > 0) {
@@ -103,4 +135,121 @@ async function planScenario(context: CommandContext, setup: CaptureSetup, connec
       await sessions.save(session);
     },
   });
+}
+
+/**
+ * `run --no-capture` (SPEC 11.4): launch the game and run the scenario with
+ * the preset's presentation, but record no video and no capture. The
+ * scenario session is stored with its timeline, as a `record` session is.
+ */
+async function playScenario(context: CommandContext, scenarioId: string): Promise<CommandResult<RunReport>> {
+  const options = { correlationId: context.correlationId };
+  if (context.flags["take"] !== undefined) {
+    return commandFailure("run", cappyError("USAGE_INVALID", "--take numbers captures; --no-capture records none", "run", { retryable: false }), options);
+  }
+  const loaded = await loadCommandConfig(context);
+  if (!loaded.ok) {
+    return commandFailure("run", loaded.error, options);
+  }
+  const { config, projectDir } = loaded.value;
+  const selected = selectPreset(config, typeof context.flags["preset"] === "string" ? context.flags["preset"] : undefined);
+  if (!selected.ok) {
+    return commandFailure("run", selected.error, options);
+  }
+  const workspace: Result<ManagedWorkspace> = await ManagedWorkspace.open({ projectDir, config });
+  if (!workspace.ok) {
+    return commandFailure("run", workspace.error, options);
+  }
+  const sessions: SessionStore = new SessionStore(workspace.value);
+  const log: CommandLog = new CommandLog(context.correlationId);
+  log.record("command.started", { command: "run", scenario: scenarioId, capture: false });
+  const reconciled: string[] = await reconcileOrphanedSessions(sessions, workspace.value, await liveCorrelationIds(workspace.value));
+  const warnings: string[] =
+    reconciled.length === 0 ? [] : [`marked ${reconciled.length} session(s) left active by an interrupted command as failed: ${reconciled.join(", ")}`];
+
+  const game = await launchGame({
+    config, projectDir, env: context.env,
+    onAddonWarning: (warning: string): void => {
+      warnings.push(warning);
+      log.record("addon.stale", { warning });
+    },
+  });
+  if (!game.ok) {
+    log.record("command.finished", { code: game.error.code });
+    await log.flush(workspace.value);
+    return commandFailure("run", game.error, { ...options, warnings });
+  }
+  const { connection } = game.value;
+  // The scenario session stays active while the scenario runs; the lock keeps other commands from reconciling it.
+  const release = await acquireRunLock(workspace.value, context.correlationId);
+  const interrupts = context.listenForInterrupts();
+  let plan: CapturePlan | undefined;
+  let events: readonly TimelineEvent[] = [];
+  let status: Session["status"] = "failed";
+  let timelinePath: string | undefined;
+  const report = (result?: Readonly<Record<string, unknown>>): ScenarioPlaybackReport | undefined =>
+    plan === undefined || plan.source.kind !== "scenario"
+      ? undefined
+      : {
+          captured: false,
+          sessionId: plan.sessionId,
+          scenario: { id: plan.source.scenarioId, parameters: plan.source.parameters },
+          status,
+          events,
+          ...(result === undefined ? {} : { result }),
+          ...(timelinePath === undefined ? {} : { timeline: timelinePath }),
+          log: log.path,
+        };
+  const finish = async (ending: "completed" | "failed" | "cancelled"): Promise<void> => {
+    status = ending;
+    if (plan !== undefined && events.length > 0) {
+      const saved: Result<string> = await sessions.saveTimeline(plan.sessionId, events);
+      timelinePath = saved.ok ? saved.value : undefined;
+    }
+    await plan?.finish?.(ending);
+  };
+  try {
+    const planned: Result<CapturePlan> = await planScenario(context, { config, preset: selected.value.preset, sessions }, connection, scenarioId);
+    if (!planned.ok) {
+      return commandFailure("run", planned.error, { ...options, warnings });
+    }
+    plan = planned.value;
+    log.record("session.started", { session: plan.sessionId });
+    const prepared = await plan.prepare();
+    if (!prepared.ok) {
+      await finish(prepared.error.code === "OPERATION_CANCELLED" ? "cancelled" : "failed");
+      return commandFailure("run", prepared.error, { ...options, warnings, ...(report() === undefined ? {} : { data: report() }) });
+    }
+    const operation = prepared.value;
+    const started: Result<void> = await operation.start(config.timeouts.readyMs);
+    if (!started.ok) {
+      events = operation.events;
+      await finish("failed");
+      return commandFailure("run", started.error, { ...options, warnings, ...(report() === undefined ? {} : { data: report() }) });
+    }
+    context.progress(`Running scenario ${scenarioId} without capture. Ctrl+C cancels.\n`);
+    const outcome: Result<OperationOutcome> = await Promise.race<Result<OperationOutcome>>([
+      operation.completion,
+      interrupts.cancel.then(() => operation.cancel("scenario cancelled by the developer")),
+      interrupts.stop.then(() => {
+        operation.stop();
+        return operation.completion;
+      }),
+    ]);
+    events = operation.events;
+    if (!outcome.ok) {
+      await finish(outcome.error.code === "OPERATION_CANCELLED" ? "cancelled" : "failed");
+      log.record(`session.${status}`, { session: plan.sessionId, code: outcome.error.code });
+      return commandFailure("run", outcome.error, { ...options, warnings, ...(report() === undefined ? {} : { data: report() }) });
+    }
+    await finish("completed");
+    log.record("session.completed", { session: plan.sessionId, events: events.length });
+    return commandSuccess("run", report(outcome.value.result) as ScenarioPlaybackReport, { ...options, warnings });
+  } finally {
+    await game.value.close();
+    interrupts.dispose();
+    log.record("command.finished", { status });
+    await log.flush(workspace.value);
+    await release();
+  }
 }

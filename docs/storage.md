@@ -12,12 +12,14 @@ The default root is `.cappy/` in the project. Set `workspace.root` in `cappy.con
   sessions/<session-id>/
     session.json                session metadata (freeform or scenario)
     replay.bin                  adapter replay payload, byte-for-byte
-    timeline.json               events from a freeform recording
+    timeline.json               events from a freeform recording or `run --no-capture`
     master.<ext>                OBS master from `record --capture`
   captures/<capture-id>/
-    master.<ext>                verified OBS master
+    master.<ext>                verified OBS master, or master.mp4 from the movie recorder
+    sequence.mkv                movie recorder with `lossless`: the frames, losslessly
     <role>.mp4|.jpg|.png        derivatives
     manifest.json               succeeded, failed, or cancelled
+    .movie/                     movie recorder scratch frames, only while the job runs
   comparisons/<comparison-id>/
     triptych.mp4                A | B | amplified difference
     frames.json                 per-frame SSIM and PSNR

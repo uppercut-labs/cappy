@@ -54,8 +54,7 @@ checked locally, attached to the GitHub release, and uploaded to npm by
   (`.agents/skills/cappy/`). The package checker fails if either is missing, if the
   manifest does not link `uppercut-labs/cappy`, or if any packaged file links
   another repository.
-- Start **Actions → Release preparation → Run workflow** with `publish` left
-  false. The run records whether the expected tag already exists and associates
+- Start **Actions → Release preparation → Run workflow**. The run records whether the expected tag already exists and associates
   the artifact with the dispatched commit. An absent tag is allowed for this
   preparation-only run.
 

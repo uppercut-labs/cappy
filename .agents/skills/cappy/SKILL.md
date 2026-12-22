@@ -1,18 +1,19 @@
 ---
 name: cappy
-description: Set up, run, and troubleshoot Cappy, a local tool that captures reproducible game footage by launching an instrumented game, recording through OBS, cutting FFmpeg derivatives, and writing verified manifests. Use when installing the Cappy Godot addon, writing cappy.config.json or capture presets, registering scenarios or replay providers, running cappy doctor, scenarios, run, record, replay, compare, compare-builds, timeline export, or clean, or reading a Cappy error code. Not for general screen recording, video editing, or OBS configuration.
+description: Set up, run, and troubleshoot Cappy, a local tool that captures reproducible game footage by launching an instrumented game, recording through OBS, cutting FFmpeg derivatives, and writing verified manifests. Use when installing the Cappy Godot addon, writing a Node adapter for an emulator, native game, or renderer, writing cappy.config.json or capture presets, registering scenarios or replay providers, running cappy doctor, scenarios, run, record, replay, compare, compare-builds, timeline export, or clean, or reading a Cappy error code. Not for general screen recording, video editing, or OBS configuration.
 ---
 
 # Cappy
 
-Cappy turns a moment in a game into repeatable, verifiable footage. It launches the game, talks to an adapter inside it over a loopback WebSocket, drives OBS to record, makes FFmpeg derivatives from the verified master, and writes a manifest with hashes, timing, and the game's event timeline.
+Cappy turns a moment in a game into repeatable, verifiable footage. It launches the game, talks to an adapter inside it over a loopback WebSocket, drives OBS to record (or has the game render every frame offline, for frame-exact masters), makes FFmpeg derivatives from the verified master, and writes a manifest with hashes, timing, and the game's event timeline.
 
 Help the user reach one verified capture (or one verified replay, if they have no OBS) with the smallest correct setup. Do not treat Cappy as a UI, test, or gameplay framework: the game owns its simulation, replay data, and cameras; Cappy owns launch, recording, media, and storage.
 
 ## Safety boundary
 
-- `doctor`, `scenarios`, `replay --no-capture`, `timeline export` to standard output, and `clean --dry-run` only read or play back. Run them freely.
-- `run`, `replay` (with capture), `record --capture`, and `compare-builds` record the screen through OBS. Confirm the scene shows only what the user intends before the first one.
+- `doctor`, `scenarios`, `run --no-capture`, `replay --no-capture`, `timeline export` to standard output, and `clean --dry-run` only read or play back. Run them freely.
+- A preset whose recorder is `movie` renders offline into the capture and never records the screen; it still launches the game in a window.
+- `run`, `replay` (with capture), `record --capture`, `compare-builds`, and `batch` record the screen through OBS unless the preset uses the movie recorder. Confirm the scene shows only what the user intends before the first one.
 - `clean` without `--dry-run` deletes files. Show the dry-run result and get approval first.
 - Never create, edit, or switch OBS scenes, profiles, or settings for the user. Cappy never does either; the user makes the scene.
 - Never write the OBS WebSocket password into `cappy.config.json`, a script, a log, or a commit. It lives only in the environment variable that `obs.passwordEnv` names. Do not print its value.
@@ -50,7 +51,7 @@ user's game, OBS, or files. Use local MCP or the CLI for capture. The readable
 
 Cappy needs an adapter in the game. For Godot 4.x, copy the `addons/cappy/` folder that ships with Cappy into the game's `addons/` and enable the **Cappy** plugin (it registers the `Cappy` autoload). Then register at least one scenario or a replay provider. See [the Godot adapter reference](references/godot-adapter.md) for the API and patterns.
 
-Other engines speak the same versioned protocol; point the user at Cappy's adapter protocol reference rather than inventing an adapter.
+For anything else (a game in an emulator, a native or custom-engine game, an offline renderer, a tool such as Blender), write a small Node adapter that Cappy launches as the game, using the npm package `@uppercut-labs/cappy-adapter`. See [the Node adapter reference](references/node-adapter.md). Do not hand-roll the protocol messages.
 
 ### 3. Write `cappy.config.json`
 
@@ -70,10 +71,11 @@ Start small and add presets later:
 
 - Use absolute paths in `game.args`. `port: 0` lets Cappy pick a free loopback port.
 - Remove `passwordEnv` only when OBS authentication is off. Have the user export the password themselves in their shell.
+- For a Godot game, run `cappy addon install [path]` to install or update the addon and its lock. It replaces Cappy-managed addon files. Enable the plugin or its autoload afterward.
 - Add `.cappy/` to the project's `.gitignore`; `doctor` warns until it is ignored.
 - `adapter.requiredCapabilities` (for example `["scenarios"]`) makes every command that launches the game fail with `CAPABILITY_MISSING` until the game advertises that capability. Leave it out while the game is still being wired up.
 
-Presets, event-anchored clips, presentation (slow motion, named cameras), and named builds are in [the configuration reference](references/configuration.md).
+Presets, event-anchored clips, presentation (slow motion, named cameras), the offline movie recorder, named builds, and build environments are in [the configuration reference](references/configuration.md).
 
 ### 4. Check, then explore
 
@@ -82,7 +84,7 @@ npx cappy doctor -C <project-dir>
 npx cappy scenarios -C <project-dir>
 ```
 
-`doctor` checks config, workspace, the game command, FFmpeg/ffprobe, and OBS without launching the game. Fix every `FAIL`; `WARN` is advisory. `scenarios` launches the game, completes the handshake, lists registered scenarios with their parameters, and stops the game. If `scenarios` hangs until `ADAPTER_CONNECT_TIMEOUT`, the addon is not installed, not enabled, or the command launched something other than the game.
+`doctor` checks config, workspace, the game command, the Godot addon, FFmpeg/ffprobe, and OBS without launching the game. Fix every `FAIL`; `WARN` is advisory. `scenarios` launches the game, completes the handshake, lists registered scenarios with their parameters, and stops the game. If `scenarios` hangs until `ADAPTER_CONNECT_TIMEOUT`, the addon is not installed, not enabled, or the command launched something other than the game.
 
 Add `--json` (`-j`) whenever you need to read a result: stdout is then exactly one JSON envelope with `ok`, `data`, `warnings`, and, on failure, `error.code`. Decide from `error.code` and the exit code, not from human text.
 
@@ -104,6 +106,8 @@ npx cappy replay <session-id> -C <project-dir>                # then capture it
 
 - A capture is done only when `data.state` is `succeeded`. Its folder, `.cappy/captures/<capture-id>/`, holds the master, derivatives, and `manifest.json`.
 - Takes never overwrite. Run the command again for the next take, or pass `--take <n>`; an existing take fails with `TAKE_EXISTS`.
+- `npx cappy run <scenario> --no-capture` checks a scenario's events without recording anything.
+- `npx cappy batch <file.json>` captures a list of scenario and replay jobs, each with its own params, preset, and build; `--keep-going` runs the rest after a failure.
 - Only sessions made by `record` can be replayed. `--headless` in `game.args` is fine for `scenarios`, `record`, and `replay --no-capture`, but OBS needs a visible window to capture.
 - Ctrl+C cancels (exit 130) and stops any recording Cappy started. During `record`, Enter stops and keeps the session.
 

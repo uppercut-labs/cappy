@@ -1,6 +1,6 @@
 # Capture presets
 
-A preset in `cappy.config.json` names the OBS scene to expect and the derivatives FFmpeg makes from each verified master. `--preset <name>` (`-p`) selects one; `defaultPreset` applies otherwise.
+A preset in `cappy.config.json` names the recorder that makes the master (OBS unless it says otherwise), the OBS scene to expect, and the derivatives FFmpeg makes from each verified master. `--preset <name>` (`-p`) selects one; `defaultPreset` applies otherwise.
 
 ```json
 "presets": {
@@ -19,6 +19,63 @@ A preset in `cappy.config.json` names the OBS scene to expect and the derivative
 ```
 
 Every option is validated before the game launches. An invalid option fails with `DERIVATIVE_OPTIONS_INVALID` (exit 3), and every problem is listed.
+
+## Recorders
+
+`recorder` chooses how the master is made. Without it, the preset records with OBS in real time, as it always has.
+
+### `obs` (default)
+
+OBS records the game window while the scenario or replay plays. Timeline times carry OBS's start uncertainty (`timing.sync.uncertaintyMs`).
+
+### `movie`: offline and frame-exact
+
+The game renders every frame offline at a fixed frame rate, however long each frame takes, and Cappy builds the master from exactly the frames of the operation. Use it for motion graphics, backgrounds, and anything that must be identical on every run.
+
+```json
+"background": {
+  "recorder": {
+    "kind": "movie",
+    "fps": 30,
+    "launchArgs": ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"],
+    "crf": 16,
+    "lossless": true
+  },
+  "derivatives": [{ "kind": "still", "role": "poster", "options": { "at": { "event": "SCENARIO_STARTED", "offset": 1 } } }]
+}
+```
+
+| Option | Meaning |
+| --- | --- |
+| `fps` | Frames per second the game renders and the master plays at (1 to 240). Required. |
+| `launchArgs` | Arguments added to the game launch, before the first `--` in `game.args` (or at the end). The example is Godot's Movie Maker. |
+| `crf`, `preset` | x264 quality (default 16) and speed preset (default `medium`) of the master. |
+| `audio` | Mux the game's audio, trimmed to the same frames (default `true`). |
+| `lossless` | Also keep `sequence.mkv`: the frames losslessly (FFV1), checked to decode to the same pixels (default `false`). |
+
+Tokens, substituted in `launchArgs` and in `game.args` (including a build's):
+
+| Token | Value |
+| --- | --- |
+| `{movieFile}` | Absolute path of the movie, `<capture>/.movie/frame.png`. The game writes frame n beside it as `frame<n as 8 digits>.png`, and its audio as `frame.wav`. |
+| `{movieDir}` | The directory that holds them. |
+| `{fps}` | The preset's `fps`. |
+
+One of `{movieFile}` or `{movieDir}` must appear, or nothing tells the game where to render (`CONFIG_INVALID`, exit 3, before launch). Tokens in a launch without the movie recorder are refused the same way, so keep them in `launchArgs`. Cappy also sets `CAPPY_FRAME_RATE` in the game's environment.
+
+What happens:
+
+1. Before launch: the launch arguments are checked and FFmpeg and ffprobe are found. OBS is not used, or needed.
+2. The game starts rendering into the capture's scratch directory. Its adapter must advertise `frame_exact` (`CAPABILITY_MISSING` otherwise; usually the launch arguments did not start offline rendering).
+3. The adapter reports the frame that shows the operation's start, and the first frame after it ends ([protocol](protocol.md#frame-exact-adapters)). Without them, the capture fails with `MOVIE_FRAMES_UNREPORTED`.
+4. Cappy closes the game (it gets 30 s to quit and finish its audio), then checks the operation's frames: every one present (`MOVIE_FRAMES_MISSING`), PNGs of one even size (`MOVIE_FRAMES_INVALID`), and not all blank (`MOVIE_FRAMES_BLANK`; five frames from first to last are sampled, and a blank first or last frame only warns, as fades do).
+5. Each frame's decoded pixels (8-bit RGBA) are hashed with SHA-256, in order, into the manifest's `movie.frameHashes`.
+6. The master, `master.mp4`, is H.264 (high profile, yuv420p), tagged bt709, at a constant `fps`, with the trimmed audio as AAC. ffprobe must read back exactly the frames, size, rate, and tags (`MOVIE_ENCODE_FAILED` otherwise). Encodes run under `timeouts.processMs`; raise it for long renders.
+7. Derivatives are made from the master as usual. The scratch frames are deleted when the job ends, whatever the outcome.
+
+The timeline is exact: frame n of the master starts at n * 1000 / fps ms (`timing.sync` is `{ "reference": "movie_frames", "adapterOffsetMs": 0, "uncertaintyMs": 0, "fps": … }`), events carry their master `frame`, and `SCENARIO_COMPLETED` (or `REPLAY_COMPLETED`) is at the master's end. An operation of D seconds is exactly D * fps frames, so loops repeat seamlessly. Cappy warns when a game event's time and frame disagree by a frame or more.
+
+Movie presets work with `run` and `replay`, and in batches. `record --capture` stays on OBS, and a movie preset may not set `scene`.
 
 ## Derivatives
 
@@ -93,4 +150,4 @@ This produces `hit-1.mp4`, `hit-2.mp4`, and so on.
 - `"every"` is not allowed on a clip's `end`, and a clip that uses it needs an `end` anchor or a `duration`, not a fixed `end` time.
 - Another derivative in the same preset may not be named like a generated output (`hit-2`).
 
-Event times carry the recorder synchronization uncertainty recorded in the manifest (`timing.sync.uncertaintyMs`). Cappy does not pad for it; widen `offset` if you need margin.
+With OBS, event times carry the recorder synchronization uncertainty recorded in the manifest (`timing.sync.uncertaintyMs`). Cappy does not pad for it; widen `offset` if you need margin. With the movie recorder there is none.

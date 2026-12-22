@@ -27,6 +27,7 @@ export const FLAGS = {
   build: { type: "string", short: "b" },
   format: { type: "string", short: "fo" },
   out: { type: "string", short: "o" },
+  "keep-going": { type: "boolean", short: "kg" },
 } as const satisfies Record<string, FlagSpec>;
 
 export interface FlagSpec {

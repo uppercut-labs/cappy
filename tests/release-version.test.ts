@@ -36,7 +36,7 @@ describe("release version labels", () => {
     const plugin = await readFile(`${addonDir}/plugin.cfg`);
     expect(/^version="([^"]*)"$/m.exec(plugin)?.[1]).toBe(version);
     const adapter = await readFile(`${addonDir}/cappy_adapter.gd`);
-    expect(/^const ADAPTER_VERSION := "([^"]*)"$/m.exec(adapter)?.[1]).toBe(version);
+    expect(/^const ADAPTER_VERSION(?:\s*:=|\s*:\s*String\s*=)\s*"([^"]*)"$/m.exec(adapter)?.[1]).toBe(version);
   });
 
   it("expects the matching tag in the release workflow", async () => {

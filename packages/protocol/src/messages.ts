@@ -18,6 +18,11 @@ export const MAX_INLINE_REPLAY_BYTES = 1024 * 1024;
 const opId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const version = z.int().min(1).max(1000);
+/**
+ * A frame index from an adapter with the `frame_exact` capability: the
+ * number of the movie frame that shows the message's moment (SPEC 12.1).
+ */
+const frame = z.int().nonnegative();
 
 /** How a replay payload travels between Cappy and an adapter. */
 export const replayHandoffSchema = z.discriminatedUnion("kind", [
@@ -64,7 +69,12 @@ export const adapterMessageSchema = z.discriminatedUnion("type", [
   helloSchema,
   z.strictObject({ type: z.literal("scenarios"), scenarios: z.array(scenarioSchema).max(1000) }),
   z.strictObject({ type: z.literal("ready"), op: opId }),
-  z.strictObject({ type: z.literal("started"), op: opId }),
+  z.strictObject({
+    type: z.literal("started"),
+    op: opId,
+    /** frame_exact: the frame that shows the operation's time zero. */
+    frame: frame.optional(),
+  }),
   z.strictObject({
     type: z.literal("event"),
     op: opId,
@@ -73,10 +83,14 @@ export const adapterMessageSchema = z.discriminatedUnion("type", [
     event: z.string().regex(/^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/),
     durationMs: z.number().nonnegative().optional(),
     payload: z.unknown().optional(),
+    /** frame_exact: the frame that first shows the event. */
+    frame: frame.optional(),
   }),
   z.strictObject({
     type: z.literal("completed"),
     op: opId,
+    /** frame_exact: the first frame after the operation; the operation is frames [started.frame, frame). */
+    frame: frame.optional(),
     result: z.record(z.string(), z.unknown()).optional(),
     replay: replayHandoffSchema.optional(),
   }),

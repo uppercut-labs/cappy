@@ -7,7 +7,7 @@
 - [Hosted guidance MCP](https://cappy.uppercut-labs.com/mcp)
 - [Readable setup handoff](https://docs.uppercut-labs.com/cappy/guides/setup-cappy.md)
 
-The hosted MCP has four guidance tools, eleven public resources, and a setup
+The hosted MCP has four guidance tools, thirteen public resources, and a setup
 prompt. The local stdio MCP has eleven capture and management tools. Hosted
 guidance does not control a visitor's game, OBS, or files.
 
