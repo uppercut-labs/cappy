@@ -5,7 +5,7 @@ import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
 import { mediaTypeFor } from "./capture.js";
 
 /*
- * The window recorder (SPEC 12.2): the helper writes the recording into a
+ * The window recorder (SPEC 12.5): the helper writes the recording into a
  * scratch directory inside the capture, and Cappy publishes the complete file
  * as the master and puts the timeline on its first frame.
  */

@@ -155,7 +155,7 @@ const obsRecorderSchema = z
  * in real time through OBS. `movie` has the game render every frame offline at
  * a fixed frame rate; Cappy trims the frames to the operation and encodes the
  * master, so the timeline is exact. `window` records one application window in
- * real time on Apple silicon macOS, without OBS (SPEC 12.2).
+ * real time on Apple silicon macOS, without OBS (SPEC 12.5).
  */
 export const recorderSchema = z.discriminatedUnion("kind", [
   obsRecorderSchema,

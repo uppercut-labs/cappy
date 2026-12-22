@@ -85,6 +85,7 @@ packages/
   cli/
   obs/
   media/
+  window/
   workspace/
 adapters/
   godot/
@@ -139,7 +140,7 @@ Named builds (post-V1). `builds` maps a build name (same syntax as a preset name
 
 Game environment (post-V1). `game.env` adds environment variables to every launch of the game, over the environment Cappy runs in, and `builds.<name>.env` is merged over `game.env` for that build (a build may give only `env`). Keys are environment variable names. `CAPPY_ENDPOINT`, `CAPPY_SESSION_TOKEN`, and `CAPPY_FRAME_RATE`, compared case-insensitively, are set by Cappy for every launch and are rejected by validation. Environment values never appear in manifests or logs.
 
-Recorders (post-V1). A preset's optional `recorder` chooses how its master is made: `{ "kind": "obs" }`, the default when absent, or `{ "kind": "movie", "fps", "launchArgs", "crf", "preset", "audio", "lossless" }` (section 12.1). A movie preset may not set `scene`. An `obs` recorder may also set `window`, `blackAfterMs`, `managed`, and `audio` (sections 12.2 and 12.3), and `obs.portable` selects Cappy's own OBS (section 12.4).
+Recorders (post-V1). A preset's optional `recorder` chooses how its master is made: `{ "kind": "obs" }`, the default when absent, `{ "kind": "movie", "fps", "launchArgs", "crf", "preset", "audio", "lossless" }` (section 12.1), or `{ "kind": "window", "application", "title", "waitMs", "fps", "audio" }` (section 12.5). A movie or window preset may not set `scene`. An `obs` recorder may also set `window`, `blackAfterMs`, `managed`, and `audio` (sections 12.2 and 12.3), and `obs.portable` selects Cappy's own OBS (section 12.4).
 
 Timeouts. `timeouts` holds `connectMs` (30 s), `readyMs` (60 s), `obsMs` (10 s), `processMs` (5 minutes, for each FFmpeg or ffprobe run, including the movie recorder's encode), and, post-V1, `livenessMs`: how long the adapter may go without answering a heartbeat. Without it, the liveness timeout is 6 s, or 5 minutes when the movie recorder captures. It must be at least 1 s.
 
@@ -448,9 +449,10 @@ Checks, without performing capture:
 - FFmpeg/ffprobe availability and versions;
 - OBS WebSocket reachability when OBS is configured;
 - configured OBS scene existence;
+- whether the window recorder can record here, when a preset uses it (section 12.5);
 - Graphviz is not a runtime dependency and is not part of doctor.
 
-Returns per-check status and overall success. Each check has a stable ID (`config`, `workspace.root`, `workspace`, `workspace.gitignore`, `game`, `ffmpeg`, `ffprobe`, `obs`, `obs.scenes`) and a status of `pass`, `warn`, `fail`, or `skip`. Warnings, such as an un-ignored `.cappy/`, do not fail doctor. Any failed check makes the command fail (exit 4, or 3 when configuration itself is invalid), and the JSON result still carries every check. Doctor reads OBS state only (`GetVersion`, `GetSceneList`) and never changes it. Scenes that only managed presets use are not expected to exist. With `obs.portable`, `obs` reports the installed portable OBS (section 12.4) without starting it.
+Returns per-check status and overall success. Each check has a stable ID (`config`, `workspace.root`, `workspace`, `workspace.gitignore`, `game`, `ffmpeg`, `ffprobe`, `obs`, `obs.scenes`, `recorder.window`) and a status of `pass`, `warn`, `fail`, or `skip`. Warnings, such as an un-ignored `.cappy/`, do not fail doctor. Any failed check makes the command fail (exit 4, or 3 when configuration itself is invalid), and the JSON result still carries every check. Doctor reads OBS state only (`GetVersion`, `GetSceneList`) and never changes it. Scenes that only managed presets use are not expected to exist. With `obs.portable`, `obs` reports the installed portable OBS (section 12.4) without starting it.
 
 A managed root that is a filesystem root, the home directory or one of its ancestors, or the project directory or one of its ancestors is refused by every command.
 
@@ -770,6 +772,27 @@ With `obs.portable` on Windows x64, captures use an OBS of Cappy's own (ADR-036)
 - One Cappy command uses it at a time (`OBS_ALREADY_RECORDING`). One left running by a command that crashed is ended by the next capture.
 - Its password is treated as a secret: a manifest that contains it is refused.
 
+### 12.5 Window recorder (post-V1)
+
+**Status:** Implemented on 2026-12-22 for 1.3.0.
+**Decision:** ADR-037.
+
+A preset with `"recorder": { "kind": "window", ... }` records one application window and that application's sound on Apple silicon macOS 14 or later, in real time and without OBS. It applies to `run`, `replay`, and batch jobs.
+
+Configuration: `application` (name or bundle identifier, compared whole and without case, required); `title` (text the window's title contains, without case); `waitMs` (0 to 3600000, default 10000); `fps` (1 to 240, default 60); `audio` (default `true`).
+
+Helper. The recorder is a Swift command-line program, `cappy-window-recorder`, that Cappy starts as a child process in its own process group. It prints one JSON object per line and stops when its standard input closes, on SIGTERM or SIGINT, or when its parent is gone; each of these completes the file first. `packages/window/native/README.md` holds the exchange. The npm package carries the built program and its sources, and the package check refuses a tarball in which the program is missing or was built from other sources (section 26.5).
+
+Preflight, before the game launches: the platform (`RECORDER_UNSUPPORTED`, exit 4), then the program and its lookup of the Screen Recording permission (`SCREEN_RECORDING_DENIED`, exit 4). The lookup never opens the macOS prompt, and nothing that would open it runs without the permission. `doctor` runs the same preflight as `recorder.window` when a preset uses the recorder; `RECORDER_UNSUPPORTED` is a warning there unless the default preset needs the recorder.
+
+Recording. After the adapter is ready, the helper looks for the window: an ordinary on-screen window of the application, at least 64 points on each side, preferring one that belongs to the launched game's process group, then the largest, then the oldest. It must keep its size for 0.4 s. None within `waitMs` fails with `WINDOW_NOT_FOUND`. The operation starts once the first frame is in the file; the recording stops after the operation ends. A window that closes in the middle fails with `WINDOW_NOT_FOUND`, a helper that fails with `TOOL_FAILED`.
+
+Master. `master.mp4`: H.264 high profile, yuv420p, tagged bt709, constant `fps`, in the window's pixels when the recording started (even, at most 4096x2304), with 48 kHz stereo AAC when `audio` is on. It is moved into the capture, probed, and checked (section 30) like any master. A job that fails or is cancelled after the recording started keeps the completed partial recording as its `master` artifact in a non-successful manifest.
+
+Synchronization. `timing.sync.reference` is `window_first_frame`: timeline times are milliseconds from the master's first frame. Cappy asks the helper several times how long ago that frame was and keeps the quickest answer; half its round trip plus one frame is `uncertaintyMs`, which applies either way.
+
+The manifest gains `tooling.window`: `version`, `application`, `bundleIdentifier`, `title`, `width`, `height`, `fps`, and `audio`. The command result carries `recorder: "window"` and `window`.
+
 ## 13. FFmpeg integration
 
 Use ffprobe to inspect the completed master before derivatives are accepted.
@@ -851,7 +874,7 @@ Cappy adds the capabilities these keys require to the preset's required capabili
 
 ## 15. Artifact manifest
 
-Each successful capture writes a versioned JSON manifest. Post-V1 additions are additive and optional within manifest version 1: `timing.sync.reference` may be `movie_frames` with `fps`, timeline events may carry `frame`, and a movie capture has a `movie` section (section 12.1).
+Each successful capture writes a versioned JSON manifest. Post-V1 additions are additive and optional within manifest version 1: `timing.sync.reference` may be `movie_frames` or `window_first_frame` with `fps`, timeline events may carry `frame`, a movie capture has a `movie` section (section 12.1), and a window capture has `tooling.window` (section 12.5).
 
 Required categories:
 
@@ -1035,7 +1058,7 @@ Opt-in/local smoke tests cover:
 
 The normal automated suite must not require OBS GUI availability.
 
-V1 switches: `CAPPY_REAL_TOOLS=1` enables the real FFmpeg/ffprobe and headless Godot tests (post-V1, adding `CAPPY_GODOT_MOVIE=1` also runs Godot Movie Maker under the movie recorder, which needs a desktop session because Movie Maker needs a real renderer); `CAPPY_OBS_SMOKE=1` with `CAPPY_OBS_SCENE` (and optionally `CAPPY_OBS_URL`, `CAPPY_OBS_PASSWORD`) enables the real OBS capture. `npm run model:check` validates `docs/system-model.dot` with Graphviz and `npm run model:render` writes the derived `docs/system-model.svg`. Both use Graphviz compiled to WebAssembly (`@hpcc-js/wasm-graphviz`, a pinned dev dependency), so no system install is needed on any host; Graphviz is a documentation tool, never a runtime dependency. Per-host results are recorded in `docs/acceptance.md`; `scripts/acceptance/windows-ctrl-c.ps1` checks console Ctrl+C cancellation on Windows from an interactive console.
+V1 switches: `CAPPY_REAL_TOOLS=1` enables the real FFmpeg/ffprobe and headless Godot tests (post-V1, adding `CAPPY_GODOT_MOVIE=1` also runs Godot Movie Maker under the movie recorder, which needs a desktop session because Movie Maker needs a real renderer); `CAPPY_OBS_SMOKE=1` with `CAPPY_OBS_SCENE` (and optionally `CAPPY_OBS_URL`, `CAPPY_OBS_PASSWORD`) enables the real OBS capture; `CAPPY_WINDOW_SMOKE=1` on Apple silicon macOS enables real window captures (section 12.5). `npm run model:check` validates `docs/system-model.dot` with Graphviz and `npm run model:render` writes the derived `docs/system-model.svg`. Both use Graphviz compiled to WebAssembly (`@hpcc-js/wasm-graphviz`, a pinned dev dependency), so no system install is needed on any host; Graphviz is a documentation tool, never a runtime dependency. Per-host results are recorded in `docs/acceptance.md`; `scripts/acceptance/windows-ctrl-c.ps1` checks console Ctrl+C cancellation on Windows from an interactive console.
 
 ## 23. Fixture quality bar
 
