@@ -33,6 +33,19 @@ export interface FakeObsOptions {
   readonly inputs?: readonly FakeObsInputSeed[];
   /** Window specs (`title:class:executable`) that are open from the start. */
   readonly windows?: readonly string[];
+  /**
+   * Behave like an OBS that has opened its WebSocket but is still loading,
+   * counted from the start of the server.
+   */
+  readonly loading?: {
+    /** A change sent before this many milliseconds locks OBS up: it and every later change are never answered. */
+    readonly untilMs: number;
+    /** Reads are refused with 207, or never answered, before this many milliseconds; `untilMs` by default. */
+    readonly readsAfterMs?: number;
+    readonly earlyReads?: "refuse" | "hang";
+  };
+  /** Start already locked up: reads are answered, changes never. */
+  readonly lockedUp?: boolean;
   /** The canvas; 1280x720 by default. */
   readonly canvas?: { readonly width: number; readonly height: number };
   /** Misbehaviors for failure tests. */
@@ -131,6 +144,9 @@ export class FakeObsServer {
   readonly windows = new Map<string, FakePicture>();
   /** Names of inputs that were audible when StartRecord arrived. */
   audibleAtStart: readonly string[] = [];
+  /** A change reached OBS while it was loading; it answers reads only from then on. */
+  lockedUp: boolean;
+  private readonly startedAt = Date.now();
   private nextItemId = 1;
   private readonly handlers = new Map<string, RequestHandler>();
   private readonly sockets = new Set<WebSocket>();
@@ -141,6 +157,7 @@ export class FakeObsServer {
   ) {
     this.scenes = [...(options.scenes ?? ["Scene"])];
     this.currentScene = options.currentScene ?? this.scenes[0] ?? "Scene";
+    this.lockedUp = options.lockedUp ?? false;
     this.handle("GetVersion", () => ({
       obsVersion: this.options.obsVersion ?? "31.0.0",
       obsWebSocketVersion: this.options.obsWebSocketVersion ?? "5.5.0",
@@ -473,6 +490,21 @@ export class FakeObsServer {
     });
   }
 
+  /** How a loading or locked-up OBS treats a request, or undefined when it handles it normally. */
+  private loadingAnswer(requestType: string): "refuse" | "hang" | undefined {
+    const isChange = /^(Create|Set|Remove|Start|Stop)/.test(requestType);
+    const { loading } = this.options;
+    const elapsed = Date.now() - this.startedAt;
+    if (loading !== undefined && elapsed < loading.untilMs) {
+      if (isChange) {
+        this.lockedUp = true;
+      } else if (elapsed < (loading.readsAfterMs ?? loading.untilMs)) {
+        return loading.earlyReads ?? "refuse";
+      }
+    }
+    return isChange && this.lockedUp ? "hang" : undefined;
+  }
+
   private request(socket: WebSocket, d: Record<string, unknown>): void {
     const requestType = String(d["requestType"]);
     const requestId = d["requestId"];
@@ -490,6 +522,13 @@ export class FakeObsServer {
 
     if (this.options.recording?.disconnectOn === requestType) {
       this.disconnectAll();
+      return;
+    }
+    const loadingAnswer = this.loadingAnswer(requestType);
+    if (loadingAnswer === "refuse") {
+      reply({ result: false, code: 207, comment: "OBS is not ready to perform the request." });
+    }
+    if (loadingAnswer !== undefined) {
       return;
     }
     const override = this.options.failRequests?.[requestType];

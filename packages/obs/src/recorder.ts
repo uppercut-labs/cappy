@@ -395,14 +395,22 @@ export class ObsRecorder {
     }
   }
 
-  /** Put back what a managed capture changed, disconnect, and stop the portable OBS this recorder owns. */
+  /**
+   * Put back what a managed capture changed and disconnect. A portable OBS
+   * this recorder owns is stopped instead: nobody else uses it, and one that
+   * has locked up would not answer.
+   */
   async close(): Promise<void> {
     this.watching = false;
     await this.watch;
+    if (this.portable !== undefined) {
+      this.client.close();
+      await this.portable.stop();
+      return;
+    }
     await this.restoreSound();
     await this.restoreScene();
     this.client.close();
-    await this.portable?.stop();
   }
 
   private async windowSource(scene: string, timeoutMs: number): Promise<Result<readonly WindowInput[]>> {

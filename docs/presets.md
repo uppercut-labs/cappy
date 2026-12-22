@@ -72,7 +72,7 @@ Application audio capture needs Windows 10 version 2004 or later.
 
 #### A portable OBS
 
-On Windows x64, `"obs": { "portable": true }` records with an OBS of Cappy's own instead of yours. Install it once with [`cappy obs install`](cli.md#cappy-obs-install). Each capture then starts it hidden in the system tray, on its own port and with its own password, and closes it at the end. `obs.url` and `obs.passwordEnv` are not used, and your own OBS is never contacted. Use managed presets with it: it has no scenes of its own.
+On Windows x64, `"obs": { "portable": true }` records with an OBS of Cappy's own instead of yours. Install it once with [`cappy obs install`](cli.md#cappy-obs-install). Each capture then starts it hidden in the system tray, on its own port and with its own password, and closes it at the end. Starting it adds some seconds to every capture, and more on a busy computer. `obs.url` and `obs.passwordEnv` are not used, and your own OBS is never contacted. Use managed presets with it: it has no scenes of its own.
 
 It records at 1920x1080 and 60 fps with x264. To change that, edit `config/obs-studio/basic/profiles/Cappy/basic.ini` in its folder after the first capture; Cappy keeps your changes. One Cappy command at a time can use it.
 

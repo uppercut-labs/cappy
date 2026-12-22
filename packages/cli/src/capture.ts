@@ -12,7 +12,7 @@ import {
   ok,
   recorderOf,
 } from "@uppercut-labs/cappy-internal-core";
-import { ObsRecorder, type PortableObs, type RecordingStarted, portableObsHost, startPortableObs, verifyMaster } from "@uppercut-labs/cappy-internal-obs";
+import { ObsRecorder, type PortableObs, type RecordingStarted, portableObsHost, startPortableObs, unansweredRequest, verifyMaster } from "@uppercut-labs/cappy-internal-obs";
 import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
 
 const MEDIA_TYPES: Readonly<Record<string, string>> = {
@@ -53,16 +53,40 @@ export function isPictureError(error: CappyError): boolean {
   return PICTURE_ERRORS.includes(error.code);
 }
 
+type PreparedRecorder = {
+  readonly recorder: ObsRecorder;
+  readonly scene?: string;
+  /** A password that must not reach a manifest. */
+  readonly secrets: readonly string[];
+};
+
 /**
  * OBS preflight: start the portable OBS when the project uses it, connect,
  * confirm OBS is idle, and validate the scene, or create a managed preset's.
- * `secrets` holds a password that must not reach a manifest.
+ *
+ * OBS can lock up on a change made while it loads. Only ending it helps then,
+ * so a portable OBS that leaves a request unanswered is replaced once. The
+ * user's own OBS is never restarted.
  */
-export async function prepareRecorder(
-  config: CappyConfig,
-  preset: CapturePreset,
-  env: NodeJS.ProcessEnv,
-): Promise<Result<{ recorder: ObsRecorder; scene?: string; secrets: readonly string[] }>> {
+export async function prepareRecorder(config: CappyConfig, preset: CapturePreset, env: NodeJS.ProcessEnv): Promise<Result<PreparedRecorder>> {
+  const first: Result<PreparedRecorder> = await startRecorder(config, preset, env);
+  if (first.ok || config.obs?.portable !== true || unansweredRequest(first.error) === undefined) {
+    return first;
+  }
+  const second: Result<PreparedRecorder> = await startRecorder(config, preset, env);
+  const unanswered: string | undefined = second.ok ? undefined : unansweredRequest(second.error);
+  if (unanswered === undefined) {
+    return second;
+  }
+  return err(
+    cappyError("OBS_UNREACHABLE", `the portable OBS stopped answering at ${unanswered}, and again after Cappy restarted it`, "capture", {
+      details: { requestType: unanswered },
+      retryable: true,
+    }),
+  );
+}
+
+async function startRecorder(config: CappyConfig, preset: CapturePreset, env: NodeJS.ProcessEnv): Promise<Result<PreparedRecorder>> {
   const obs = config.obs;
   if (obs === undefined) {
     return err(cappyError("OBS_NOT_CONFIGURED", "capture needs an obs section in cappy.config.json", "capture", { retryable: false }));

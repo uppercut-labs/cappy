@@ -22,14 +22,22 @@ export interface PortableObs {
 
 export type StartOptions = {
   readonly env: NodeJS.ProcessEnv;
-  /** How long OBS may take to answer on its WebSocket. */
+  /** How long OBS may take to load its scenes. */
   readonly startTimeoutMs?: number;
+  /** How long to leave OBS alone after that, before anything is changed in it. */
+  readonly settleMs?: number;
 };
 
 const OPERATION: string = "obs.portable";
 const NAME: string = "Cappy";
-/** OBS answers in a few seconds; a first start on a busy computer can take much longer. */
-const START_TIMEOUT_MS: number = 60_000;
+/** OBS answers in a few seconds, but a start on a busy computer can take half a minute. */
+const START_TIMEOUT_MS: number = 90_000;
+/**
+ * OBS opens its WebSocket before it has loaded its scenes. A request that
+ * changes something in that gap can lock OBS up for good, so Cappy only reads
+ * until the scenes are there, and then waits this much longer.
+ */
+const SETTLE_MS: number = 4_000;
 const START_POLL_MS: number = 200;
 const ATTEMPT_TIMEOUT_MS: number = 2_000;
 /** How long OBS gets to close by itself before it is ended. */
@@ -98,15 +106,23 @@ const PROFILE: string = [
   "",
 ].join("\n");
 
-/** One empty scene and no desktop or microphone audio. OBS keeps it up to date from then on. */
+/**
+ * One empty scene, and no audio device keys, so OBS adds no desktop or
+ * microphone input. A first start without a valid collection can stop. OBS
+ * keeps the file up to date from then on.
+ */
+const FIRST_SCENE: string = "Empty";
 const SCENE_COLLECTION: string = JSON.stringify({
   name: NAME,
-  version: 2,
-  current_scene: NAME,
-  current_program_scene: NAME,
-  scene_order: [{ name: NAME }],
-  sources: [{ id: "scene", versioned_id: "scene", name: NAME, settings: { id_counter: 0, items: [] } }],
+  current_scene: FIRST_SCENE,
+  current_program_scene: FIRST_SCENE,
+  scene_order: [{ name: FIRST_SCENE }],
+  groups: [],
+  transitions: [],
+  sources: [{ id: "scene", versioned_id: "scene", name: FIRST_SCENE, settings: { items: [], id_counter: 0, custom_size: false } }],
 });
+
+const loadedScenesSchema = z.object({ scenes: z.array(z.unknown()).min(1) });
 
 /** The capture that is using the portable OBS, so two never share it. */
 const instanceSchema = z.object({
@@ -117,6 +133,10 @@ const instanceSchema = z.object({
   startedAt: z.iso.datetime(),
 });
 type Instance = z.output<typeof instanceSchema>;
+
+function startFailure(message: string, details: Record<string, unknown>): CappyError {
+  return cappyError("OBS_UNREACHABLE", message, OPERATION, { details, retryable: true });
+}
 
 function instanceFile(host: PortableObsHost): string {
   return path.join(host.home, "instance.json");
@@ -148,7 +168,7 @@ async function readInstance(host: PortableObsHost): Promise<Instance | undefined
   }
 }
 
-/** Whether OBS answers and has finished loading: until then it refuses requests about scenes. */
+/** Whether OBS answers with its scenes. While it loads, it may refuse a request or never answer it, so each has its own timeout. */
 async function answers(port: number, password: string): Promise<Result<void>> {
   const connected: Result<ObsClient> = await ObsClient.connect({ url: localUrl(port), password, timeoutMs: ATTEMPT_TIMEOUT_MS, eventSubscriptions: 0 });
   if (!connected.ok) {
@@ -156,7 +176,10 @@ async function answers(port: number, password: string): Promise<Result<void>> {
   }
   const scenes = await connected.value.request("GetSceneList", undefined, ATTEMPT_TIMEOUT_MS);
   connected.value.close();
-  return scenes.ok ? ok(undefined) : scenes;
+  if (!scenes.ok) {
+    return scenes;
+  }
+  return loadedScenesSchema.safeParse(scenes.value).success ? ok(undefined) : err(startFailure("OBS has not loaded its scenes", {}));
 }
 
 /** Ask a process to close, or end it with its children. False when Windows could not ask it. */
@@ -185,7 +208,7 @@ export async function portableObsInUse(host: PortableObsHost, options: { readonl
   if (instance === undefined) {
     return undefined;
   }
-  const isStarting: boolean = Date.now() - Date.parse(instance.startedAt) < START_TIMEOUT_MS;
+  const isStarting: boolean = Date.now() - Date.parse(instance.startedAt) < START_TIMEOUT_MS + SETTLE_MS;
   const ownerIsAlive: boolean = isAlive(instance.ownerPid);
   if (ownerIsAlive && isStarting) {
     return instance.ownerPid;
@@ -253,13 +276,10 @@ async function newestLog(directory: string): Promise<string | undefined> {
   return newest === undefined ? undefined : path.join(logs, newest);
 }
 
-function startFailure(message: string, details: Record<string, unknown>): CappyError {
-  return cappyError("OBS_UNREACHABLE", message, OPERATION, { details, retryable: true });
-}
-
-/** Wait until OBS answers, exits, or runs out of time. */
-async function waitUntilReady(obs: ManagedProcess, instance: Instance, directory: string, timeoutMs: number): Promise<Result<void>> {
+/** Wait until OBS has loaded and settled, exits, or runs out of time. Sends nothing but reads. */
+async function waitUntilReady(obs: ManagedProcess, instance: Instance, directory: string, timeoutMs: number, settleMs: number): Promise<Result<void>> {
   const deadline: number = Date.now() + timeoutMs;
+  let hasSettled: boolean = false;
   let exit: ChildExit | undefined;
   void obs.exited.then((ended: ChildExit): void => {
     exit = ended;
@@ -271,10 +291,15 @@ async function waitUntilReady(obs: ManagedProcess, instance: Instance, directory
       return err(startFailure(`the portable OBS closed before it was ready (${reason})`, { log: await newestLog(directory) }));
     }
     if (answer.ok) {
-      return answer;
+      if (hasSettled) {
+        return answer;
+      }
+      hasSettled = true;
+      await new Promise<void>((resolve) => setTimeout(resolve, settleMs));
+      continue;
     }
     if (Date.now() >= deadline) {
-      const message: string = `the portable OBS did not answer within ${timeoutMs} ms; it may be waiting on a dialog. Its log says how far it got`;
+      const message: string = `the portable OBS did not load its scenes within ${timeoutMs} ms; it may be waiting on a dialog. Its log says how far it got`;
       return err(startFailure(message, { timeoutMs, cause: answer.error.message, log: await newestLog(directory) }));
     }
     await new Promise<void>((resolve) => setTimeout(resolve, START_POLL_MS));
@@ -321,7 +346,7 @@ export async function startPortableObs(host: PortableObsHost, options: StartOpti
     if (obs.pid !== undefined) {
       await writeFile(instanceFile(host), JSON.stringify({ ...claim, obsPid: obs.pid }));
     }
-    const ready: Result<void> = await waitUntilReady(obs, claim, directory, options.startTimeoutMs ?? START_TIMEOUT_MS);
+    const ready: Result<void> = await waitUntilReady(obs, claim, directory, options.startTimeoutMs ?? START_TIMEOUT_MS, options.settleMs ?? SETTLE_MS);
     if (!ready.ok) {
       await stop();
       return ready;

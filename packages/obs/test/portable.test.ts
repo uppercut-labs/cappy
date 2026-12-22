@@ -163,18 +163,22 @@ describe.skipIf(process.platform === "win32")("running the portable OBS", () => 
 
   it("starts hidden with its own port and password, records, and stops", async () => {
     await installed("serves");
-    const portable: PortableObs = started(await startPortableObs(host, { env: process.env }));
+    const portable: PortableObs = started(await startPortableObs(host, { env: process.env, settleMs: 50 }));
     expect((await launch()).args).toEqual(["--portable", "--multi", "--minimize-to-tray", "--disable-updater", "--disable-shutdown-check", "--disable-missing-files-check"]);
     const user: string = await readFile(path.join(settings, "user.ini"), "utf8");
     expect(user).toContain("FirstRun=true");
     expect(user).toContain("SysTrayWhenStarted=true");
+    // One empty scene, and no audio device keys: those would add desktop and microphone inputs.
+    const collection = JSON.parse(await readFile(path.join(settings, "basic/scenes/Cappy.json"), "utf8")) as Record<string, unknown>;
+    expect(collection).toMatchObject({ name: "Cappy", current_scene: "Empty", scene_order: [{ name: "Empty" }], sources: [{ id: "scene", name: "Empty" }] });
+    expect(Object.keys(collection).filter((key: string): boolean => /audio/i.test(key))).toEqual([]);
     expect(await readFile(path.join(settings, "basic/profiles/Cappy/basic.ini"), "utf8")).toContain(`FilePath=${home}/recordings\n`);
     expect(await portableObsInUse(host, { endAbandoned: false })).toBe(process.pid);
 
     // The address and password come from the portable OBS, never from the project's configuration.
     const connected = await ObsRecorder.connect({ url: "ws://127.0.0.1:1", passwordEnv: "NOT_SET" }, { env: {}, timeoutMs: 1_000, portable });
     if (!connected.ok) throw new Error(connected.error.message);
-    expect((await connected.value.prepare("Cappy", { switchScene: false, timeoutMs: 1_000 })).ok).toBe(true);
+    expect((await connected.value.prepare("Empty", { switchScene: false, timeoutMs: 1_000 })).ok).toBe(true);
     expect((await connected.value.start(1_000)).ok).toBe(true);
     const stopped = await connected.value.stop(1_000);
     expect(stopped.ok && path.dirname(stopped.value)).toBe(path.join(home, "recordings"));
@@ -183,13 +187,25 @@ describe.skipIf(process.platform === "win32")("running the portable OBS", () => 
     expect(await listHome()).toEqual(["1.2.3", "recordings"]);
   });
 
+  it.each(["refuse", "hang"] as const)("waits for an OBS that is still loading and changes nothing until it has settled (early reads: %s)", async (earlyReads) => {
+    await installed("serves");
+    // The scene list is there before a change is safe.
+    const env: NodeJS.ProcessEnv = { ...process.env, FAKE_OBS_LOADING: JSON.stringify({ readsAfterMs: 600, untilMs: 1_200, earlyReads }) };
+    const portable: PortableObs = started(await startPortableObs(host, { env, settleMs: 1_000 }));
+    const connected = await ObsRecorder.connect({ url: "" }, { env: {}, timeoutMs: 1_000, portable });
+    if (!connected.ok) throw new Error(connected.error.message);
+    const prepared = await connected.value.prepare("Capture", { switchScene: false, timeoutMs: 1_000, recorder: { kind: "obs", window: { title: "Demo", waitMs: 500 }, managed: true } });
+    await connected.value.close();
+    expect(prepared).toEqual({ ok: true, value: { scene: "Capture" } });
+  });
+
   it("keeps a changed profile, uses a new password each time, and clears the crash marker", async () => {
     await installed("serves");
-    const first: PortableObs = started(await startPortableObs(host, { env: process.env }));
+    const first: PortableObs = started(await startPortableObs(host, { env: process.env, settleMs: 50 }));
     await first.stop();
     const profile: string = path.join(settings, "basic/profiles/Cappy/basic.ini");
     await writeFile(profile, (await readFile(profile, "utf8")).replace("FPSCommon=60", "FPSCommon=30"));
-    const second: PortableObs = started(await startPortableObs(host, { env: process.env }));
+    const second: PortableObs = started(await startPortableObs(host, { env: process.env, settleMs: 50 }));
     await second.stop();
     expect(second.password).not.toBe(first.password);
     expect(await readFile(profile, "utf8")).toContain("FPSCommon=30");
@@ -198,18 +214,18 @@ describe.skipIf(process.platform === "win32")("running the portable OBS", () => 
 
   it("does not share a portable OBS that another command is using", async () => {
     await installed("serves");
-    const portable: PortableObs = started(await startPortableObs(host, { env: process.env }));
-    expect(await startPortableObs(host, { env: process.env })).toMatchObject({ ok: false, error: { code: "OBS_ALREADY_RECORDING" } });
+    const portable: PortableObs = started(await startPortableObs(host, { env: process.env, settleMs: 50 }));
+    expect(await startPortableObs(host, { env: process.env, settleMs: 50 })).toMatchObject({ ok: false, error: { code: "OBS_ALREADY_RECORDING" } });
     await portable.stop();
   });
 
   it("ends one that a crashed command left running", async () => {
     await installed("serves");
-    const abandoned: PortableObs = started(await startPortableObs(host, { env: process.env }));
+    const abandoned: PortableObs = started(await startPortableObs(host, { env: process.env, settleMs: 50 }));
     const file: string = path.join(home, "instance.json");
     const instance = JSON.parse(await readFile(file, "utf8")) as { obsPid: number };
     await writeFile(file, JSON.stringify({ ...instance, ownerPid: 2 ** 22 + 12345 }));
-    const next: PortableObs = started(await startPortableObs(host, { env: process.env }));
+    const next: PortableObs = started(await startPortableObs(host, { env: process.env, settleMs: 50 }));
     expect(next.url).not.toBe(abandoned.url);
     await abandoned.stop();
     expect(() => process.kill(instance.obsPid, 0)).toThrow();
@@ -218,14 +234,14 @@ describe.skipIf(process.platform === "win32")("running the portable OBS", () => 
 
   it("gives up on an OBS that never answers, ends it, and names its log", async () => {
     await installed("silent");
-    const result = await startPortableObs(host, { env: process.env, startTimeoutMs: 1_500 });
+    const result = await startPortableObs(host, { env: process.env, startTimeoutMs: 1_500, settleMs: 50 });
     expect(result).toMatchObject({ ok: false, error: { code: "OBS_UNREACHABLE", details: { log: expect.stringContaining("2026-01-01 00-00-00.txt") } } });
     expect(await listHome()).toEqual(["1.2.3", "recordings"]);
   });
 
   it("reports an OBS that closes while it starts without waiting for the timeout", async () => {
     await installed("exits");
-    const result = await startPortableObs(host, { env: process.env });
+    const result = await startPortableObs(host, { env: process.env, settleMs: 50 });
     expect(result).toMatchObject({ ok: false, error: { code: "OBS_UNREACHABLE", message: expect.stringContaining("exit code 3") } });
   });
 });

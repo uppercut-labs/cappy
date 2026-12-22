@@ -68,6 +68,20 @@ describe.skipIf(process.platform === "win32")("captures through the portable OBS
     expect(doctor.result["data"]["checks"]).toContainEqual(expect.objectContaining({ id: "obs", status: "pass", summary: expect.stringContaining("starts it for each capture") }));
   });
 
+  it("replaces an OBS that locks up on its first change, once", async () => {
+    await install("serves");
+    const launches = async (): Promise<number> => (await readFile(path.join(home, VERSION, "bin/64bit/launches"), "utf8")).length;
+    const recovered = await runCli(harness, ["run", "boss_intro"], { env: { ...env, FAKE_OBS_LOCKUPS: "1" } });
+    expect(recovered.result["error"]).toBeUndefined();
+    expect(recovered.result["data"]["state"]).toBe("succeeded");
+    expect(await launches()).toBe(2);
+
+    const stuck = await runCli(harness, ["run", "boss_intro"], { env: { ...env, FAKE_OBS_LOCKUPS: "4" } });
+    expect(stuck.result).toMatchObject({ ok: false, error: { code: "OBS_UNREACHABLE", message: expect.stringContaining("again after Cappy restarted it") } });
+    expect(await launches()).toBe(4);
+    expect((await readdir(home)).sort()).toEqual([VERSION, "recordings"]);
+  }, 60_000);
+
   it("stops it when the capture fails", async () => {
     await install("serves");
     const { result } = await runCli(harness, ["run", "no_such_scenario"], { env });

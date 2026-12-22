@@ -764,7 +764,9 @@ With `obs.portable` on Windows x64, captures use an OBS of Cappy's own (ADR-036)
 
 - `cappy obs install` downloads one pinned official release, accepts it only at its published size and SHA-256, unpacks it whole, checks that the modules a capture needs are there, and moves it into place. It is the only command that downloads. A capture without it fails with `OBS_PORTABLE_MISSING`.
 - It lives in `.cappy-obs` in the user's home directory, or in `CAPPY_OBS_HOME`, outside any project's managed root.
-- A capture starts it during preflight, hidden in the system tray, with a free loopback port and a random password written to its own settings, and stops it when the capture ends. It has 60 s to answer; a start that fails names OBS's log.
+- A capture starts it during preflight, hidden in the system tray, with a free loopback port and a random password written to its own settings, and stops it when the capture ends. OBS opens its WebSocket before it has loaded, so Cappy only reads, with a timeout on every request, until OBS lists its scenes, and then waits 4 s before the first change. It has 90 s to get there; a start that fails names OBS's log.
+- When this OBS leaves a preflight request unanswered, Cappy ends it and starts it again once, then fails with `OBS_UNREACHABLE`. An OBS the user started is never restarted.
+- Its settings have one empty scene and no audio devices, so OBS adds no desktop or microphone input.
 - One Cappy command uses it at a time (`OBS_ALREADY_RECORDING`). One left running by a command that crashed is ended by the next capture.
 - Its password is treated as a secret: a manifest that contains it is refused.
 
@@ -1382,7 +1384,7 @@ They keep every V1 rule on ownership, safety, and engine neutrality: the shared 
 
 The shared packages stay engine-neutral: nothing in `packages/` imports the client package or the example.
 
-## 30. OBS windows, managed scenes, and a portable OBS (post-V1)
+## 31. OBS windows, managed scenes, and a portable OBS (post-V1)
 
 **Status:** Implemented on 2026-12-22 (not published).
 **Decisions:** ADR-035 and ADR-036.

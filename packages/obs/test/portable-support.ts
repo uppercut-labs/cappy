@@ -88,6 +88,9 @@ export function installOptions(progress: (text: string) => void = (): void => un
  * A stand-in for obs64.exe: a Node script that reads the settings Cappy wrote
  * and serves the fake OBS on their port. Only POSIX hosts can run a script
  * under that name. `silent` never answers, and `exits` closes at once.
+ * `FAKE_OBS_LOADING` makes it load slowly, and `FAKE_OBS_LOCKUPS` makes that
+ * many launches lock up on their first change. It counts launches in
+ * `launches`, beside itself.
  */
 export async function writeFakeObsProgram(directory: string, behavior: "serves" | "silent" | "exits"): Promise<void> {
   const fakeObs: string = pathToFileURL(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../fixtures/fake-obs/dist/index.js")).href;
@@ -96,6 +99,8 @@ const fs = require("node:fs");
 const root = "../../config/obs-studio/";
 fs.mkdirSync(root + "logs", { recursive: true });
 fs.writeFileSync(root + "logs/2026-01-01 00-00-00.txt", "started");
+fs.appendFileSync("launches", ".");
+const lockedUp = fs.readFileSync("launches").length <= Number(process.env.FAKE_OBS_LOCKUPS || 0);
 fs.writeFileSync("launch.json", JSON.stringify({ args: process.argv.slice(2), sentinel: fs.existsSync(root + ".sentinel") }));
 fs.mkdirSync(root + ".sentinel", { recursive: true });
 if (${JSON.stringify(behavior)} === "exits") process.exit(3);
@@ -103,8 +108,12 @@ setInterval(() => undefined, 1000);
 if (${JSON.stringify(behavior)} === "serves") {
   const settings = JSON.parse(fs.readFileSync(root + "plugin_config/obs-websocket/config.json", "utf8"));
   const recordDirectory = /^FilePath=(.*)$/m.exec(fs.readFileSync(root + "basic/profiles/Cappy/basic.ini", "utf8"))[1];
+  const collection = JSON.parse(fs.readFileSync(root + "basic/scenes/Cappy.json", "utf8"));
   import(${JSON.stringify(fakeObs)}).then(({ FakeObsServer }) => FakeObsServer.start({
-    port: settings.server_port, password: settings.server_password, scenes: ["Cappy"], recordDirectory, windows: JSON.parse(process.env.FAKE_OBS_WINDOWS || "[]"),
+    port: settings.server_port, password: settings.server_password, recordDirectory, lockedUp,
+    scenes: collection.scene_order.map((scene) => scene.name), currentScene: collection.current_program_scene,
+    windows: JSON.parse(process.env.FAKE_OBS_WINDOWS || "[]"),
+    ...(process.env.FAKE_OBS_LOADING ? { loading: JSON.parse(process.env.FAKE_OBS_LOADING) } : {}),
   }));
 }
 `;

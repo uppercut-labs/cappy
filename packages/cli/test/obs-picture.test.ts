@@ -114,6 +114,13 @@ describe("cappy run with a managed scene", () => {
     expect(harness.obs.inputs.get("Mic/Aux")?.muted).toBe(false);
   });
 
+  it("reports a locked-up OBS of the user's without restarting it or asking again", async () => {
+    await configurePreset({ window: { title: "Demo Game" }, managed: true }, { scenes: ["Gameplay"], lockedUp: true });
+    const { result } = await runCli(harness, ["run", "boss_intro"]);
+    expect(result).toMatchObject({ ok: false, error: { code: "OBS_REQUEST_FAILED", details: { requestType: "CreateScene" } } });
+    expect(harness.obs.requests.filter((request) => request.requestType === "CreateScene")).toHaveLength(1);
+  });
+
   it("passes doctor before the scene exists, without creating it", async () => {
     await configurePreset({ window: { title: "Demo Game" }, managed: true }, { scenes: ["Gameplay"] });
     const { result } = await runCli(harness, ["doctor"]);

@@ -51,6 +51,12 @@ export function obsAuthentication(password: string, salt: string, challenge: str
   return createHash("sha256").update(secret + challenge).digest("base64");
 }
 
+/** The request OBS never answered, when that is what an error reports. */
+export function unansweredRequest(error: CappyError): string | undefined {
+  const requestType: unknown = error.details?.["requestType"];
+  return error.details?.["timedOut"] === true && typeof requestType === "string" ? requestType : undefined;
+}
+
 export class ObsClient {
   private readonly pending = new Map<string, (frame: Frame["d"]) => void>();
   private readonly listeners = new Set<(event: ObsEvent) => void>();
@@ -192,7 +198,7 @@ export class ObsClient {
     );
     const d = await response;
     if (d === undefined) {
-      return err(obsError("OBS_REQUEST_FAILED", `OBS did not answer ${requestType} within ${timeoutMs} ms`, { requestType }));
+      return err(obsError("OBS_REQUEST_FAILED", `OBS did not answer ${requestType} within ${timeoutMs} ms`, { requestType, timedOut: true }));
     }
     const status = d["requestStatus"] as { result: boolean; code: number; comment?: string } | undefined;
     if (status?.result !== true) {
