@@ -107,9 +107,9 @@ The manifest records each verdict with what was measured, so you can see how clo
 }
 ```
 
-`verdict` is `passed`, `failed`, `warning`, `off`, or, for `frozen` on a master that failed as black, `skipped`. `longestMs` is 0 when no still stretch reached 100 ms. A failed capture keeps its master, so you can watch it; no derivatives are made from it. If FFmpeg's output cannot be read, the capture fails with `VIDEO_CHECK_FAILED` and is never counted as passed.
+`verdict` is `passed`, `failed`, `warning`, `off`, or, for `frozen` on a master that failed as black, `skipped`. `longestMs` is 0 when no still stretch reached 100 ms. A failed capture keeps its master, so you can watch it; no derivatives are made from it. If the check itself cannot run, for example because FFmpeg is missing or its output cannot be read, a preset with a `check` key fails with `VIDEO_CHECK_FAILED`, and one without keeps its capture and adds a warning.
 
-The check needs FFmpeg and ffprobe for every capture that has any check on, and runs under `timeouts.processMs`; raise it for very long masters. `record --capture` saves an OBS master into a session, not a capture, and is not checked.
+A preset with a `check` key needs FFmpeg and ffprobe, unless every check is off. The check runs under `timeouts.processMs`; raise it for very long masters. `record --capture` saves an OBS master into a session, not a capture, and is not checked.
 
 ## Derivatives
 

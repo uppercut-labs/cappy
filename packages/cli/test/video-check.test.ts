@@ -36,6 +36,16 @@ async function capturing(marker: string, check?: unknown): Promise<void> {
   });
 }
 
+/** Start a project with the given presets whose configured FFmpeg does not exist. */
+async function withoutFfmpeg(presets: unknown): Promise<void> {
+  await capturing("good");
+  const file: string = path.join(harness.project, "cappy.config.json");
+  const config: Record<string, any> = JSON.parse(await readFile(file, "utf8")) as Record<string, any>;
+  config["tools"] = { ffmpeg: "no-such-ffmpeg", ffprobe: harness.tools.ffprobe };
+  config["presets"] = presets;
+  await writeFile(file, JSON.stringify(config));
+}
+
 async function readJson(relative: string): Promise<Record<string, any>> {
   return JSON.parse(await readFile(path.join(harness.project, ".cappy", relative), "utf8")) as Record<string, any>;
 }
@@ -103,8 +113,18 @@ describe("finished-video check", () => {
     expect((await readJson(off.result["data"]["manifest"]))["videoCheck"][name]["verdict"]).toBe("off");
   });
 
-  it("fails the capture when the check's output cannot be read", async () => {
+  it("only warns when a check nobody asked for cannot run", async () => {
     await capturing("VIDEOGARBAGE");
+    const { code, result } = await run();
+    expect(code, JSON.stringify(result["error"])).toBe(0);
+    expect(result["warnings"]).toEqual([expect.stringContaining("could not be checked")]);
+    const manifest = await readJson(result["data"]["manifest"]);
+    expect(manifest["status"]).toBe("succeeded");
+    expect(manifest["videoCheck"]).toBeUndefined();
+  });
+
+  it("fails the capture when the check's output cannot be read and the preset asks for the check", async () => {
+    await capturing("VIDEOGARBAGE", {});
     const { code, result } = await run();
     expect(code).toBe(1);
     expect(result["error"]["code"]).toBe("VIDEO_CHECK_FAILED");
@@ -115,24 +135,22 @@ describe("finished-video check", () => {
   });
 
   it("runs nothing, and needs no FFmpeg, when every check is off", async () => {
-    await capturing("VIDEOGARBAGE");
-    const file: string = path.join(harness.project, "cappy.config.json");
-    const config: Record<string, any> = JSON.parse(await readFile(file, "utf8")) as Record<string, any>;
-    config["tools"] = { ffmpeg: "no-such-ffmpeg", ffprobe: harness.tools.ffprobe };
-    config["presets"] = { trailer: { scene: "Capture", check: { black: false, frozen: false, sound: false } } };
-    await writeFile(file, JSON.stringify(config));
+    await withoutFfmpeg({ trailer: { scene: "Capture", check: { black: false, frozen: false, sound: false } } });
     const { code, result } = await run();
     expect(code, JSON.stringify(result["error"])).toBe(0);
     expect((await readJson(result["data"]["manifest"]))["videoCheck"]).toBeUndefined();
   });
 
-  it("finds FFmpeg before the game launches, since the check needs it", async () => {
-    await capturing("good");
-    const file: string = path.join(harness.project, "cappy.config.json");
-    const config: Record<string, any> = JSON.parse(await readFile(file, "utf8")) as Record<string, any>;
-    config["tools"] = { ffmpeg: "no-such-ffmpeg", ffprobe: harness.tools.ffprobe };
-    config["presets"] = { trailer: { scene: "Capture" } };
-    await writeFile(file, JSON.stringify(config));
+  it("still captures without FFmpeg, with a warning, when the preset asks for no check and no derivatives", async () => {
+    await withoutFfmpeg({ trailer: { scene: "Capture" } });
+    const { code, result } = await run();
+    expect(code, JSON.stringify(result["error"])).toBe(0);
+    expect(result["warnings"]).toEqual([expect.stringContaining("will not be checked")]);
+    expect((await readJson(result["data"]["manifest"]))["status"]).toBe("succeeded");
+  });
+
+  it("needs FFmpeg before the game launches when the preset asks for the check", async () => {
+    await withoutFfmpeg({ trailer: { scene: "Capture", check: {} } });
     const { code, result } = await run();
     expect(code).toBe(4);
     expect(result["error"]["code"]).toBe("TOOL_NOT_FOUND");

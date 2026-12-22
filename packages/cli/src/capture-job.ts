@@ -161,14 +161,19 @@ export async function preflightCapture(
     return derivativeOptions;
   }
   const tools: { ffmpeg?: ToolInfo; ffprobe?: ToolInfo } = {};
-  // The movie recorder encodes the master itself, and the finished-video check decodes it.
-  const needsFfmpeg: boolean = preset.derivatives.length > 0 || recorderConfig.kind === "movie" || isVideoCheckOn(preset.check);
-  for (const tool of needsFfmpeg ? (["ffprobe", "ffmpeg"] as const) : (["ffprobe"] as const)) {
+  // The movie recorder encodes the master itself, and a written `check` decodes it.
+  const needsFfmpeg: boolean =
+    preset.derivatives.length > 0 || recorderConfig.kind === "movie" || (preset.check !== undefined && isVideoCheckOn(preset.check));
+  let missingFfmpeg: string | undefined;
+  for (const tool of ["ffprobe", "ffmpeg"] as const) {
     const located = await locateTool(tool, config.tools, { projectDir, env: context.env });
-    if (!located.ok) {
+    if (located.ok) {
+      tools[tool] = located.value;
+    } else if (tool === "ffprobe" || needsFfmpeg) {
       return located;
+    } else {
+      missingFfmpeg = located.error.message;
     }
-    tools[tool] = located.value;
   }
   const workspace = await ManagedWorkspace.open({ projectDir, config });
   if (!workspace.ok) {
@@ -179,6 +184,9 @@ export async function preflightCapture(
   log.record("command.started", { command, preset: presetName });
 
   const warnings: string[] = [];
+  if (missingFfmpeg !== undefined && isVideoCheckOn(preset.check)) {
+    warnings.push(`the finished video will not be checked: ${missingFfmpeg}`);
+  }
   const reconciled = await reconcileOrphanedSessions(sessions, workspace.value, await liveCorrelationIds(workspace.value));
   if (reconciled.length > 0) {
     warnings.push(`marked ${reconciled.length} session(s) left active by an interrupted command as failed: ${reconciled.join(", ")}`);
@@ -607,17 +615,21 @@ export async function executeCapture(
 
     const masterHost: string = workspace.managed(master.path)?.hostPath ?? "";
     // The finished-video check (SPEC 30), before anything is made from the master.
-    const checked: Result<VideoJudgement | undefined> = await checkVideo(
-      setup.preset.check,
-      { ffmpeg: setup.tools.ffmpeg?.path ?? "ffmpeg", ffprobe: setup.tools.ffprobe?.path ?? "ffprobe" },
-      masterHost,
-      config.timeouts.processMs,
-    );
+    const { ffmpeg, ffprobe } = setup.tools;
+    const checked: Result<VideoJudgement | undefined> =
+      ffmpeg === undefined || ffprobe === undefined
+        ? { ok: true, value: undefined }
+        : await checkVideo(setup.preset.check, { ffmpeg: ffmpeg.path, ffprobe: ffprobe.path }, masterHost, config.timeouts.processMs);
     if (!checked.ok) {
-      checks.push({ name: "video.check", passed: false, detail: checked.error.message });
-      return await fail(checked.error);
-    }
-    if (checked.value !== undefined) {
+      // A preset that never asked for the check keeps its capture when the check cannot run.
+      if (setup.preset.check === undefined) {
+        warnings.push(checked.error.message);
+        log.record("video.unchecked", { code: checked.error.code, message: checked.error.message });
+      } else {
+        checks.push({ name: "video.check", passed: false, detail: checked.error.message });
+        return await fail(checked.error);
+      }
+    } else if (checked.value !== undefined) {
       videoCheck = checked.value.report;
       checks.push(...checked.value.checks);
       warnings.push(...checked.value.warnings);

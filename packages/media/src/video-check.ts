@@ -286,6 +286,8 @@ export async function measureVideo(tools: VideoTools, file: string, timeoutMs: n
   if (run.exitCode !== 0 || run.stderr.length >= MAX_LOG_BYTES) {
     const reason: string = run.timedOut
       ? `FFmpeg timed out after ${timeoutMs} ms (raise timeouts.processMs)`
+      : run.spawnError !== undefined
+        ? `FFmpeg could not be started (${run.spawnError})`
       : run.exitCode !== 0
         ? `FFmpeg exited with ${String(run.exitCode)}`
         : "FFmpeg's log was too long to read";
