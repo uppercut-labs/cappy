@@ -1,0 +1,10 @@
+# Built, generated and vendored files.
+**/dist/
+**/coverage/
+.cappy/
+.godot-demo/
+artifacts/
+package-lock.json
+site/worker-configuration.d.ts
+marketing/video/assets/gsap.min.js
+marketing/video/.hyperframes/

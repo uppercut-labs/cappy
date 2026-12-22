@@ -58,7 +58,7 @@ Execution rules:
 
 Validation:
 
-- From the repository root, run npm run typecheck, npm run lint, and npm test. CAP-001 establishes these scripts; every later ticket keeps them passing. Also run git diff --check.
+- From the repository root, run npm run format:check, npm run typecheck, npm run lint, and npm test. CAP-001 establishes these scripts; every later ticket keeps them passing. Also run git diff --check.
 - Run each acceptance-criterion check the ticket names. When the ticket touches FFmpeg/ffprobe or the Godot fixture and that tool is on PATH, run the relevant opt-in real-tool smoke test as well.
 - A required check that fails or is skipped blocks completion. Record exact commands and results, including expected skips and their reasons.
 
