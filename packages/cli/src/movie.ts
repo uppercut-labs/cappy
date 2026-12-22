@@ -73,10 +73,14 @@ export async function prepareMovieCapture(workspace: ManagedWorkspace, directory
 /**
  * Remove the scratch frames. Cappy created the directory for this job alone
  * and the game wrote into it at Cappy's direction; nothing in it is managed or
- * kept. A directory reached through a link is left alone.
+ * kept.
  */
 export async function discardMovieFrames(workspace: ManagedWorkspace, directory: string): Promise<void> {
-  const relative: string = `${directory}/${MOVIE_SCRATCH}`;
+  await discardScratch(workspace, `${directory}/${MOVIE_SCRATCH}`);
+}
+
+/** Remove a scratch directory that Cappy created for one job. A directory reached through a link is left alone. */
+export async function discardScratch(workspace: ManagedWorkspace, relative: string): Promise<void> {
   if ((await workspace.linkedDirectoryReason(relative)) !== undefined) {
     return;
   }

@@ -10,6 +10,7 @@ import {
   commandFailure,
   commandSuccess,
   loadConfig,
+  recorderOf,
   resolveExecutable,
   selectBuild,
 } from "@uppercut-labs/cappy-internal-core";
@@ -25,6 +26,7 @@ import {
   probeObs,
   unsupportedHost,
 } from "@uppercut-labs/cappy-internal-obs";
+import { prepareWindowHelper } from "@uppercut-labs/cappy-internal-window";
 import { ManagedWorkspace, checkGitIgnore, resolveWorkspaceRoot, unsafeRootReason } from "@uppercut-labs/cappy-internal-workspace";
 import { type AddonFinding, inspectAddon } from "../addon.js";
 import { gameWorkingDirectory } from "../game.js";
@@ -54,7 +56,8 @@ function fromError(id: string, error: CappyError): DoctorCheck {
 
 /**
  * Check configuration, workspace, game command, Godot addon files,
- * FFmpeg/ffprobe, and OBS without launching the game or recording anything.
+ * FFmpeg/ffprobe, OBS, and the window recorder without launching the game or
+ * recording anything.
  */
 export async function doctor(context: CommandContext): Promise<CommandResult<DoctorReport>> {
   const checks: DoctorCheck[] = [];
@@ -173,6 +176,11 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
     }
   }
 
+  const windowCheck: DoctorCheck | undefined = await checkWindowRecorder(config, context);
+  if (windowCheck !== undefined) {
+    checks.push(windowCheck);
+  }
+
   const report: DoctorReport = { project: { id: config.project.id, name: config.project.name }, checks };
   const failed = checks.filter((entry) => entry.status === "fail");
   const warnings = checks.filter((entry) => entry.status === "warn").map((entry) => entry.summary);
@@ -209,6 +217,27 @@ async function portableChecks(host: PortableObsHost, scenes: readonly string[]):
   }
   const names: string = scenes.map((scene: string): string => `"${scene}"`).join(", ");
   return [installed, check("obs.scenes", "warn", `the portable OBS has only the scenes Cappy manages; set recorder.managed on the presets that record ${names}`, { scenes })];
+}
+
+/**
+ * Whether the window recorder can work here, when a preset uses it. A project
+ * may hold presets for several platforms, so on a platform without the
+ * recorder only a default preset that needs it fails.
+ */
+async function checkWindowRecorder(config: CappyConfig, context: CommandContext): Promise<DoctorCheck | undefined> {
+  const id: string = "recorder.window";
+  const presets: string[] = Object.entries(config.presets).flatMap(([name, preset]) => (recorderOf(preset).kind === "window" ? [name] : []));
+  if (presets.length === 0) {
+    return undefined;
+  }
+  const prepared = await prepareWindowHelper(context.windowHelper);
+  if (prepared.ok) {
+    return check(id, "pass", "the window recorder can record here", { presets });
+  }
+  const { code, message, details } = prepared.error;
+  const isNeeded: boolean = code !== "RECORDER_UNSUPPORTED" || (config.defaultPreset !== undefined && presets.includes(config.defaultPreset));
+  const hint: unknown = details?.["hint"];
+  return check(id, isNeeded ? "fail" : "warn", typeof hint === "string" ? `${message}: ${hint}` : message, { code, ...details, presets });
 }
 
 function godotProjectDir(config: CappyConfig, projectDir: string): string {

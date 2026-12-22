@@ -153,7 +153,11 @@ function recorderLine(report: CaptureReport): string {
   if (report.obs !== undefined) {
     return `OBS ${report.obs.version}${report.obs.scene === undefined ? "" : `, scene "${report.obs.scene}"`}`;
   }
-  return report.recorder === "movie" ? "Movie recorder" : "OBS";
+  if (report.window !== undefined) {
+    const { window } = report;
+    return `Window of ${window.application}${window.title === "" ? "" : ` "${window.title}"`}, ${window.width}x${window.height}`;
+  }
+  return { obs: "OBS", movie: "Movie recorder", window: "Window recorder" }[report.recorder];
 }
 
 function formatBytes(bytes: number): string {

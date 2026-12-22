@@ -16,3 +16,4 @@ export * from "./log.js";
 export * from "./main.js";
 export * from "./manifest.js";
 export * from "./sessions.js";
+export * from "./window-capture.js";
