@@ -298,3 +298,24 @@ give humans and agents the same reliable product entry point.
 Keep private instructions, credentials, raw records and generated frame sequences
 out of public source. The twelve-second film uses approved existing footage and
 requires an assembled-preview approval before final export.
+
+## ADR-033 - Releases publish to npm from a GitHub release through trusted publishing
+
+**Status:** Accepted (2026-12-22). Supersedes the protected `npm-production`
+environment, the `CAPPY_NPM_PUBLISH_ENABLED` variable and the gated publish job
+described in the release runbook before 1.0.4.
+
+**Decision:** A release is built, tested and checked on the maintainer's machine.
+Publishing the GitHub release with the tarball attached starts
+`.github/workflows/publish.yml`, which uploads that tarball to npm through trusted
+publishing. No npm token exists and no approval step sits between the release and
+npm. The workflow runs no package code and publishes without a provenance
+statement, since it does not build the tarball. The `release.yml` workflow keeps
+only the preparation job.
+
+**Rationale:** npm is ending token publishing, and trusted publishing works only
+from hosted CI runners. Publishing the release is already the owner's release
+decision, so a second approval added delay without adding a check.
+
+**Consequences:** The tarball is the exact bytes that were tested. Releases carry no
+npm provenance. The trusted publisher must name `publish.yml` with no environment.

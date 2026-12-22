@@ -40,3 +40,5 @@ manifest. Publication is disabled by default and requires an explicit flag,
 existing matching tag, protected environment, and npm setup. The first npm
 publication/bootstrap remains separately authorized future work; see
 [releasing.md](../docs/releasing.md). No npm package or tag was published.
+The protected environment and publish flag described here were replaced by
+trusted publishing from a GitHub release (ADR-033).
