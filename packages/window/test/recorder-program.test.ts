@@ -1,9 +1,9 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFile, mkdtemp, realpath, rm } from "node:fs/promises";
+import { chmod, copyFile, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 /*
  * The macOS helper program itself. Nothing here opens a window or records:
@@ -33,6 +33,9 @@ describe("the committed window recorder", () => {
 
 describe.skipIf(skipReason !== undefined)(`the window recorder program${reasonNote}`, () => {
   let directory: string;
+
+  // A checkout copied from Windows has lost the executable bit, which Cappy also restores before it starts the program.
+  beforeAll(() => chmod(recorder, 0o755));
 
   beforeEach(async () => {
     directory = await realpath(await mkdtemp(path.join(tmpdir(), "cappy-recorder-program-")));

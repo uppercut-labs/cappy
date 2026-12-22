@@ -1,4 +1,5 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { chmodSync } from "node:fs";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -28,6 +29,8 @@ function reasonToSkip(): string | undefined {
   if (process.env["CAPPY_WINDOW_SMOKE"] !== "1") {
     return "opens a window; set CAPPY_WINDOW_SMOKE=1 to run it";
   }
+  // A checkout copied from Windows has lost the executable bit, which Cappy also restores before it starts the program.
+  chmodSync(recorder, 0o755);
   const check = spawnSync(recorder, ["check"], { encoding: "utf8" });
   return check.stdout.includes('"screenRecording":true') ? undefined : "macOS does not let this process record the screen";
 }
