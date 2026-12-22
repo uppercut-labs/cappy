@@ -1338,3 +1338,20 @@ They keep every V1 rule on ownership, safety, and engine neutrality: the shared 
 - A scenario list that breaks its schema fails the request for it at once with `PROTOCOL_INVALID_MESSAGE`, not at the timeout.
 
 The shared packages stay engine-neutral: nothing in `packages/` imports the client package or the example.
+
+## 30. Finished-video check
+
+**Status:** Implemented on 2026-12-22 for 1.2.0.
+**Decision:** ADR-034.
+
+A recorder can report success and leave a video that holds nothing: an OBS scene without a source records black frames. After a capture's master is published and probed, and before derivatives, Cappy decodes it once with FFmpeg and checks it. This applies to every recorder and to scenario and replay captures.
+
+- **Black.** The check fails when every frame is black: every pixel at limited-range luma 24 or lower (`blackdetect` with `pix_th=0.04`, `pic_th=1`). One frame with anything lit passes.
+- **Frozen.** The check fails when the picture does not change for longer than `maxMs` (default 5000). `mpdecimate` (`hi=1024`, `lo=448`, `frac=0.5`) drops frames that look like the last one kept, 8x8 block by block, and `freezedetect` with no noise tolerance reports the gaps. A black master that fails the black check is not also reported as frozen.
+- **Sound.** The check fails when the master has no audio stream, or no track's peak (`volumedetect`) is above -70 dBFS.
+
+A preset may hold `check: { black, frozen: { maxMs }, sound }`, where each key defaults to on and may be `false`. Without `check`, a black master fails the capture, and a frozen or silent one is a warning. With `check`, every check that is on fails it. With all three off, the check does not run.
+
+The manifest gains `videoCheck`, optional within manifest version 1: for `black`, `frozen`, and `sound`, a `verdict` and the measured values (`blackMs`, `durationMs`; `longestMs`, `maxMs`; `tracks`, `peakDb`, `meanDb`, `silentAtDb`). Passed and failed checks also appear in `result.checks` as `video.black`, `video.frozen`, and `video.sound`; warnings appear in `result.warnings`. A successful manifest cannot carry a failed verdict.
+
+A failed check fails the job with `VIDEO_BLACK`, `VIDEO_FROZEN`, or `VIDEO_SILENT` (the first failed, with all of them in `details.failed`), exit 1, and keeps the master. An FFmpeg or ffprobe failure, a timeout under `timeouts.processMs`, or output that cannot be read fails it with `VIDEO_CHECK_FAILED`. `record --capture`, which saves a master into a session without a capture job, is not checked.

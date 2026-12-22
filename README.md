@@ -103,6 +103,8 @@ A capture preset lists the derivatives FFmpeg makes from the verified master. Ti
 
 Each successful `cappy run` leaves `captures/<capture-id>/` with the master, its derivatives, and `manifest.json`, which records identity, take, tool versions, timing, timeline, and the SHA-256 and size of every artifact.
 
+Before a capture succeeds, Cappy checks its master for a black or frozen picture and for missing sound, and records what it measured in the manifest. See [the finished-video check](docs/presets.md#finished-video-check).
+
 The OBS WebSocket password is never stored in config. Set `obs.passwordEnv` to the name of an environment variable and export the password there.
 
 Opt-in smoke tests against real tools:

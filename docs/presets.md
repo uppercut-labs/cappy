@@ -77,6 +77,40 @@ The timeline is exact: frame n of the master starts at n * 1000 / fps ms (`timin
 
 Movie presets work with `run` and `replay`, and in batches. `record --capture` stays on OBS, and a movie preset may not set `scene`.
 
+## Finished-video check
+
+Every capture's master is checked before the capture counts as succeeded, whichever recorder made it. FFmpeg decodes the master once and measures three things:
+
+| Check | Fails when | Failure code |
+| --- | --- | --- |
+| `black` | Every frame is black from the first to the last: every pixel at limited-range luma 24 or lower (16 is true black). A fade, a black loading screen, or a dark scene with anything lit does not count. | `VIDEO_BLACK` |
+| `frozen` | The picture stays the same for longer than `maxMs` (default 5000). A small moving object or a changing number counts as a change; an encoder's noise does not. A master shorter than `maxMs` cannot fail. | `VIDEO_FROZEN` |
+| `sound` | There is no audio stream, or no track's loudest sample is above -70 dBFS. | `VIDEO_SILENT` |
+
+Without a `check` key, only a black master fails the capture, and a frozen or silent one adds a warning. With a `check` key, every check that is not `false` fails the capture:
+
+```json
+"trailer": {
+  "check": { "black": true, "frozen": { "maxMs": 8000 }, "sound": false }
+}
+```
+
+Each key defaults to on, so `"check": {}` makes all three fail. Turn `sound` off for a game without sound, and `frozen` off, or raise `maxMs`, for a capture that holds a still picture on purpose. A black master that also stands still is reported as black only. With all three `false`, nothing is checked.
+
+The manifest records each verdict with what was measured, so you can see how close a capture came:
+
+```json
+"videoCheck": {
+  "black": { "verdict": "passed", "blackMs": 450, "durationMs": 12000 },
+  "frozen": { "verdict": "warning", "longestMs": 6200, "maxMs": 5000 },
+  "sound": { "verdict": "passed", "tracks": 1, "peakDb": -3.1, "meanDb": -19.4, "silentAtDb": -70 }
+}
+```
+
+`verdict` is `passed`, `failed`, `warning`, `off`, or, for `frozen` on a master that failed as black, `skipped`. `longestMs` is 0 when no still stretch reached 100 ms. A failed capture keeps its master, so you can watch it; no derivatives are made from it. If FFmpeg's output cannot be read, the capture fails with `VIDEO_CHECK_FAILED` and is never counted as passed.
+
+The check needs FFmpeg and ffprobe for every capture that has any check on, and runs under `timeouts.processMs`; raise it for very long masters. `record --capture` saves an OBS master into a session, not a capture, and is not checked.
+
 ## Derivatives
 
 | Kind | Output | Options |

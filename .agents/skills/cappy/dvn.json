@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "skillName": "cappy",
-  "skillBlobSha": "de54e62d710d4b023eb5a1c465618a2883f335e5",
+  "skillBlobSha": "128e55b0c18418ce8b418a7ecfb2b5696734dd76",
   "auditComplete": true,
   "resources": [
     {
       "key": "reference-0",
       "path": "references/configuration.md",
-      "gitBlobSha": "9dd87327f50beee7713852bf1692247bf695ad6f",
+      "gitBlobSha": "44e60b9947aff46634f87741ec8fd4e8935d1600",
       "required": "optional"
     },
     {
@@ -25,7 +25,7 @@
     {
       "key": "reference-3",
       "path": "references/troubleshooting.md",
-      "gitBlobSha": "03cd768828cf111f57c579888af177d9f8fda30a",
+      "gitBlobSha": "11f7beab5ced9ac12fa9601cb589a9b7236c63a0",
       "required": "optional"
     }
   ],

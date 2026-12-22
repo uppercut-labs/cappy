@@ -56,6 +56,16 @@ A preset names the OBS scene to expect and the derivatives FFmpeg makes from eac
 - An anchor with no matching event fails with `DERIVATIVE_ANCHOR_UNRESOLVED`. Make an anchored derivative optional when only some scenarios emit its event.
 - `presentation.timeScale` (0.1 to 4) needs the game's `time_scale` capability; `presentation.camera` needs `alternate_cameras`.
 
+## Finished-video check
+
+Every capture's master is checked before it counts as succeeded: it must not be black from start to end, must not stand still for longer than `maxMs` (5000), and must have sound. Without a `check` key, only black fails the capture; a frozen or silent master is a warning. With a `check` key, every check that is not `false` fails it.
+
+```json
+"trailer": { "check": { "black": true, "frozen": { "maxMs": 8000 }, "sound": false } }
+```
+
+Set `"sound": false` for a game without sound. The manifest's `videoCheck` holds each verdict and the measured values (`blackMs`, `longestMs`, `peakDb`). A failed capture keeps its master for a person to watch. `record --capture` is not checked.
+
 ## Movie recorder (offline, frame-exact)
 
 A preset with `"recorder": { "kind": "movie", ... }` does not use OBS. The game renders every frame offline at a fixed rate, and Cappy keeps exactly the operation's frames, hashes each frame, and encodes `master.mp4` itself (H.264, bt709). Use it for motion graphics, backgrounds, and anything that must be identical on every run.

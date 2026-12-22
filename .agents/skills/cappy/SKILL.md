@@ -105,6 +105,7 @@ npx cappy replay <session-id> -C <project-dir>                # then capture it
 ```
 
 - A capture is done only when `data.state` is `succeeded`. Its folder, `.cappy/captures/<capture-id>/`, holds the master, derivatives, and `manifest.json`.
+- The finished master is checked for a black or frozen picture and missing sound; report any warning about it, and see `videoCheck` in the manifest.
 - Takes never overwrite. Run the command again for the next take, or pass `--take <n>`; an existing take fails with `TAKE_EXISTS`.
 - `npx cappy run <scenario> --no-capture` checks a scenario's events without recording anything.
 - `npx cappy batch <file.json>` captures a list of scenario and replay jobs, each with its own params, preset, and build; `--keep-going` runs the rest after a failure.

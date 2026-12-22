@@ -359,3 +359,13 @@ decision, so a second approval added delay without adding a check.
 
 **Consequences:** The tarball is the exact bytes that were tested. Releases carry no
 npm provenance. The trusted publisher must name `publish.yml` with no environment.
+
+## ADR-034 - Every master is checked for black, stillness, and sound
+
+**Status:** Accepted (2026-12-22, 1.2.0).
+
+**Decision:** Cappy decodes each capture's master once and checks that it is not black throughout, does not stand still, and has sound. A preset without a `check` key fails only on black and warns on the other two; a preset with one fails on every check it leaves on. The manifest records the measured values with the verdicts.
+
+**Rationale:** A recorder confirming start and stop says nothing about what was recorded; an OBS scene with no source produced a fully black recording that succeeded. A black master is never wanted, so it fails by default. Silent and still captures are sometimes intended, and failing them by default would break working captures in a minor release. `freezedetect` alone averages the whole picture, so a small object moving on a flat screen reads as frozen at its default tolerance; comparing 8x8 blocks with `mpdecimate` first keeps small motion and still ignores encoder noise. Black is strict, every pixel of every frame, because games on a black background are common and failing a real capture costs more than missing a nearly black one.
+
+**Consequences:** Every capture with a check on needs FFmpeg, not only those with derivatives or the movie recorder. The check adds a decode of the master to each capture. A silent game warns until its preset sets `sound: false`.
