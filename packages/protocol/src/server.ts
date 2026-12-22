@@ -10,19 +10,27 @@ import {
   missingCapabilities,
   ok,
 } from "@uppercut-labs/cappy-internal-core";
-import WebSocket, { WebSocketServer } from "ws";
+import WebSocket, { type RawData, WebSocketServer } from "ws";
+import { z } from "zod";
 import { AdapterConnection, DEFAULT_HEARTBEAT, type HeartbeatOptions } from "./connection.js";
-import { type ControllerMessage, MAX_MESSAGE_BYTES, SUPPORTED_PROTOCOL, helloSchema, negotiateVersion } from "./messages.js";
+import {
+  type ControllerMessage,
+  type HelloMessage,
+  MAX_MESSAGE_BYTES,
+  SUPPORTED_PROTOCOL,
+  helloSchema,
+  negotiateVersion,
+} from "./messages.js";
 
 export const LOOPBACK_HOSTS = ["127.0.0.1", "::1", "localhost"] as const;
 
 /** Environment variables a launched game reads to find and authenticate to Cappy. */
-export const ENDPOINT_ENV = "CAPPY_ENDPOINT";
-export const TOKEN_ENV = "CAPPY_SESSION_TOKEN";
+export const ENDPOINT_ENV = "CAPPY_ENDPOINT" as const;
+export const TOKEN_ENV = "CAPPY_SESSION_TOKEN" as const;
 /** Set only for the movie recorder: the fixed frame rate the game renders at (SPEC 12.1). */
 export const FRAME_RATE_ENV = "CAPPY_FRAME_RATE" as const;
 
-export interface AdapterServerOptions {
+export type AdapterServerOptions = {
   /** Loopback host to bind. Defaults to 127.0.0.1; anything else is refused. */
   readonly host?: string;
   /** Port to bind; 0 picks a free port. */
@@ -36,9 +44,14 @@ export interface AdapterServerOptions {
   readonly handshakeTimeoutMs?: number;
   readonly heartbeat?: HeartbeatOptions;
   readonly controller?: AdapterIdentity;
-}
+};
 
-const OPERATION = "protocol.listen";
+type AcceptWaiter = (result: Result<AdapterConnection>) => void;
+
+/** The two fields that tell this launch's game from a stray, read before the whole hello is checked. */
+const helloClaimSchema = z.object({ type: z.literal("hello"), token: z.string() });
+
+const OPERATION = "protocol.listen" as const;
 
 function send(socket: WebSocket, message: ControllerMessage): void {
   if (socket.readyState === WebSocket.OPEN) {
@@ -46,13 +59,10 @@ function send(socket: WebSocket, message: ControllerMessage): void {
   }
 }
 
-function tokensMatch(expected: string, received: unknown): boolean {
-  if (typeof received !== "string") {
-    return false;
-  }
-  const a = Buffer.from(expected);
-  const b = Buffer.from(received);
-  return a.length === b.length && timingSafeEqual(a, b);
+function tokensMatch(expected: string, received: string): boolean {
+  const expectedBytes: Buffer = Buffer.from(expected);
+  const receivedBytes: Buffer = Buffer.from(received);
+  return expectedBytes.length === receivedBytes.length && timingSafeEqual(expectedBytes, receivedBytes);
 }
 
 export function newSessionToken(): string {
@@ -65,7 +75,7 @@ export function newSessionToken(): string {
  */
 export class AdapterServer {
   private outcome: Result<AdapterConnection> | undefined;
-  private readonly waiters: ((result: Result<AdapterConnection>) => void)[] = [];
+  private readonly waiters: AcceptWaiter[] = [];
 
   /**
    * WebSocket URL the adapter connects to. Fixed while the server listens, so
@@ -79,17 +89,21 @@ export class AdapterServer {
     readonly token: string,
     private readonly options: AdapterServerOptions,
   ) {
-    const { address, family, port } = server.address() as AddressInfo;
+    const bound: AddressInfo | string | null = server.address();
+    if (bound === null || typeof bound === "string") {
+      throw new Error("the adapter listener has no TCP address");
+    }
+    const { address, family, port }: AddressInfo = bound;
     this.port = port;
     this.endpoint = family === "IPv6" ? `ws://[${address}]:${port}` : `ws://${address}:${port}`;
-    server.on("connection", (socket) => {
+    server.on("connection", (socket: WebSocket): void => {
       this.handshake(socket);
     });
   }
 
   static async listen(options: AdapterServerOptions): Promise<Result<AdapterServer>> {
-    const host = options.host ?? "127.0.0.1";
-    if (!(LOOPBACK_HOSTS as readonly string[]).includes(host)) {
+    const host: string = options.host ?? "127.0.0.1";
+    if (!LOOPBACK_HOSTS.some((allowed: string): boolean => allowed === host)) {
       return err(
         cappyError("LISTENER_NOT_LOOPBACK", `refusing to listen on non-loopback host "${host}"`, OPERATION, {
           details: { host, allowed: [...LOOPBACK_HOSTS] },
@@ -97,10 +111,10 @@ export class AdapterServer {
         }),
       );
     }
-    const server = new WebSocketServer({ host, port: options.port, maxPayload: MAX_MESSAGE_BYTES });
-    const listening = await new Promise<Result<true>>((resolve) => {
-      server.once("listening", () => resolve(ok(true)));
-      server.once("error", (cause: NodeJS.ErrnoException) => {
+    const server: WebSocketServer = new WebSocketServer({ host, port: options.port, maxPayload: MAX_MESSAGE_BYTES });
+    const listening: Result<true> = await new Promise<Result<true>>((resolve: (result: Result<true>) => void): void => {
+      server.once("listening", (): void => resolve(ok(true)));
+      server.once("error", (cause: NodeJS.ErrnoException): void => {
         resolve(
           err(
             cappyError("LISTENER_FAILED", `could not listen on ${host}:${options.port}`, OPERATION, {
@@ -128,8 +142,8 @@ export class AdapterServer {
     if (this.outcome !== undefined) {
       return Promise.resolve(this.outcome);
     }
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
+    return new Promise<Result<AdapterConnection>>((resolve: AcceptWaiter): void => {
+      const timer: NodeJS.Timeout = setTimeout((): void => {
         resolve(
           err(
             cappyError("ADAPTER_CONNECT_TIMEOUT", `no game adapter connected within ${timeoutMs} ms`, OPERATION, {
@@ -139,7 +153,7 @@ export class AdapterServer {
           ),
         );
       }, timeoutMs);
-      this.waiters.push((result) => {
+      this.waiters.push((result: Result<AdapterConnection>): void => {
         clearTimeout(timer);
         resolve(result);
       });
@@ -153,7 +167,9 @@ export class AdapterServer {
     for (const client of this.server.clients) {
       client.terminate();
     }
-    await new Promise<void>((resolve) => this.server.close(() => resolve()));
+    await new Promise<void>((resolve: () => void): void => {
+      this.server.close((): void => resolve());
+    });
   }
 
   private settle(result: Result<AdapterConnection>): void {
@@ -174,15 +190,15 @@ export class AdapterServer {
 
   private handshake(socket: WebSocket): void {
     // Errors are always followed by "close"; an unhandled "error" would crash.
-    socket.on("error", () => undefined);
+    socket.on("error", (): undefined => undefined);
     if (this.outcome !== undefined) {
       send(socket, { type: "reject", code: "OPERATION_BUSY", message: "Cappy already has an adapter connection" });
       socket.close(1013, "busy");
       return;
     }
-    const timer = setTimeout(() => socket.terminate(), this.options.handshakeTimeoutMs ?? 10_000);
+    const timer: NodeJS.Timeout = setTimeout((): void => socket.terminate(), this.options.handshakeTimeoutMs ?? 10_000);
 
-    socket.once("message", (data, isBinary) => {
+    socket.once("message", (data: RawData, isBinary: boolean): void => {
       clearTimeout(timer);
       let raw: unknown;
       try {
@@ -190,19 +206,19 @@ export class AdapterServer {
       } catch {
         raw = undefined;
       }
-      const candidate = raw as { type?: unknown; token?: unknown } | undefined;
+      const claim: z.ZodSafeParseResult<z.output<typeof helloClaimSchema>> = helloClaimSchema.safeParse(raw);
 
       // Connections that do not present this launch's token are strays, not
       // our game: turn them away and keep waiting.
-      if (candidate?.type !== "hello" || !tokensMatch(this.token, candidate.token)) {
+      if (!claim.success || !tokensMatch(this.token, claim.data.token)) {
         send(socket, { type: "reject", code: "PROTOCOL_UNAUTHENTICATED", message: "unknown session token" });
         socket.close(1008, "unauthenticated");
         return;
       }
 
-      const hello = helloSchema.safeParse(raw);
+      const hello: z.ZodSafeParseResult<HelloMessage> = helloSchema.safeParse(raw);
       if (!hello.success) {
-        const issue = hello.error.issues[0];
+        const issue: z.core.$ZodIssue | undefined = hello.error.issues[0];
         this.fail(
           socket,
           cappyError("PROTOCOL_INVALID_MESSAGE", `invalid hello: ${issue?.message ?? "schema violation"}`, OPERATION, {
@@ -212,7 +228,7 @@ export class AdapterServer {
         return;
       }
 
-      const version = negotiateVersion(hello.data.protocol);
+      const version: number | undefined = negotiateVersion(hello.data.protocol);
       if (version === undefined) {
         this.fail(
           socket,
@@ -243,7 +259,7 @@ export class AdapterServer {
         return;
       }
 
-      const missing = missingCapabilities(hello.data.capabilities, this.options.requiredCapabilities ?? []);
+      const missing: string[] = missingCapabilities(hello.data.capabilities, this.options.requiredCapabilities ?? []);
       if (missing.length > 0) {
         this.fail(
           socket,
@@ -260,12 +276,14 @@ export class AdapterServer {
         protocol: version,
         controller: this.options.controller ?? { name: "cappy", version: CAPPY_VERSION },
       });
-      const connection = new AdapterConnection(
+      const { id, name }: HelloMessage["game"] = hello.data.game;
+      const connection: AdapterConnection = new AdapterConnection(
         socket,
         {
           protocolVersion: version,
           adapter: hello.data.adapter,
-          game: hello.data.game,
+          // An adapter that sends no name leaves the key out.
+          game: name === undefined ? { id } : { id, name },
           ...(hello.data.build === undefined ? {} : { build: hello.data.build }),
           capabilities: hello.data.capabilities,
         },
