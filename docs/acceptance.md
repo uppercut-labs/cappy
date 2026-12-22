@@ -311,24 +311,29 @@ Found and fixed on real OBS, which the fake OBS had not shown:
 - Windows Firewall asks about a new OBS the first time it listens. `cappy obs install` now starts it once, so the question comes then and not during a capture.
 - A change sent while OBS is still loading its scenes can lock OBS up for good. Cappy only reads until the scenes are there, waits, and replaces its own OBS once if it still locks up.
 
-## Window recorder (2026-12-22)
+## 1.3.0 release candidate: the window recorder (2026-12-22)
 
-**Apple silicon macOS** (macOS 27.2.1, Node.js 24.22.3, FFmpeg 9.1, Swift 6.4.2): typecheck, lint, `npm run model:check` and `npm run site:check` passed. `CAPPY_REAL_TOOLS=1 CAPPY_WINDOW_SMOKE=1 npm test` passed (488 tests, 7 skipped: two real-OBS tests, two Movie Maker tests, the Linux release export, and the two that check the refusal on other platforms). An earlier run on the same busy host failed one heartbeat test in the protocol package, which passed in the next six runs.
+The npm tarball packed from this tree has SHA-256 `ceabbeeccab1569c050575fbf07b841d976e845668797306da800f194a529f22`.
 
-The package check on the packed tarball reported the window recorder as matching its sources, executable, and answering its version. It refused a tarball without the program, one with changed Swift sources, and one whose program was not executable.
+**Apple silicon macOS** (macOS 27.2.1, Node.js 24.22.3, FFmpeg 9.1, Godot 4.7.2.stable.official, Swift 6.4.2): typecheck, lint, `npm run model:check`, `npm run site:check` and the package check passed. `CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 CAPPY_WINDOW_SMOKE=1 npm test` passed (572 tests, 6 skipped). Building the recorder again from its sources gave the committed program byte for byte.
 
-The tarball was installed into an empty folder and its `cappy` made these captures. The contact sheet of each master was checked by eye.
+The package check refused a tarball without the recorder, one with changed Swift sources, and one whose recorder was not executable.
+
+The tarball was installed into an empty folder and its `cappy` made these captures. The contact sheets were checked by eye.
 
 | Capture | Result |
 | --- | --- |
-| PPSSPP 1.19.3 running the PSP SDK's cube sample with a tone added, twice in a row | `succeeded` both times: 1920x1144 at 60 fps, 430 and 366 frames, sound for the whole length, all three video checks passed. The cube turns in every picture, under the window's title bar. |
-| The Godot demo, `run orb_launch --param power=4`, twice in a row | `succeeded` both times: 960x604, the orb from launch to rest. The demo has no sound, so the preset turns that check off. |
-| A title and an application that do not exist | `WINDOW_NOT_FOUND`, exit 1, with the titles and applications that were on screen. |
-| PPSSPP quits in the middle | `WINDOW_NOT_FOUND`, exit 1. The manifest is `failed` and keeps a playable master of 203 frames. |
-| Ctrl+C in a terminal during the recording | Exit 130. The manifest is `cancelled` and keeps a playable master. |
-| Cappy ended with SIGKILL during the recording | The recorder stopped by itself within two seconds and left a playable file in the capture's `.window/` folder. |
+| PPSSPP 1.19.3 running the PSP SDK's cube sample with a tone added, twice in a row | `succeeded` both times: 1920x1144 at 60 fps, 364 and 363 frames, sound for the whole length, all three video checks passed. The cube turns in every picture, under the window's title bar |
+| The Godot demo, `run orb_launch --param power=4`, twice in a row | `succeeded` both times: 960x604, 140 frames, the orb from launch to rest. The demo has no sound, so the preset turns that check off |
+| Two projects at the same time, ten rounds | All 20 captures `succeeded`. They recorded side by side for about two seconds in each round |
+| A title and an application that do not exist | `WINDOW_NOT_FOUND`, exit 1, with the titles or applications that were on screen |
+| PPSSPP quits in the middle | `WINDOW_NOT_FOUND`, exit 1. The manifest is `failed` and keeps a playable master of 206 frames |
+| Ctrl+C in a terminal during the recording | Exit 130. The manifest is `cancelled` and keeps a playable master of 248 frames |
+| Cappy ended with SIGKILL during the recording, four times | The recorder stopped by itself within two seconds and left a playable file in the capture's `.window/` folder |
 
-In the automated real-window test the application turns its window white and starts a tone when its adapter reports an event. In five measured captures the first white frame was 35 to 48 ms after the event on the timeline, and the tone 13 to 21 ms after it. That includes the time the application and macOS take to show and sound the change.
+`cappy doctor`, the installed recorder, and a copy of it in a capture folder gave the same Screen Recording answer: allowed in a session that has the permission, where a capture then succeeded, and refused for both programs in one that does not, without a prompt.
+
+A test application turns its window white and starts a tone when its adapter reports an event. In four measured captures the first white frame was 29 to 42 ms after the event on the timeline, and the tone 8 to 19 ms after it. That includes the time the application and macOS take to show and sound the change.
 
 ## Remaining limitations
 
