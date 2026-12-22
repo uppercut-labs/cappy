@@ -38,4 +38,5 @@ The recording stops when standard input closes, on SIGTERM or SIGINT, when the w
 - The stream is a display with every other window left out, cropped to the window, and it follows the window when it moves. A stream of the window alone gets about one frame a second while other windows cover it.
 - ScreenCaptureKit sends a frame when the window changes. Each frame goes into the nearest slot of a constant frame rate, and an empty slot repeats the frame before it.
 - The file starts once both a picture and sound have arrived, because the sound of a stream can begin most of a second after its picture.
+- Two processes of one program file are one client to macOS, and when either leaves ScreenCaptureKit, the other's stream ends with error -3805. Cappy therefore runs a copy of the program from each capture's scratch folder. Do the same when you start it another way while a recording may be running.
 - The master's size is the window's size in pixels when the recording starts, once the window has kept its size for 0.4 s.

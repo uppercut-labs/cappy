@@ -20,7 +20,7 @@ The default root is `.cappy/` in the project. Set `workspace.root` in `cappy.con
     <role>.mp4|.jpg|.png        derivatives
     manifest.json               succeeded, failed, or cancelled
     .movie/                     movie recorder scratch frames, only while the job runs
-    .window/                    window recorder scratch file, only while the job runs
+    .window/                    window recorder scratch files, only while the job runs
   comparisons/<comparison-id>/
     triptych.mp4                A | B | amplified difference
     frames.json                 per-frame SSIM and PSNR

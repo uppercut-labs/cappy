@@ -1,6 +1,6 @@
 import path from "node:path";
 import { type Artifact, CAPPY_VERSION, type Result, type TimelineEvent, type WindowRecorderConfig, ok } from "@uppercut-labs/cappy-internal-core";
-import { type HelperCommand, WindowRecorder } from "@uppercut-labs/cappy-internal-window";
+import { type HelperCommand, WindowRecorder, ownCopy } from "@uppercut-labs/cappy-internal-window";
 import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
 import { mediaTypeFor } from "./capture.js";
 
@@ -25,7 +25,11 @@ export async function startWindowRecording(
   if (!scratch.ok) {
     return scratch;
   }
-  return WindowRecorder.start(helper, {
+  const own: Result<HelperCommand> = await ownCopy(helper, scratch.value);
+  if (!own.ok) {
+    return own;
+  }
+  return WindowRecorder.start(own.value, {
     application: config.application,
     title: config.title,
     waitMs: config.waitMs,

@@ -332,7 +332,7 @@ In the automated real-window test the application turns its window white and sta
 
 ## Remaining limitations
 
-- The window recorder leaves its scratch file in `captures/<capture-id>/.window/` when Cappy itself is killed. `cappy clean` does not remove it, because it was never registered.
+- The window recorder leaves its scratch folder, `captures/<capture-id>/.window/`, behind when Cappy itself is killed. `cappy clean` does not remove it, because its files were never registered.
 
 - The movie recorder is verified with Godot 4.7.2 on Windows (Vulkan), on Apple silicon macOS, and on Linux (OpenGL 3 on a software rasterizer, under a virtual display). Movie Maker needs a renderer, so `--headless` cannot use it; a host without a display needs a virtual one.
 

@@ -22,7 +22,8 @@ const startedSchema = z.object({
 });
 export type StartedMessage = z.output<typeof startedSchema>;
 
-const clockSchema = z.object({ kind: z.literal("clock"), sinceFirstFrameMs: z.number().nonnegative() });
+/** Below zero when the file starts at a sound that is still a few milliseconds ahead. */
+const clockSchema = z.object({ kind: z.literal("clock"), sinceFirstFrameMs: z.number() });
 export type ClockMessage = z.output<typeof clockSchema>;
 
 const stoppedSchema = z.object({
