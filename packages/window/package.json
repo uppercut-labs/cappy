@@ -1,0 +1,21 @@
+{
+  "name": "@uppercut-labs/cappy-internal-window",
+  "version": "0.1.0",
+  "private": true,
+  "description": "macOS window recorder: the ScreenCaptureKit helper program and the client that drives it.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@uppercut-labs/cappy-internal-core": "0.1.0",
+    "zod": "^4.6.5"
+  }
+}
