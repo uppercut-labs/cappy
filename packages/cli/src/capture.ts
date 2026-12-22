@@ -2,13 +2,17 @@ import path from "node:path";
 import {
   type Artifact,
   type CappyConfig,
+  type CappyError,
   type CapturePreset,
+  type ErrorCode,
+  type RecorderConfig,
   type Result,
   cappyError,
   err,
   ok,
+  recorderOf,
 } from "@uppercut-labs/cappy-internal-core";
-import { ObsRecorder, type RecordingStarted, verifyMaster } from "@uppercut-labs/cappy-internal-obs";
+import { ObsRecorder, type PortableObs, type RecordingStarted, portableObsHost, startPortableObs, verifyMaster } from "@uppercut-labs/cappy-internal-obs";
 import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
 
 const MEDIA_TYPES: Readonly<Record<string, string>> = {
@@ -42,26 +46,55 @@ export function selectPreset(config: CappyConfig, requested: string | undefined)
   return ok({ name, preset });
 }
 
-/** OBS preflight: connect, validate the scene, and confirm OBS is idle. */
+/** Errors about what OBS recorded, not about OBS: the recording is worth keeping to look at. */
+const PICTURE_ERRORS: readonly ErrorCode[] = ["OBS_WINDOW_NOT_FOUND", "OBS_PICTURE_BLACK"];
+
+export function isPictureError(error: CappyError): boolean {
+  return PICTURE_ERRORS.includes(error.code);
+}
+
+/**
+ * OBS preflight: start the portable OBS when the project uses it, connect,
+ * confirm OBS is idle, and validate the scene, or create a managed preset's.
+ * `secrets` holds a password that must not reach a manifest.
+ */
 export async function prepareRecorder(
   config: CappyConfig,
   preset: CapturePreset,
   env: NodeJS.ProcessEnv,
-): Promise<Result<{ recorder: ObsRecorder; scene?: string }>> {
+): Promise<Result<{ recorder: ObsRecorder; scene?: string; secrets: readonly string[] }>> {
   const obs = config.obs;
   if (obs === undefined) {
     return err(cappyError("OBS_NOT_CONFIGURED", "capture needs an obs section in cappy.config.json", "capture", { retryable: false }));
   }
-  const connected = await ObsRecorder.connect(obs, { env, timeoutMs: config.timeouts.obsMs });
+  let portable: PortableObs | undefined;
+  if (obs.portable) {
+    const started: Result<PortableObs> = await startPortableObs(portableObsHost(env), { env });
+    if (!started.ok) {
+      return started;
+    }
+    portable = started.value;
+  }
+  const connected = await ObsRecorder.connect(obs, { env, timeoutMs: config.timeouts.obsMs, ...(portable === undefined ? {} : { portable }) });
   if (!connected.ok) {
+    await portable?.stop();
     return connected;
   }
-  const prepared = await connected.value.prepare(preset.scene ?? obs.scene, { switchScene: obs.switchScene, timeoutMs: config.timeouts.obsMs });
+  const recorder: RecorderConfig = recorderOf(preset);
+  const prepared = await connected.value.prepare(preset.scene ?? obs.scene, {
+    switchScene: obs.switchScene,
+    timeoutMs: config.timeouts.obsMs,
+    ...(recorder.kind === "obs" ? { recorder } : {}),
+  });
   if (!prepared.ok) {
-    connected.value.close();
+    await connected.value.close();
     return prepared;
   }
-  return ok({ recorder: connected.value, ...(prepared.value.scene === undefined ? {} : { scene: prepared.value.scene }) });
+  return ok({
+    recorder: connected.value,
+    ...(prepared.value.scene === undefined ? {} : { scene: prepared.value.scene }),
+    secrets: portable === undefined ? [] : [portable.password],
+  });
 }
 
 /**

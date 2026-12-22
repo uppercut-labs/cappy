@@ -26,7 +26,7 @@ import { type ToolInfo, expandDerivative, locateTool, probeMedia, produceDerivat
 import type { ObsRecorder, RecordingStarted } from "@uppercut-labs/cappy-internal-obs";
 import type { AdapterConnection, AdapterOperation, OperationOutcome } from "@uppercut-labs/cappy-internal-protocol";
 import { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
-import { prepareRecorder, publishMaster, selectPreset } from "./capture.js";
+import { collectMaster, isPictureError, prepareRecorder, publishMaster, selectPreset } from "./capture.js";
 import type { CommandContext, Interrupts } from "./context.js";
 import { type GameSession, launchGame } from "./game.js";
 import { CommandLog, acquireRunLock, liveCorrelationIds } from "./log.js";
@@ -181,6 +181,7 @@ export async function preflightCapture(
   }
 
   let recorder: CaptureRecorder;
+  let portableSecrets: readonly string[] = [];
   if (recorderConfig.kind === "movie") {
     recorder = { kind: "movie", config: recorderConfig };
   } else {
@@ -188,6 +189,7 @@ export async function preflightCapture(
     if (!prepared.ok) {
       return prepared;
     }
+    portableSecrets = prepared.value.secrets;
     recorder = { kind: "obs", obs: prepared.value.recorder, ...(prepared.value.scene === undefined ? {} : { scene: prepared.value.scene }) };
   }
   const release = await acquireRunLock(workspace.value, context.correlationId);
@@ -208,7 +210,7 @@ export async function preflightCapture(
       preset,
       tools,
       recorder,
-      secrets: config.obs?.passwordEnv === undefined ? [] : [context.env[config.obs.passwordEnv] ?? ""],
+      secrets: [...(config.obs?.passwordEnv === undefined ? [] : [context.env[config.obs.passwordEnv] ?? ""]), ...portableSecrets],
       log,
       warnings,
       release,
@@ -339,6 +341,7 @@ export async function executeCapture(
 
   const fail = async (error: CappyError): Promise<CommandResult<CaptureReport>> => {
     await obs?.abort(config.timeouts.obsMs);
+    warnings.push(...(obs?.takeWarnings() ?? []));
     const cancelled = error.code === "OPERATION_CANCELLED" && job.state !== "finalizing" && job.state !== "processing";
     job.to(cancelled ? "cancelled" : "failed");
     log.record(`job.${job.state}`, { code: error.code, message: error.message });
@@ -471,7 +474,7 @@ export async function executeCapture(
       operation.completion.then((result) => ({ kind: "settled" as const, result })),
       interrupts.cancel.then(() => ({ kind: "cancel" as const })),
       interrupts.stop.then(() => ({ kind: "stop" as const })),
-      (obs?.disconnected ?? never).then((error: CappyError) => ({ kind: "obs" as const, error })),
+      (obs?.failed ?? never).then((error: CappyError) => ({ kind: "obs" as const, error })),
     ]);
     let outcome: Result<OperationOutcome>;
     if (ending.kind === "cancel") {
@@ -480,15 +483,29 @@ export async function executeCapture(
       operation.stop();
       outcome = await operation.completion;
     } else if (ending.kind === "obs") {
-      // The recorder is gone, so the operation cannot be captured; report why.
-      await operation.cancel("OBS disconnected");
+      // The recorder is gone or is not recording the game, so the operation cannot be captured; report why.
+      await operation.cancel(isPictureError(ending.error) ? ending.error.message : "OBS disconnected");
       outcome = { ok: false, error: ending.error };
     } else {
       outcome = ending.result;
     }
     const operationEnded = performance.now();
     events = operation.events;
+    if (obs !== undefined) {
+      const missing: CappyError | undefined = outcome.ok ? obs.missingWindow() : undefined;
+      if (missing !== undefined) {
+        outcome = { ok: false, error: missing };
+      }
+      checks.push(...obs.checks);
+    }
     if (!outcome.ok) {
+      if (obs !== undefined && recording !== undefined && isPictureError(outcome.error)) {
+        const kept: Result<Artifact> = await collectMaster(obs, recording, workspace, directory, config.timeouts.obsMs);
+        if (kept.ok) {
+          artifacts.push(kept.value);
+          log.record("master.kept", { path: kept.value.path, code: outcome.error.code });
+        }
+      }
       return await fail(outcome.error);
     }
     checks.push({ name: `${captured.label.toLowerCase()}.completed`, passed: true });
@@ -539,6 +556,7 @@ export async function executeCapture(
       if (!stopped.ok) {
         return await fail(stopped.error);
       }
+      warnings.push(...obs.takeWarnings());
       const recordingStopped: number = performance.now();
       log.record("recording.stopped", { outputPath: stopped.value });
 
@@ -645,7 +663,7 @@ export async function executeCapture(
     return commandSuccess(command, report(), { ...options, warnings });
   } finally {
     await closeGame(recorder.kind === "movie" ? MOVIE_EXIT_GRACE_MS : undefined);
-    obs?.close();
+    await obs?.close();
     if (movieCapture !== undefined) {
       await discardMovieFrames(workspace, directory);
     }
