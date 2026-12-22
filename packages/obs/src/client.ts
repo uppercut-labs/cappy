@@ -3,9 +3,8 @@ import { type CappyError, type Result, cappyError, err, ok } from "@uppercut-lab
 import WebSocket from "ws";
 
 /*
- * Minimal OBS WebSocket v5 client. Cappy controls recorder state and reads
- * scene information; it never creates, deletes, or rewrites scenes, sources,
- * or profiles (ADR-011).
+ * Minimal OBS WebSocket v5 client. It sends whatever request it is given; the
+ * recorder decides which requests a capture may send (ADR-011, ADR-035).
  */
 
 export const OBS_RPC_VERSION = 1;
@@ -50,6 +49,12 @@ function obsError(code: "OBS_UNREACHABLE" | "OBS_AUTH_FAILED" | "OBS_REQUEST_FAI
 export function obsAuthentication(password: string, salt: string, challenge: string): string {
   const secret = createHash("sha256").update(password + salt).digest("base64");
   return createHash("sha256").update(secret + challenge).digest("base64");
+}
+
+/** The request OBS never answered, when that is what an error reports. */
+export function unansweredRequest(error: CappyError): string | undefined {
+  const requestType: unknown = error.details?.["requestType"];
+  return error.details?.["timedOut"] === true && typeof requestType === "string" ? requestType : undefined;
 }
 
 export class ObsClient {
@@ -171,7 +176,7 @@ export class ObsClient {
   /** Send a request and wait for its response. */
   async request<T extends Record<string, unknown> = Record<string, unknown>>(
     requestType: string,
-    requestData?: Record<string, unknown>,
+    requestData?: Readonly<Record<string, unknown>>,
     timeoutMs = 10_000,
   ): Promise<Result<T>> {
     if (this.closeReason !== undefined) {
@@ -193,7 +198,7 @@ export class ObsClient {
     );
     const d = await response;
     if (d === undefined) {
-      return err(obsError("OBS_REQUEST_FAILED", `OBS did not answer ${requestType} within ${timeoutMs} ms`, { requestType }));
+      return err(obsError("OBS_REQUEST_FAILED", `OBS did not answer ${requestType} within ${timeoutMs} ms`, { requestType, timedOut: true }));
     }
     const status = d["requestStatus"] as { result: boolean; code: number; comment?: string } | undefined;
     if (status?.result !== true) {

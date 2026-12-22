@@ -8,12 +8,14 @@ This walks a contributor through configuring Cappy and capturing the Godot demo.
 | --- | --- | --- |
 | Node.js 24+ | Cappy itself | |
 | Godot 4.x | the demo and Godot games | `godot` (or `godot.exe`) on PATH, or an absolute path in config |
-| FFmpeg and ffprobe | `run`, `replay`, `doctor` | on PATH, or set `tools.ffmpeg` / `tools.ffprobe` |
+| FFmpeg and ffprobe 5.1+ | `run`, `replay`, `doctor` | on PATH, or set `tools.ffmpeg` / `tools.ffprobe` |
 | OBS Studio 28+ | `run`, `replay`, `record --capture` | enable **Tools > WebSocket Server Settings**; note the port and password |
 
 The first time OBS opens, macOS asks you to confirm opening a downloaded app, and OBS may show a permissions review and an auto-configuration wizard. Finish or close these first: while one of them is open, OBS can stop answering WebSocket requests and Cappy reports `OBS_START_FAILED` or a timeout. Screen Recording permission is only needed for capture sources that read the screen or other windows.
 
-In OBS, create the scene Cappy should record (for example `Capture`) with a Game Capture, Window Capture, or Display Capture source for the game. Cappy never creates or edits OBS scenes.
+In OBS, create the scene Cappy should record (for example `Capture`) with a Game Capture, Window Capture, or Display Capture source for the game. Cappy does not change it.
+
+On Windows there are two shorter ways. A preset with [`managed`](presets.md#a-managed-scene) has Cappy make the scene from the game's window title or executable, and [`obs.portable`](presets.md#a-portable-obs) records with a separate OBS that `cappy obs install` downloads, so you need not install or set up OBS at all.
 
 ## 2. Install Cappy
 

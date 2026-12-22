@@ -69,6 +69,40 @@ if (input.includes("%08d")) {
 `;
 
 /**
+ * The fake ffmpeg's finished-video check: the log FFmpeg would write for a
+ * two-second master with a moving picture and, per sound track, an audible
+ * sound. Text in the master selects a failure: VIDEOBLACK is black throughout,
+ * VIDEOFROZEN stands still for eight seconds, VIDEOSILENT has silent tracks,
+ * and VIDEOGARBAGE logs nothing the check can read.
+ */
+const FAKE_FFMPEG_CHECK: string = String.raw`
+if ((args[args.indexOf("-filter_complex") + 1] || "").includes("blackdetect")) {
+  const master = fs.readFileSync(args[args.indexOf("-i") + 1], "latin1");
+  if (master.includes("VIDEOGARBAGE")) { console.error("[Parsed_metadata_5 @ 0x1] a format nobody knows"); process.exit(0); }
+  const black = master.includes("VIDEOBLACK");
+  const frozen = master.includes("VIDEOFROZEN");
+  const frames = frozen ? 240 : 60;
+  const edge = (frame, kind) => {
+    console.error("[Parsed_metadata_5 @ 0x1] frame:" + frame + "   pts:" + frame + "   pts_time:" + frame / 30);
+    console.error("[Parsed_metadata_5 @ 0x1] lavfi.black_" + kind + "=" + frame / 30);
+  };
+  if (black) { edge(0, "start"); edge(frames, "end"); }
+  edge(frames + 1, "start");
+  if (black || frozen) {
+    console.error("[Parsed_freezedetect_7 @ 0x2] lavfi.freezedetect.freeze_start: 0");
+    console.error("[Parsed_freezedetect_7 @ 0x2] lavfi.freezedetect.freeze_end: " + frames / 30);
+  }
+  for (const track of args[args.indexOf("-filter_complex") + 1].match(/volumedetect@a\d+/g) || []) {
+    const silent = master.includes("VIDEOSILENT");
+    console.error("[" + track + " @ 0x3] n_samples: 96000");
+    console.error("[" + track + " @ 0x3] mean_volume: " + (silent ? "-91.0" : "-20.0") + " dB");
+    console.error("[" + track + " @ 0x3] max_volume: " + (silent ? "-91.0" : "-6.0") + " dB");
+  }
+  process.exit(0);
+}
+`;
+
+/**
  * Fake ffprobe: valid JSON for any file unless its content contains CORRUPT.
  * Content starting with SIZE:<w>x<h> reports that video size.
  */
@@ -100,6 +134,7 @@ const FAKE_FFMPEG = `const fs = require("node:fs");
 const path = require("node:path");
 const args = process.argv.slice(2);
 if (args[0] === "-hide_banner") { console.log("ffmpeg version 9.9.9-fake"); process.exit(0); }
+${FAKE_FFMPEG_CHECK}
 ${FAKE_FFMPEG_MOVIE}
 const output = args[args.length - 1];
 const name = path.basename(output);

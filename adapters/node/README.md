@@ -5,7 +5,7 @@ A Node adapter connects anything that is not a Godot game to Cappy: a game runni
 The protocol part comes from the npm package `@uppercut-labs/cappy-adapter`: the handshake, the heartbeat, the scenario registry, the operation state Cappy checks, replay payload handoffs, and a child-process runner that stops what it started. You write the handler that runs the game.
 
 ```bash
-npm install --save-dev @uppercut-labs/cappy @uppercut-labs/cappy-adapter@1.1.2
+npm install --save-dev @uppercut-labs/cappy @uppercut-labs/cappy-adapter@2.0.0
 ```
 
 It needs Node.js 22 or newer; Cappy itself needs 24.
@@ -146,7 +146,7 @@ node ../../../packages/cli/bin/cappy.js replay <session-id>
 
 ## Which kit helper fits the job?
 
-| Adapter input or output | Helper in the 1.1 kit | What the game still decides |
+| Adapter input or output | Helper in the kit | What the game still decides |
 | --- | --- | --- |
 | One executable, ROM or other game file | `fileSha256(path)` streams the file. Prefix the digest with `sha256:` when reporting a build. | Which file identifies the actual build. |
 | A child process | `ProcessSupervisor` owns the process and stops it on disconnect. | Arguments, when the game started, and what success means. |

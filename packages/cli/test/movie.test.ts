@@ -69,7 +69,8 @@ describe("movie recorder", () => {
       ["SCENARIO_COMPLETED", 633.333, undefined],
       ["RECORDING_STOPPED", 633.333, undefined],
     ]);
-    expect(result["warnings"]).toEqual([]);
+    // The simulator wrote no audio, which the finished-video check reports without failing the capture.
+    expect(result["warnings"]).toEqual(["the finished video has no sound: it has no audio stream"]);
 
     const roles: string[][] = (manifest["artifacts"] as { role: string; path: string; durationMs?: number }[]).map((artifact) => [artifact.role, path.basename(artifact.path)]);
     expect(roles).toEqual([

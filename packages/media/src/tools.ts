@@ -9,6 +9,20 @@ export interface ToolInfo {
   readonly version: string;
 }
 
+/** The oldest FFmpeg release Cappy supports: the first with the movie recorder's `-fps_mode`. */
+export const OLDEST_FFMPEG = "5.1";
+
+/**
+ * Whether a version is a release older than `OLDEST_FFMPEG`. Development
+ * builds, such as `N-118000-g1a2b3c`, name no release and count as current.
+ */
+export function isFfmpegTooOld(version: string): boolean {
+  const release: RegExpExecArray | null = /^n?(\d+)\.(\d+)/.exec(version);
+  const [oldestMajor = 0, oldestMinor = 0]: readonly number[] = OLDEST_FFMPEG.split(".").map(Number);
+  const major: number = Number(release?.[1]);
+  return release !== null && (major < oldestMajor || (major === oldestMajor && Number(release[2]) < oldestMinor));
+}
+
 /**
  * Find FFmpeg or ffprobe (a configured override, else PATH) and read its
  * version. Cappy never downloads or installs these tools.

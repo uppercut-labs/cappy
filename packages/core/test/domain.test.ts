@@ -200,6 +200,19 @@ describe("manifest", () => {
     }
   });
 
+  it("accepts the video check entry, and manifests written before it", () => {
+    const videoCheck = {
+      black: { verdict: "passed", blackMs: 0, durationMs: 2_000 },
+      frozen: { verdict: "warning", longestMs: 7_200, maxMs: 5_000 },
+      sound: { verdict: "off", tracks: 0, silentAtDb: -70 },
+    };
+    expect(manifestSchema.safeParse(successful).success).toBe(true);
+    expect(manifestSchema.safeParse({ ...successful, videoCheck }).success).toBe(true);
+    const failedCheck = { ...videoCheck, black: { ...videoCheck.black, verdict: "failed" } };
+    expect(manifestSchema.safeParse({ ...successful, videoCheck: failedCheck }).success).toBe(false);
+    expect(manifestSchema.safeParse({ ...successful, videoCheck: { black: videoCheck.black } }).success).toBe(false);
+  });
+
   it("requires failed and cancelled manifests to record their error", () => {
     const failed = { ...successful, status: "failed", artifacts: [] };
     expect(manifestSchema.safeParse(failed).success).toBe(false);

@@ -29,12 +29,19 @@ Run the failing command again with `--json` and read `error.code`, `error.messag
 | `TOOL_NOT_FOUND` | FFmpeg or ffprobe is not on PATH. | Install it with the user's approval, or set `tools.ffmpeg` and `tools.ffprobe`. |
 | `OBS_NOT_CONFIGURED` | A capture command ran without an `obs` section. | Add one, or use `replay --no-capture` to verify without OBS. |
 | `OBS_SECRET_MISSING` | The variable named by `obs.passwordEnv` is not set in this shell. | Have the user export it in the same shell. Never put the password in the config file. |
-| `OBS_UNREACHABLE` | OBS is not running, or its WebSocket server is off or on another port. | Start OBS, enable Tools > WebSocket Server Settings, and match `obs.url`. |
+| `OBS_UNREACHABLE` | OBS is not running, or its WebSocket server is off or on another port. With `obs.portable`, Cappy's OBS did not start. | Start OBS, enable Tools > WebSocket Server Settings, and match `obs.url`. For the portable OBS, read the log that `error.details.log` names. |
 | `OBS_AUTH_FAILED` | The password in the environment variable is wrong. | Have the user re-export the password from OBS's WebSocket settings. |
-| `OBS_SCENE_MISSING` | The preset's or `obs.scene` scene does not exist in OBS. | The user creates it in OBS; Cappy never creates scenes. Names are case-sensitive. |
-| `OBS_ALREADY_RECORDING` | OBS was already recording. | Stop that recording in OBS. Cappy never takes over a recording it did not start. |
+| `OBS_SCENE_MISSING` | The preset's or `obs.scene` scene does not exist in OBS, or it does not have exactly one window source for `recorder.window`. | The user fixes the scene in OBS, or the preset sets `recorder.managed` so Cappy makes one. Names are case-sensitive. |
+| `OBS_WINDOW_NOT_FOUND` | No open window matched `recorder.window` within `waitMs`, or before the operation ended. | Compare the names with `error.details.openExecutables` and the window's real title. Raise `waitMs` for a slow start. A minimized window does not count. The master is kept in the capture's folder. |
+| `OBS_PICTURE_BLACK` | The picture OBS recorded stayed black for `blackAfterMs`. | Look at the kept master. The source records the wrong window, the game renders nothing, or it opens with a long black fade; for a fade, raise `blackAfterMs`. |
+| `OBS_PORTABLE_MISSING` | The config sets `obs.portable` and Cappy's portable OBS is not installed, or lost files. | Run `npx cappy obs install` with the user's approval, with the same `CAPPY_OBS_HOME` if one is set. |
+| `OBS_ALREADY_RECORDING` | OBS was already recording, or another Cappy command is using the portable OBS. | Stop that recording in OBS, or wait for the other command. Cappy never takes over a recording it did not start. |
 | `OBS_START_FAILED` | OBS refused or did not confirm recording. | Close OBS first-launch dialogs and permission prompts, check free disk space and the output folder, and try again. |
 | `MASTER_MISSING`, `MASTER_INVALID` | OBS did not leave a usable recording where it reported. | Check OBS's recording path and format settings and that the disk is not full. |
+| `VIDEO_BLACK` | Every frame of the finished master is black. | Watch the master in the capture folder. The OBS scene has no source that shows the game, or the game rendered nothing. |
+| `VIDEO_FROZEN` | The picture stood still longer than the preset's `check.frozen.maxMs`. | Watch the master. If the game really hung or OBS captured a stale window, fix that. If the still picture is intended, raise `maxMs` or set `check.frozen` to `false`. |
+| `VIDEO_SILENT` | The master has no audio stream, or its audio is silence. | Check that OBS captures the game's audio and that the game is not muted. For a game without sound, set `check.sound` to `false`. |
+| `VIDEO_CHECK_FAILED` | The preset has a `check` key, and FFmpeg or ffprobe could not check the master or printed something Cappy cannot read. | `error.details.stderr` has FFmpeg's message. A timeout means `timeouts.processMs` is too small. |
 | `DERIVATIVE_OPTIONS_INVALID` | A preset option is invalid (exit 3, before launch). | `error.details` lists every problem. |
 | `DERIVATIVE_ANCHOR_UNRESOLVED` | No event matched an anchor. | Check the event name and `where` against the capture's timeline (`cappy timeline export <capture-id>`), or mark that derivative optional. |
 | `DERIVATIVE_WINDOW_EMPTY` | An anchored window falls entirely outside the master. | Adjust the offsets. |
@@ -62,6 +69,6 @@ Run the failing command again with `--json` and read `error.code`, `error.messag
 
 - **Nothing happens when pressing Play in the Godot editor.** Expected: the adapter is inert unless Cappy launched the game.
 - **A release export never connects.** Expected: release exports ignore Cappy unless `cappy/allow_release_builds` is on. The game's log says `ignoring the controller in a release build`.
-- **The capture is black or shows the wrong window.** The OBS scene's source does not show the game. Launching with `--headless` also leaves nothing to capture. On macOS, OBS needs Screen Recording permission for display or window capture.
+- **The capture is black (`OBS_PICTURE_BLACK` or `VIDEO_BLACK`) or shows the wrong window.** The OBS scene's source does not show the game. On Windows, name the window with `recorder.window` so Cappy finds it and refuses a black picture as it records. Launching with `--headless` also leaves nothing to capture. On macOS, OBS needs Screen Recording permission for display or window capture.
 - **Clips start at the wrong moment.** Event times must be simulation milliseconds from the operation's start, not wall-clock or engine uptime.
 - **A replay drifts from the recording.** The game's simulation is not deterministic for that payload: unseeded randomness, frame-rate-dependent logic, or input read outside the recorded log.

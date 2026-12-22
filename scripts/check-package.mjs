@@ -128,7 +128,9 @@ try {
   }
 
   // Published files may link to Cappy's own public repository and nothing else,
-  // so a stale or unrelated repository never ships.
+  // so a stale or unrelated repository never ships. The CLI also names the one
+  // `cappy obs install` downloads from.
+  const allowed = new Map([["package/dist/cappy.js", ["uppercut-labs/cappy", "obsproject/obs-studio"]]]);
   const unpacked = path.join(scratch, "unpacked");
   await mkdir(unpacked, { recursive: true });
   await checked("tar", ["-xzf", path.basename(tarball), "-C", path.relative(path.dirname(tarball), unpacked)], { cwd: path.dirname(tarball) });
@@ -136,7 +138,7 @@ try {
     const text = await readFile(path.join(unpacked, member), "utf8");
     const foreign = [...text.matchAll(/(?:github\.com[/:]|git@github\.com:)([\w.-]+\/[\w.-]+)/gi)]
       .map((match) => (match[1] ?? "").replace(/\.git$/, ""))
-      .filter((repo) => repo.toLowerCase() !== "uppercut-labs/cappy");
+      .filter((repo) => !(allowed.get(member) ?? ["uppercut-labs/cappy"]).includes(repo.toLowerCase()));
     assert(foreign.length === 0, `${member} references another repository: ${foreign.join(", ")}`);
   }
 

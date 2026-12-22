@@ -9,6 +9,7 @@ import {
   newCorrelationId,
   serializeCommandResult,
 } from "@uppercut-labs/cappy-internal-core";
+import type { PortableInstallReport } from "@uppercut-labs/cappy-internal-obs";
 import { type AddonReport } from "./addon.js";
 import { addon, renderAddon } from "./commands/addon.js";
 import { type BatchReport, batch } from "./commands/batch.js";
@@ -17,6 +18,7 @@ import { type CompareBuildsReport, compareBuilds } from "./commands/compare-buil
 import { type CompareReport, compare } from "./commands/compare.js";
 import { type TimelineExportReport, timeline } from "./commands/timeline.js";
 import { type DoctorReport, doctor } from "./commands/doctor.js";
+import { obs, renderObs } from "./commands/obs.js";
 import { type RecordReport, record } from "./commands/record.js";
 import { type ReplayReport, replay } from "./commands/replay.js";
 import { type RunReport, run } from "./commands/run.js";
@@ -30,6 +32,7 @@ export const HELP = `Usage: cappy <command> [options]
 Commands:
   doctor               Check configuration, workspace, Godot addon, game, FFmpeg, and OBS without capturing
   addon install [path] Install or update the shipped Godot addon and write its lock file
+  obs install          Download Cappy's own portable OBS for obs.portable (Windows only)
   mcp                  Serve local tools over MCP stdio (use -C and -c to select the project)
   scenarios            Launch the game and list the scenarios its adapter registers
   run <scenario>       Capture an authored scenario with OBS, FFmpeg derivatives, and a manifest
@@ -86,6 +89,10 @@ const COMMANDS: Record<string, Command<unknown>> = {
     run: addon,
     render: (result) => renderAddon(result as CommandResult<AddonReport>),
   } as Command<unknown>,
+  obs: {
+    run: obs,
+    render: (result) => renderObs(result as CommandResult<PortableInstallReport>),
+  } as Command<unknown>,
   doctor: {
     run: doctor,
     render: (result) => renderDoctor(result as CommandResult<DoctorReport>),
@@ -129,7 +136,7 @@ const COMMANDS: Record<string, Command<unknown>> = {
 };
 
 /** Commands that take positional arguments after their name. */
-const TAKES_ARGUMENTS: Set<string> = new Set(["addon", "replay", "run", "clean", "compare", "compare-builds", "timeline", "batch"]);
+const TAKES_ARGUMENTS: Set<string> = new Set(["addon", "obs", "replay", "run", "clean", "compare", "compare-builds", "timeline", "batch"]);
 
 /** Run the CLI in-process and return the exit code. */
 export async function main(argv: readonly string[], io: CliIO): Promise<number> {

@@ -63,13 +63,21 @@ Checks configuration, the managed workspace, the game command, FFmpeg/ffprobe, a
 
 `config`, `workspace.root`, `workspace`, `workspace.gitignore`, `game`, `ffmpeg`, `ffprobe`, `obs`, `obs.scenes`
 
-Warnings such as an un-ignored `.cappy/`, an older Godot addon, or addon files that differ from the lock do not fail doctor. OBS is only read (`GetVersion`, `GetSceneList`).
+Warnings such as an un-ignored `.cappy/`, an older Godot addon, or addon files that differ from the lock do not fail doctor. OBS is only read (`GetVersion`, `GetSceneList`). The scenes of managed presets are not expected to exist, because Cappy creates them. With `obs.portable`, the `obs` check reports whether Cappy's portable OBS is installed and whole, and whether a capture is using it; doctor does not start it.
 
 ## `cappy addon install [path]`
 
 Install or update the Godot addon directly from the current Cappy package. Omit `path` for the current project, or pass the directory that contains `project.godot`. A relative path is resolved from the project directory selected by `-C`. No capture config is required.
 
 This writes `addons/cappy/` and `addons/cappy.lock.json`. Existing unrelated files are left alone, and an identical install writes nothing. Enable the plugin or set up its autoload after installing.
+
+## `cappy obs install`
+
+Windows x64 only. Downloads the official portable release of OBS Studio that this version of Cappy is pinned to (33.0.3, 236 MB) from the OBS project's GitHub releases, checks its size and SHA-256, and unpacks it (about 620 MB). Captures use it when the config sets [`obs.portable`](presets.md#a-portable-obs). A capture never downloads it: without it, the capture fails with `OBS_PORTABLE_MISSING` (exit 4).
+
+It goes into `.cappy-obs` in your home directory, or the folder named by the `CAPPY_OBS_HOME` environment variable, which later commands need too. Running the command again does nothing unless files are missing; then it installs them again and keeps the settings. To remove the portable OBS, delete that folder.
+
+After installing, the command starts this OBS once, hidden, and closes it again, to check that it works. Windows Firewall may ask about it then, because OBS listens for connections. You can refuse: Cappy connects from the same computer only. If OBS does not start, the command reports `OBS_UNREACHABLE` (exit 4) and names its log; the installed files stay. A failed download or check installs nothing and reports `TOOL_FAILED`.
 
 ## `cappy scenarios`
 
@@ -86,7 +94,7 @@ Captures an authored scenario.
 | `-t, --take <n>` | Explicit take number. Fails with `TAKE_EXISTS` if that take already succeeded. |
 | `-nc, --no-capture` | Run the scenario without recording anything: no OBS, no FFmpeg, no capture or take. The scenario session is still stored, with its `timeline.json`. |
 
-Pipeline: preflight (config, preset options, FFmpeg/ffprobe, workspace, OBS scene and idle state) before the game launches; scenario and parameter validation; take allocation; scenario session record; `ready`; confirmed OBS start; scenario start; events; completion; confirmed OBS stop; verified master moved into `captures/<capture-id>/`; ffprobe; derivatives; manifest. `data.state` is `succeeded` only when everything passed. Ctrl+C cancels (exit 130) and stops the recording Cappy started.
+Pipeline: preflight (config, preset options, FFmpeg/ffprobe, workspace, OBS scene and idle state) before the game launches; scenario and parameter validation; take allocation; scenario session record; `ready`; confirmed OBS start; scenario start; events; completion; confirmed OBS stop; verified master moved into `captures/<capture-id>/`; ffprobe; the [finished-video check](presets.md#finished-video-check); derivatives; manifest. `data.state` is `succeeded` only when everything passed. A master that fails the check exits 1 with `VIDEO_BLACK`, `VIDEO_FROZEN`, or `VIDEO_SILENT`. Ctrl+C cancels (exit 130) and stops the recording Cappy started.
 
 With a preset whose recorder is `movie` ([presets.md](presets.md#recorders)), there is no OBS: the game renders every frame offline, and after the scenario Cappy keeps exactly its frames, hashes them, and encodes the master itself. `data.recorder` is `movie`, and `data.movie` reports the frame rate, frame count, size, and the game's frames the master holds.
 

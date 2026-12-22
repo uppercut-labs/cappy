@@ -14,7 +14,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  recorders.splice(0).forEach((recorder) => recorder.close());
+  await Promise.all(recorders.splice(0).map((recorder) => recorder.close()));
   await obs?.close();
   obs = undefined;
   await rm(dir, { recursive: true, force: true });
@@ -22,7 +22,7 @@ afterEach(async () => {
 
 async function connect(options: FakeObsOptions = {}, config: { passwordEnv?: string } = {}, env: NodeJS.ProcessEnv = {}) {
   obs = await FakeObsServer.start({ recordDirectory: dir, scenes: ["Gameplay", "Capture"], ...options });
-  const result = await ObsRecorder.connect({ url: obs.url, switchScene: false, ...config }, { env, timeoutMs: 1_000 });
+  const result = await ObsRecorder.connect({ url: obs.url, ...config }, { env, timeoutMs: 1_000 });
   if (result.ok) {
     recorders.push(result.value);
   }
@@ -53,7 +53,7 @@ describe("connection and authentication", () => {
   });
 
   it("reports an unreachable OBS", async () => {
-    const result = await ObsRecorder.connect({ url: "ws://127.0.0.1:1", switchScene: false }, { env: {}, timeoutMs: 300 });
+    const result = await ObsRecorder.connect({ url: "ws://127.0.0.1:1" }, { env: {}, timeoutMs: 300 });
     expect(!result.ok && result.error.code).toBe("OBS_UNREACHABLE");
   });
 });

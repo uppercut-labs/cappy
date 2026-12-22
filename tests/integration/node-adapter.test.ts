@@ -15,6 +15,8 @@ import { type Harness, configure, createHarness, disposeHarness, repoRoot, runCl
 const exampleDir: string = path.join(repoRoot, "adapters/node/example");
 const adapter: string = path.join(exampleDir, "cappy/adapter.mjs");
 const MOVIE = { recorder: { kind: "movie", fps: 30, launchArgs: ["--movie-dir", "{movieDir}"] } };
+/** The example draws no sound, which the finished-video check reports without failing a capture. */
+const NO_SOUND: string = "the finished video has no sound: it has no audio stream";
 
 let harness: Harness;
 
@@ -173,7 +175,7 @@ describe("Node example adapter", () => {
       ["BOUNCE", 16],
       ["SETTLED", 21],
     ]);
-    expect(manifest["result"]["warnings"]).toEqual([]);
+    expect(manifest["result"]["warnings"]).toEqual([NO_SOUND]);
   });
 
   it("replays a recorded session as a movie", async () => {
@@ -187,7 +189,7 @@ describe("Node example adapter", () => {
     const manifest = await manifestOf(result["data"]);
     const game = (manifest["timing"]["timeline"] as (Event & { source: string })[]).filter((event) => event.source === "adapter");
     expect(game.map((event) => event.type)).toEqual(stored.map((event: Event) => event.type));
-    expect(manifest["result"]["warnings"]).toEqual([]);
+    expect(manifest["result"]["warnings"]).toEqual([NO_SOUND]);
   });
 });
 

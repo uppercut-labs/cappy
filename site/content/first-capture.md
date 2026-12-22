@@ -1,6 +1,6 @@
 # First capture
 
-Cappy needs Node.js 24+, an instrumented game, FFmpeg/ffprobe, and OBS Studio 28+ with its WebSocket server enabled. Godot games use the included Godot 4.x addon. Cappy does not install these system applications or create OBS scenes.
+Cappy needs Node.js 24+, an instrumented game, FFmpeg/ffprobe, and OBS Studio 28+ with its WebSocket server enabled. Godot games use the included Godot 4.x addon. Cappy does not install these system applications, except that on Windows `cappy obs install` downloads a separate OBS for Cappy's own use. It creates an OBS scene only for a preset that sets `recorder.managed`.
 
 ## Install
 

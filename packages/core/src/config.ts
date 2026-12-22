@@ -87,6 +87,12 @@ const obsSchema = z.strictObject({
   scene: nonEmpty.optional(),
   /** Switch OBS to `scene` before recording. Off unless explicitly enabled. */
   switchScene: z.boolean().default(false),
+  /**
+   * Record with Cappy's own portable OBS (Windows only, installed with
+   * `cappy obs install`) instead of the OBS at `url`; `url` and `passwordEnv`
+   * are then not used.
+   */
+  portable: z.boolean().default(false),
 });
 
 const toolsSchema = z.strictObject({
@@ -100,13 +106,58 @@ export const DERIVATIVE_KINDS = ["mp4", "clip", "thumbnail", "still"] as const;
 export const X264_PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"] as const;
 
 /**
+ * The window an OBS preset records (SPEC 12.2), named by any of its title,
+ * executable, and class. All the given fields must match.
+ */
+const windowSchema = z
+  .strictObject({
+    /** Text the window title contains, in any letter case. */
+    title: nonEmpty.optional(),
+    /** The program's file name, such as `game.exe`, in any letter case. */
+    executable: nonEmpty.optional(),
+    /** The window class, in any letter case. */
+    class: nonEmpty.optional(),
+    /** How long after recording starts the window may take to appear. */
+    waitMs: z.int().positive().default(10_000),
+  })
+  .refine((window) => window.title !== undefined || window.executable !== undefined || window.class !== undefined, {
+    message: "name the window by title, executable, or class",
+  });
+
+/** The scene a managed preset records in when neither it nor `obs` names one. */
+export const DEFAULT_MANAGED_SCENE = "Cappy";
+/** How long a named window's picture may stay black before the capture fails. */
+export const DEFAULT_BLACK_AFTER_MS: 5000 = 5_000;
+
+/** The OBS recorder's options. Defaults that depend on `window` and `managed` are applied where they are read. */
+const obsRecorderSchema = z
+  .strictObject({
+    kind: z.literal("obs"),
+    window: windowSchema.optional(),
+    /** Fail once the live picture has stayed black this long. Defaults to 5 s with `window`; otherwise nothing is sampled. */
+    blackAfterMs: z.int().positive().optional(),
+    /** Let Cappy create the scene and the inputs it records. */
+    managed: z.boolean().optional(),
+    /** Managed only: record the game's own sound (the default), or none. */
+    audio: z.enum(["game", "none"]).optional(),
+  })
+  .superRefine((recorder, ctx) => {
+    if (recorder.managed === true && recorder.window === undefined) {
+      ctx.addIssue({ code: "custom", path: ["window"], message: "a managed recorder needs the window to record" });
+    }
+    if (recorder.audio !== undefined && recorder.managed !== true) {
+      ctx.addIssue({ code: "custom", path: ["audio"], message: "audio is a setting of a managed recorder; set managed to true" });
+    }
+  });
+
+/**
  * How a preset records its master (SPEC 12, 12.1). `obs` (the default) records
  * in real time through OBS. `movie` has the game render every frame offline at
  * a fixed frame rate; Cappy trims the frames to the operation and encodes the
  * master, so the timeline is exact.
  */
 export const recorderSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("obs") }),
+  obsRecorderSchema,
   z.strictObject({
     kind: z.literal("movie"),
     /** Frames per second the game renders and the master plays at. */
@@ -128,6 +179,8 @@ export const recorderSchema = z.discriminatedUnion("kind", [
 ]);
 export type RecorderConfig = z.output<typeof recorderSchema>;
 export type MovieRecorderConfig = Extract<RecorderConfig, { kind: "movie" }>;
+export type ObsRecorderConfig = Extract<RecorderConfig, { kind: "obs" }>;
+export type WindowTarget = NonNullable<ObsRecorderConfig["window"]>;
 
 const derivativeSchema = z.strictObject({
   kind: z.enum(DERIVATIVE_KINDS),
@@ -136,6 +189,21 @@ const derivativeSchema = z.strictObject({
   required: z.boolean().default(true),
   /** Kind-specific options interpreted by the media pipeline. */
   options: z.record(z.string(), z.unknown()).default({}),
+});
+
+/** How long the picture may stand still unless a preset says otherwise. */
+export const DEFAULT_FROZEN_MAX_MS: 5000 = 5_000;
+
+/**
+ * The finished-video check of a preset (SPEC 30). Writing the key makes every
+ * check that is not `false` fail the capture.
+ */
+const videoCheckRulesSchema = z.strictObject({
+  black: z.boolean().default(true),
+  frozen: z
+    .union([z.literal(false), z.strictObject({ maxMs: z.int().positive().default(DEFAULT_FROZEN_MAX_MS) })])
+    .default({ maxMs: DEFAULT_FROZEN_MAX_MS }),
+  sound: z.boolean().default(true),
 });
 
 const presetSchema = z
@@ -147,6 +215,8 @@ const presetSchema = z
     presentation: z.record(z.string(), z.unknown()).default({}),
     /** How the master is recorded; OBS when absent. */
     recorder: recorderSchema.optional(),
+    /** Absent: only a black master fails, and a frozen or silent one warns. */
+    check: videoCheckRulesSchema.optional(),
   })
   .superRefine((preset, ctx) => {
     const { timeScale, camera } = preset.presentation;
