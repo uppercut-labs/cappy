@@ -9,9 +9,9 @@ import { type TimelineDiffEntry, timelineDiffEntrySchema } from "./timeline.js";
  * Derivative, Artifact Manifest, and Managed Artifact.
  */
 
-const nonEmpty = z.string().min(1);
-const isoTimestamp = z.iso.datetime({ offset: true });
-export const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/, "expected a lowercase hex SHA-256 digest");
+const nonEmpty: z.ZodString = z.string().min(1);
+const isoTimestamp: z.ZodISODateTime = z.iso.datetime({ offset: true });
+export const sha256Schema: z.ZodString = z.string().regex(/^[a-f0-9]{64}$/, "expected a lowercase hex SHA-256 digest");
 
 export function newId(prefix: "ses" | "cap" | "cmp" | "evt" | "job"): string {
   return `${prefix}_${randomUUID()}`;
@@ -20,12 +20,12 @@ export function newId(prefix: "ses" | "cap" | "cmp" | "evt" | "job"): string {
 // ---------------------------------------------------------------------------
 // Project and adapter identity
 
-export interface Project {
+export type Project = {
   readonly id: string;
   readonly name: string;
   /** Absolute project directory containing `cappy.config.json`. */
   readonly rootDir: string;
-}
+};
 
 export const adapterIdentitySchema = z.strictObject({
   name: nonEmpty,
@@ -105,33 +105,37 @@ export const replayEnvelopeSchema = z.strictObject({
 });
 export type ReplayEnvelope = z.output<typeof replayEnvelopeSchema>;
 
-export const sessionSchema = z
-  .strictObject({
-    schemaVersion: z.literal(1),
-    id: nonEmpty,
-    projectId: nonEmpty,
-    origin: z.enum(["scenario", "freeform"]),
-    scenario: z.strictObject({ id: nonEmpty, parameters: scenarioParametersSchema.default({}) }).optional(),
-    startedAt: isoTimestamp,
-    endedAt: isoTimestamp.optional(),
-    adapter: adapterIdentitySchema,
-    gameBuild: nonEmpty.optional(),
-    capabilities: capabilitySetSchema,
-    replay: replayEnvelopeSchema.optional(),
-    status: z.enum(SESSION_STATUSES),
-    correlationId: nonEmpty,
-  })
-  .superRefine((session, ctx) => {
-    if (session.origin === "scenario" && session.scenario === undefined) {
-      ctx.addIssue({ code: "custom", path: ["scenario"], message: "scenario sessions must identify their scenario" });
-    }
-    if (session.origin === "freeform" && session.scenario !== undefined) {
-      ctx.addIssue({ code: "custom", path: ["scenario"], message: "freeform sessions have no scenario" });
-    }
-    if (session.status !== "active" && session.endedAt === undefined) {
-      ctx.addIssue({ code: "custom", path: ["endedAt"], message: "finished sessions must record endedAt" });
-    }
-  });
+const sessionFieldsSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  id: nonEmpty,
+  projectId: nonEmpty,
+  origin: z.enum(["scenario", "freeform"]),
+  scenario: z.strictObject({ id: nonEmpty, parameters: scenarioParametersSchema.default({}) }).optional(),
+  startedAt: isoTimestamp,
+  endedAt: isoTimestamp.optional(),
+  adapter: adapterIdentitySchema,
+  gameBuild: nonEmpty.optional(),
+  capabilities: capabilitySetSchema,
+  replay: replayEnvelopeSchema.optional(),
+  status: z.enum(SESSION_STATUSES),
+  correlationId: nonEmpty,
+});
+type SessionFields = z.output<typeof sessionFieldsSchema>;
+
+/** The combinations of fields a session may not have. */
+function refineSession(session: SessionFields, ctx: z.RefinementCtx<SessionFields>): void {
+  if (session.origin === "scenario" && session.scenario === undefined) {
+    ctx.addIssue({ code: "custom", path: ["scenario"], message: "scenario sessions must identify their scenario" });
+  }
+  if (session.origin === "freeform" && session.scenario !== undefined) {
+    ctx.addIssue({ code: "custom", path: ["scenario"], message: "freeform sessions have no scenario" });
+  }
+  if (session.status !== "active" && session.endedAt === undefined) {
+    ctx.addIssue({ code: "custom", path: ["endedAt"], message: "finished sessions must record endedAt" });
+  }
+}
+
+export const sessionSchema = sessionFieldsSchema.superRefine(refineSession);
 export type Session = z.output<typeof sessionSchema>;
 
 // ---------------------------------------------------------------------------
@@ -242,7 +246,7 @@ export type Artifact = z.output<typeof artifactSchema>;
 // ---------------------------------------------------------------------------
 // Artifact Manifest
 
-export const MANIFEST_SCHEMA_VERSION = 1;
+export const MANIFEST_SCHEMA_VERSION = 1 as const;
 
 /**
  * How timeline times map onto the master. With OBS (`obs_recording_confirmed`),
@@ -324,87 +328,95 @@ export const verificationCheckSchema = z.strictObject({
   passed: z.boolean(),
   detail: z.string().optional(),
 });
+type VerificationCheck = z.output<typeof verificationCheckSchema>;
 
-export const manifestSchema = z
-  .strictObject({
-    manifestVersion: z.literal(MANIFEST_SCHEMA_VERSION),
-    status: z.enum(["succeeded", "failed", "cancelled"]),
-    identity: z.strictObject({
-      captureId: nonEmpty,
-      sessionId: nonEmpty,
-      take: z.int().positive(),
-      project: z.strictObject({ id: nonEmpty, name: nonEmpty }),
-      source: captureSourceSchema,
-      correlationId: nonEmpty,
-      /** The presentation requested from the adapter (speed, camera), when the preset set one. */
-      presentation: z.record(z.string(), z.unknown()).optional(),
-    }),
-    build: z.strictObject({
-      cappyVersion: nonEmpty,
-      /** The configured build launched with `--build`, when one was named. */
-      name: nonEmpty.optional(),
-      adapter: adapterIdentitySchema,
-      gameBuild: nonEmpty.optional(),
-      protocolVersion: nonEmpty,
-      capabilities: capabilitySetSchema,
-    }),
-    timing: z.strictObject({
-      startedAt: isoTimestamp,
-      endedAt: isoTimestamp,
-      monotonic: z.strictObject({ startMs: z.number(), endMs: z.number() }).optional(),
-      sync: captureSyncSchema.optional(),
-      timeline: z.union([z.array(timelineEventSchema), z.strictObject({ path: nonEmpty, sha256: sha256Schema })]),
-    }),
-    tooling: z.strictObject({
-      obs: toolVersionSchema.optional(),
-      /** The window recorder, with the window it recorded. */
-      window: toolVersionSchema.optional(),
-      ffmpeg: toolVersionSchema.optional(),
-      ffprobe: toolVersionSchema.optional(),
-      preset: z.strictObject({ name: nonEmpty, fingerprint: sha256Schema }),
-    }),
-    artifacts: z.array(artifactSchema),
-    /** Present when the movie recorder made the master. */
-    movie: movieRecordingSchema.optional(),
-    /** Present when the finished-video check ran on the master. */
-    videoCheck: videoCheckSchema.optional(),
-    result: z.strictObject({
-      warnings: z.array(z.string()).default([]),
-      checks: z.array(verificationCheckSchema),
-      error: z.strictObject({ code: nonEmpty, message: nonEmpty }).optional(),
-    }),
-  })
-  .superRefine((manifest, ctx) => {
-    if (manifest.movie !== undefined && manifest.movie.frameHashes.frames.length !== manifest.movie.frameCount) {
-      ctx.addIssue({ code: "custom", path: ["movie", "frameHashes"], message: "a movie master needs one frame hash per frame" });
+const manifestFieldsSchema = z.strictObject({
+  manifestVersion: z.literal(MANIFEST_SCHEMA_VERSION),
+  status: z.enum(["succeeded", "failed", "cancelled"]),
+  identity: z.strictObject({
+    captureId: nonEmpty,
+    sessionId: nonEmpty,
+    take: z.int().positive(),
+    project: z.strictObject({ id: nonEmpty, name: nonEmpty }),
+    source: captureSourceSchema,
+    correlationId: nonEmpty,
+    /** The presentation requested from the adapter (speed, camera), when the preset set one. */
+    presentation: z.record(z.string(), z.unknown()).optional(),
+  }),
+  build: z.strictObject({
+    cappyVersion: nonEmpty,
+    /** The configured build launched with `--build`, when one was named. */
+    name: nonEmpty.optional(),
+    adapter: adapterIdentitySchema,
+    gameBuild: nonEmpty.optional(),
+    protocolVersion: nonEmpty,
+    capabilities: capabilitySetSchema,
+  }),
+  timing: z.strictObject({
+    startedAt: isoTimestamp,
+    endedAt: isoTimestamp,
+    monotonic: z.strictObject({ startMs: z.number(), endMs: z.number() }).optional(),
+    sync: captureSyncSchema.optional(),
+    timeline: z.union([z.array(timelineEventSchema), z.strictObject({ path: nonEmpty, sha256: sha256Schema })]),
+  }),
+  tooling: z.strictObject({
+    obs: toolVersionSchema.optional(),
+    /** The window recorder, with the window it recorded. */
+    window: toolVersionSchema.optional(),
+    ffmpeg: toolVersionSchema.optional(),
+    ffprobe: toolVersionSchema.optional(),
+    preset: z.strictObject({ name: nonEmpty, fingerprint: sha256Schema }),
+  }),
+  artifacts: z.array(artifactSchema),
+  /** Present when the movie recorder made the master. */
+  movie: movieRecordingSchema.optional(),
+  /** Present when the finished-video check ran on the master. */
+  videoCheck: videoCheckSchema.optional(),
+  result: z.strictObject({
+    warnings: z.array(z.string()).default([]),
+    checks: z.array(verificationCheckSchema),
+    error: z.strictObject({ code: nonEmpty, message: nonEmpty }).optional(),
+  }),
+});
+type ManifestFields = z.output<typeof manifestFieldsSchema>;
+
+/** What a manifest must record, given its status. */
+function refineManifest(manifest: ManifestFields, ctx: z.RefinementCtx<ManifestFields>): void {
+  if (manifest.movie !== undefined && manifest.movie.frameHashes.frames.length !== manifest.movie.frameCount) {
+    ctx.addIssue({ code: "custom", path: ["movie", "frameHashes"], message: "a movie master needs one frame hash per frame" });
+  }
+  if (manifest.status !== "succeeded") {
+    if (manifest.result.error === undefined) {
+      ctx.addIssue({ code: "custom", path: ["result", "error"], message: "non-successful manifests must record their error" });
     }
-    if (manifest.status !== "succeeded") {
-      if (manifest.result.error === undefined) {
-        ctx.addIssue({ code: "custom", path: ["result", "error"], message: "non-successful manifests must record their error" });
-      }
-      return;
-    }
-    // A successful manifest must be unambiguous evidence.
-    if (manifest.result.error !== undefined) {
-      ctx.addIssue({ code: "custom", path: ["result", "error"], message: "successful manifests cannot carry an error" });
-    }
-    if (manifest.result.checks.length === 0 || manifest.result.checks.some((check) => !check.passed)) {
-      ctx.addIssue({ code: "custom", path: ["result", "checks"], message: "successful manifests require every check to pass" });
-    }
-    if (!manifest.artifacts.some((artifact) => artifact.role === "master")) {
-      ctx.addIssue({ code: "custom", path: ["artifacts"], message: "successful manifests require a master artifact" });
-    }
-    if (manifest.videoCheck !== undefined && Object.values(manifest.videoCheck).some((entry) => entry.verdict === "failed")) {
-      ctx.addIssue({ code: "custom", path: ["videoCheck"], message: "successful manifests cannot carry a failed video check" });
-    }
-  });
+    return;
+  }
+  // A successful manifest must be unambiguous evidence.
+  if (manifest.result.error !== undefined) {
+    ctx.addIssue({ code: "custom", path: ["result", "error"], message: "successful manifests cannot carry an error" });
+  }
+  if (manifest.result.checks.length === 0 || manifest.result.checks.some((check: VerificationCheck): boolean => !check.passed)) {
+    ctx.addIssue({ code: "custom", path: ["result", "checks"], message: "successful manifests require every check to pass" });
+  }
+  if (!manifest.artifacts.some((artifact: Artifact): boolean => artifact.role === "master")) {
+    ctx.addIssue({ code: "custom", path: ["artifacts"], message: "successful manifests require a master artifact" });
+  }
+  if (
+    manifest.videoCheck !== undefined &&
+    Object.values(manifest.videoCheck).some((entry: VideoCheck[keyof VideoCheck]): boolean => entry.verdict === "failed")
+  ) {
+    ctx.addIssue({ code: "custom", path: ["videoCheck"], message: "successful manifests cannot carry a failed video check" });
+  }
+}
+
+export const manifestSchema = manifestFieldsSchema.superRefine(refineManifest);
 export type ArtifactManifest = z.output<typeof manifestSchema>;
 
 // ---------------------------------------------------------------------------
 // Comparison Manifest
 
 /** Version 2 (post-V1) replaced the single `threshold` with `gates` and `failedGates`. */
-export const COMPARISON_MANIFEST_VERSION = 2;
+export const COMPARISON_MANIFEST_VERSION = 2 as const;
 export const COMPARISON_STATUSES = ["succeeded", "regressed", "failed"] as const;
 export type ComparisonStatus = (typeof COMPARISON_STATUSES)[number];
 
@@ -424,20 +436,25 @@ export const comparisonGatesSchema = z.strictObject({
 });
 export type ComparisonGates = z.output<typeof comparisonGatesSchema>;
 
+/** The scores the gates are judged on. */
+type GatedScores = {
+  readonly ssim: {
+    readonly mean: number;
+    readonly min: number;
+  };
+};
+
 /** The gates a completed comparison fails, in GATE_NAMES order. */
-export function evaluateGates(
-  gates: ComparisonGates,
-  scores: { readonly ssim: { readonly mean: number; readonly min: number } },
-  timelineDiff: readonly TimelineDiffEntry[],
-): GateName[] {
-  const largestDrift = Math.max(0, ...timelineDiff.map((entry) => Math.abs(entry.maxDriftMs ?? 0)));
-  const failed: Record<GateName, boolean> = {
+export function evaluateGates(gates: ComparisonGates, scores: GatedScores, timelineDiff: readonly TimelineDiffEntry[]): GateName[] {
+  const largestDrift: number = Math.max(0, ...timelineDiff.map((entry: TimelineDiffEntry): number => Math.abs(entry.maxDriftMs ?? 0)));
+  const failed: Readonly<Record<GateName, boolean>> = {
     minSsim: gates.minSsim !== undefined && scores.ssim.mean < gates.minSsim,
     minFrameSsim: gates.minFrameSsim !== undefined && scores.ssim.min < gates.minFrameSsim,
     maxDriftMs: gates.maxDriftMs !== undefined && largestDrift > gates.maxDriftMs,
-    requireSameEvents: gates.requireSameEvents === true && timelineDiff.some((entry) => entry.countA !== entry.countB),
+    requireSameEvents:
+      gates.requireSameEvents === true && timelineDiff.some((entry: TimelineDiffEntry): boolean => entry.countA !== entry.countB),
   };
-  return GATE_NAMES.filter((name) => failed[name]);
+  return GATE_NAMES.filter((name: GateName): boolean => failed[name]);
 }
 
 const comparedCaptureSchema = z.strictObject({
@@ -449,107 +466,111 @@ const comparedCaptureSchema = z.strictObject({
   alignedStartMs: z.number().nonnegative(),
 });
 
-export const comparisonManifestSchema = z
-  .strictObject({
-    comparisonVersion: z.literal(COMPARISON_MANIFEST_VERSION),
-    status: z.enum(COMPARISON_STATUSES),
-    identity: z.strictObject({
-      comparisonId: nonEmpty,
-      project: z.strictObject({ id: nonEmpty, name: nonEmpty }),
-      /** The source both captures share. */
-      source: captureSourceSchema,
-      correlationId: nonEmpty,
-    }),
-    createdAt: isoTimestamp,
-    /** The reference capture. */
-    a: comparedCaptureSchema,
-    /** The capture compared against the reference. */
-    b: comparedCaptureSchema,
-    alignment: z.strictObject({ event: nonEmpty, spanMs: z.number().positive() }),
-    normalization: z
-      .strictObject({ width: z.int().positive(), height: z.int().positive(), frameRate: z.number().positive(), scaledB: z.boolean() })
-      .optional(),
-    scores: z
-      .strictObject({
-        frames: z.int().positive(),
-        ssim: z.strictObject({ mean: z.number().min(0).max(1), min: z.number().min(0).max(1), minAtMs: z.number().nonnegative() }),
-        /** Over frames with a finite PSNR; null when every frame is identical. */
-        psnr: z.strictObject({ mean: z.number().nullable(), min: z.number().nullable() }),
-      })
-      .optional(),
-    /** The gates that were given; empty when the comparison is informational. */
-    gates: comparisonGatesSchema.default({}),
-    /** The gates a completed comparison failed; any makes it `regressed`. */
-    failedGates: z.array(z.enum(GATE_NAMES)).optional(),
-    /** The lowest-SSIM frames, at least a second apart, lowest first. */
-    worstFrames: z
-      .array(
-        z.strictObject({
-          rank: z.int().positive(),
-          tMs: z.number().nonnegative(),
-          ssim: z.number().min(0).max(1),
-          a: nonEmpty,
-          b: nonEmpty,
-          diff: nonEmpty,
-        }),
-      )
-      .optional(),
-    /** Adapter events compared by type and occurrence. Informational only. */
-    timelineDiff: z.array(timelineDiffEntrySchema).optional(),
-    artifacts: z.array(artifactSchema),
-    tooling: z.strictObject({ ffmpeg: toolVersionSchema, ffprobe: toolVersionSchema }),
-    result: z.strictObject({
-      warnings: z.array(z.string()).default([]),
-      checks: z.array(verificationCheckSchema),
-      error: z.strictObject({ code: nonEmpty, message: nonEmpty }).optional(),
-    }),
-  })
-  .superRefine((manifest, ctx) => {
-    if (manifest.status === "failed") {
-      if (manifest.result.error === undefined) {
-        ctx.addIssue({ code: "custom", path: ["result", "error"], message: "failed comparisons must record their error" });
-      }
-      return;
+const comparisonFieldsSchema = z.strictObject({
+  comparisonVersion: z.literal(COMPARISON_MANIFEST_VERSION),
+  status: z.enum(COMPARISON_STATUSES),
+  identity: z.strictObject({
+    comparisonId: nonEmpty,
+    project: z.strictObject({ id: nonEmpty, name: nonEmpty }),
+    /** The source both captures share. */
+    source: captureSourceSchema,
+    correlationId: nonEmpty,
+  }),
+  createdAt: isoTimestamp,
+  /** The reference capture. */
+  a: comparedCaptureSchema,
+  /** The capture compared against the reference. */
+  b: comparedCaptureSchema,
+  alignment: z.strictObject({ event: nonEmpty, spanMs: z.number().positive() }),
+  normalization: z
+    .strictObject({ width: z.int().positive(), height: z.int().positive(), frameRate: z.number().positive(), scaledB: z.boolean() })
+    .optional(),
+  scores: z
+    .strictObject({
+      frames: z.int().positive(),
+      ssim: z.strictObject({ mean: z.number().min(0).max(1), min: z.number().min(0).max(1), minAtMs: z.number().nonnegative() }),
+      /** Over frames with a finite PSNR; null when every frame is identical. */
+      psnr: z.strictObject({ mean: z.number().nullable(), min: z.number().nullable() }),
+    })
+    .optional(),
+  /** The gates that were given; empty when the comparison is informational. */
+  gates: comparisonGatesSchema.default({}),
+  /** The gates a completed comparison failed; any makes it `regressed`. */
+  failedGates: z.array(z.enum(GATE_NAMES)).optional(),
+  /** The lowest-SSIM frames, at least a second apart, lowest first. */
+  worstFrames: z
+    .array(
+      z.strictObject({
+        rank: z.int().positive(),
+        tMs: z.number().nonnegative(),
+        ssim: z.number().min(0).max(1),
+        a: nonEmpty,
+        b: nonEmpty,
+        diff: nonEmpty,
+      }),
+    )
+    .optional(),
+  /** Adapter events compared by type and occurrence. Informational only. */
+  timelineDiff: z.array(timelineDiffEntrySchema).optional(),
+  artifacts: z.array(artifactSchema),
+  tooling: z.strictObject({ ffmpeg: toolVersionSchema, ffprobe: toolVersionSchema }),
+  result: z.strictObject({
+    warnings: z.array(z.string()).default([]),
+    checks: z.array(verificationCheckSchema),
+    error: z.strictObject({ code: nonEmpty, message: nonEmpty }).optional(),
+  }),
+});
+type ComparisonFields = z.output<typeof comparisonFieldsSchema>;
+
+/** What a comparison manifest must record, given its status. */
+function refineComparison(manifest: ComparisonFields, ctx: z.RefinementCtx<ComparisonFields>): void {
+  if (manifest.status === "failed") {
+    if (manifest.result.error === undefined) {
+      ctx.addIssue({ code: "custom", path: ["result", "error"], message: "failed comparisons must record their error" });
     }
-    // A completed comparison must be unambiguous evidence.
-    if (manifest.result.error !== undefined) {
-      ctx.addIssue({ code: "custom", path: ["result", "error"], message: "completed comparisons cannot carry an error" });
-    }
-    if (
-      manifest.scores === undefined ||
-      manifest.normalization === undefined ||
-      manifest.worstFrames === undefined ||
-      manifest.timelineDiff === undefined
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["scores"],
-        message: "completed comparisons require scores, normalization, worst frames, and a timeline diff",
-      });
-      return;
-    }
-    if (manifest.result.checks.length === 0 || manifest.result.checks.some((check) => !check.passed)) {
-      ctx.addIssue({ code: "custom", path: ["result", "checks"], message: "completed comparisons require every check to pass" });
-    }
-    // The verdict must follow from the recorded gates, scores, and timeline diff.
-    const failed = evaluateGates(manifest.gates, manifest.scores, manifest.timelineDiff);
-    if (JSON.stringify(failed) !== JSON.stringify(manifest.failedGates ?? [])) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["failedGates"],
-        message: `the failed gates must be exactly those the recorded results fail (${failed.join(", ") || "none"})`,
-      });
-    }
-    if (failed.length > 0 !== (manifest.status === "regressed")) {
-      ctx.addIssue({ code: "custom", path: ["status"], message: "a comparison is regressed exactly when it fails a gate" });
-    }
-  });
+    return;
+  }
+  // A completed comparison must be unambiguous evidence.
+  if (manifest.result.error !== undefined) {
+    ctx.addIssue({ code: "custom", path: ["result", "error"], message: "completed comparisons cannot carry an error" });
+  }
+  if (
+    manifest.scores === undefined ||
+    manifest.normalization === undefined ||
+    manifest.worstFrames === undefined ||
+    manifest.timelineDiff === undefined
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["scores"],
+      message: "completed comparisons require scores, normalization, worst frames, and a timeline diff",
+    });
+    return;
+  }
+  if (manifest.result.checks.length === 0 || manifest.result.checks.some((check: VerificationCheck): boolean => !check.passed)) {
+    ctx.addIssue({ code: "custom", path: ["result", "checks"], message: "completed comparisons require every check to pass" });
+  }
+  // The verdict must follow from the recorded gates, scores, and timeline diff.
+  const failed: readonly GateName[] = evaluateGates(manifest.gates, manifest.scores, manifest.timelineDiff);
+  if (JSON.stringify(failed) !== JSON.stringify(manifest.failedGates ?? [])) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["failedGates"],
+      message: `the failed gates must be exactly those the recorded results fail (${failed.join(", ") || "none"})`,
+    });
+  }
+  if (failed.length > 0 !== (manifest.status === "regressed")) {
+    ctx.addIssue({ code: "custom", path: ["status"], message: "a comparison is regressed exactly when it fails a gate" });
+  }
+}
+
+export const comparisonManifestSchema = comparisonFieldsSchema.superRefine(refineComparison);
 export type ComparisonManifest = z.output<typeof comparisonManifestSchema>;
 
 // ---------------------------------------------------------------------------
 // Timeline Export (SPEC 11.10)
 
-export const TIMELINE_EXPORT_VERSION = 1;
+export const TIMELINE_EXPORT_VERSION = 1 as const;
 
 export const timelineExportSchema = z.strictObject({
   timelineExportVersion: z.literal(TIMELINE_EXPORT_VERSION),

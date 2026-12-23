@@ -2,18 +2,19 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { capabilityNameSchema } from "./capabilities.js";
+import { errorCode } from "./error-code.js";
 import { type CappyError, cappyError } from "./errors.js";
 import { type Result, err, ok } from "./result.js";
 
-export const CONFIG_FILENAME = "cappy.config.json";
-export const CONFIG_SCHEMA_VERSION = 1;
-export const DEFAULT_WORKSPACE_DIR = ".cappy";
+export const CONFIG_FILENAME = "cappy.config.json" as const;
+export const CONFIG_SCHEMA_VERSION = 1 as const;
+export const DEFAULT_WORKSPACE_DIR = ".cappy" as const;
 
-const LOOPBACK_HOSTS = ["127.0.0.1", "::1", "localhost"] as const;
+const LOOPBACK_HOSTS: readonly string[] = ["127.0.0.1", "::1", "localhost"];
 
-const idSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, "use 1-64 lowercase letters, digits, '-' or '_'");
+const idSchema: z.ZodString = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, "use 1-64 lowercase letters, digits, '-' or '_'");
 
-const nonEmpty = z.string().trim().min(1);
+const nonEmpty: z.ZodString = z.string().trim().min(1);
 
 /**
  * Environment variables Cappy sets for every launched game. Configuration may
@@ -22,11 +23,15 @@ const nonEmpty = z.string().trim().min(1);
  */
 export const RESERVED_GAME_ENV = ["CAPPY_ENDPOINT", "CAPPY_SESSION_TOKEN", "CAPPY_FRAME_RATE"] as const;
 
+function isReservedGameEnv(name: string): boolean {
+  return RESERVED_GAME_ENV.some((reserved: string): boolean => reserved === name.toUpperCase());
+}
+
 const envSchema = z
   .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "use an environment variable name"), z.string())
-  .superRefine((env: Record<string, string>, ctx) => {
+  .superRefine((env: Record<string, string>, ctx: z.RefinementCtx<Record<string, string>>): void => {
     for (const name of Object.keys(env)) {
-      if ((RESERVED_GAME_ENV as readonly string[]).includes(name.toUpperCase())) {
+      if (isReservedGameEnv(name)) {
         ctx.addIssue({ code: "custom", path: [name], message: `${name} is set by Cappy for every launch and cannot be configured` });
       }
     }
@@ -48,12 +53,12 @@ const gameOverrideSchema = z.strictObject({
 });
 
 /** The build name that always means the base `game`. */
-export const BASE_BUILD = "base";
+export const BASE_BUILD = "base" as const;
 
 const adapterSchema = z.strictObject({
   host: z
     .string()
-    .refine((host) => (LOOPBACK_HOSTS as readonly string[]).includes(host), {
+    .refine((host: string): boolean => LOOPBACK_HOSTS.includes(host), {
       message: `the adapter listener must bind to loopback (${LOOPBACK_HOSTS.join(", ")})`,
     })
     .default("127.0.0.1"),
@@ -105,46 +110,85 @@ export const X264_PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fa
  * The window an OBS preset records (SPEC 12.2), named by any of its title,
  * executable, and class. All the given fields must match.
  */
-const windowSchema = z
-  .strictObject({
-    /** Text the window title contains, in any letter case. */
-    title: nonEmpty.optional(),
-    /** The program's file name, such as `game.exe`, in any letter case. */
-    executable: nonEmpty.optional(),
-    /** The window class, in any letter case. */
-    class: nonEmpty.optional(),
-    /** How long after recording starts the window may take to appear. */
-    waitMs: z.int().positive().default(10_000),
-  })
-  .refine((window) => window.title !== undefined || window.executable !== undefined || window.class !== undefined, {
-    message: "name the window by title, executable, or class",
-  });
+const windowFieldsSchema = z.strictObject({
+  /** Text the window title contains, in any letter case. */
+  title: nonEmpty.optional(),
+  /** The program's file name, such as `game.exe`, in any letter case. */
+  executable: nonEmpty.optional(),
+  /** The window class, in any letter case. */
+  class: nonEmpty.optional(),
+  /** How long after recording starts the window may take to appear. */
+  waitMs: z.int().positive().default(10_000),
+});
+type WindowFields = z.output<typeof windowFieldsSchema>;
+
+function namesWindow(window: WindowFields): boolean {
+  return window.title !== undefined || window.executable !== undefined || window.class !== undefined;
+}
+
+const windowSchema = windowFieldsSchema.refine(namesWindow, { message: "name the window by title, executable, or class" });
 
 /** The scene a managed preset records in when neither it nor `obs` names one. */
-export const DEFAULT_MANAGED_SCENE = "Cappy";
+export const DEFAULT_MANAGED_SCENE = "Cappy" as const;
 /** How long a named window's picture may stay black before the capture fails. */
 export const DEFAULT_BLACK_AFTER_MS: 5000 = 5_000;
 
 /** The OBS recorder's options. Defaults that depend on `window` and `managed` are applied where they are read. */
-const obsRecorderSchema = z
-  .strictObject({
-    kind: z.literal("obs"),
-    window: windowSchema.optional(),
-    /** Fail once the live picture has stayed black this long. Defaults to 5 s with `window`; otherwise nothing is sampled. */
-    blackAfterMs: z.int().positive().optional(),
-    /** Let Cappy create the scene and the inputs it records. */
-    managed: z.boolean().optional(),
-    /** Managed only: record the game's own sound (the default), or none. */
-    audio: z.enum(["game", "none"]).optional(),
-  })
-  .superRefine((recorder, ctx) => {
-    if (recorder.managed === true && recorder.window === undefined) {
-      ctx.addIssue({ code: "custom", path: ["window"], message: "a managed recorder needs the window to record" });
-    }
-    if (recorder.audio !== undefined && recorder.managed !== true) {
-      ctx.addIssue({ code: "custom", path: ["audio"], message: "audio is a setting of a managed recorder; set managed to true" });
-    }
-  });
+const obsRecorderFieldsSchema = z.strictObject({
+  kind: z.literal("obs"),
+  window: windowSchema.optional(),
+  /** Fail once the live picture has stayed black this long. Defaults to 5 s with `window`; otherwise nothing is sampled. */
+  blackAfterMs: z.int().positive().optional(),
+  /** Let Cappy create the scene and the inputs it records. */
+  managed: z.boolean().optional(),
+  /** Managed only: record the game's own sound (the default), or none. */
+  audio: z.enum(["game", "none"]).optional(),
+});
+type ObsRecorderFields = z.output<typeof obsRecorderFieldsSchema>;
+
+function refineObsRecorder(recorder: ObsRecorderFields, ctx: z.RefinementCtx<ObsRecorderFields>): void {
+  if (recorder.managed === true && recorder.window === undefined) {
+    ctx.addIssue({ code: "custom", path: ["window"], message: "a managed recorder needs the window to record" });
+  }
+  if (recorder.audio !== undefined && recorder.managed !== true) {
+    ctx.addIssue({ code: "custom", path: ["audio"], message: "audio is a setting of a managed recorder; set managed to true" });
+  }
+}
+
+const obsRecorderSchema = obsRecorderFieldsSchema.superRefine(refineObsRecorder);
+
+const movieRecorderSchema = z.strictObject({
+  kind: z.literal("movie"),
+  /** Frames per second the game renders and the master plays at. */
+  fps: z.int().min(1).max(240),
+  /** x264 quality of the master; lower is better. */
+  crf: z.int().min(0).max(51).default(16),
+  preset: z.enum(X264_PRESETS).default("medium"),
+  /** Mux the game's trimmed audio (`frame.wav`) into the master when it wrote some. */
+  audio: z.boolean().default(true),
+  /** Also keep the trimmed frames losslessly, as `sequence.mkv` (FFV1). */
+  lossless: z.boolean().default(false),
+  /**
+   * Arguments added to the game launch, before its first `--` (or at the
+   * end), with movie tokens substituted. They tell the game to render
+   * offline into `{movieFile}` at `{fps}`.
+   */
+  launchArgs: z.array(z.string()).default([]),
+});
+
+const windowRecorderSchema = z.strictObject({
+  kind: z.literal("window"),
+  /** The application's name or bundle identifier, whole and in any case. */
+  application: nonEmpty,
+  /** Text the window's title contains, when the application has several windows. */
+  title: nonEmpty.optional(),
+  /** How long to wait for the window once the game is ready. */
+  waitMs: z.int().min(0).max(3_600_000).default(10_000),
+  /** Frames per second of the master. */
+  fps: z.int().min(1).max(240).default(60),
+  /** Record the application's own sound. */
+  audio: z.boolean().default(true),
+});
 
 /**
  * How a preset records its master (SPEC 12, 12.1). `obs` (the default) records
@@ -153,45 +197,12 @@ const obsRecorderSchema = z
  * master, so the timeline is exact. `window` records one application window in
  * real time on Apple silicon macOS, without OBS (SPEC 12.5).
  */
-export const recorderSchema = z.discriminatedUnion("kind", [
-  obsRecorderSchema,
-  z.strictObject({
-    kind: z.literal("movie"),
-    /** Frames per second the game renders and the master plays at. */
-    fps: z.int().min(1).max(240),
-    /** x264 quality of the master; lower is better. */
-    crf: z.int().min(0).max(51).default(16),
-    preset: z.enum(X264_PRESETS).default("medium"),
-    /** Mux the game's trimmed audio (`frame.wav`) into the master when it wrote some. */
-    audio: z.boolean().default(true),
-    /** Also keep the trimmed frames losslessly, as `sequence.mkv` (FFV1). */
-    lossless: z.boolean().default(false),
-    /**
-     * Arguments added to the game launch, before its first `--` (or at the
-     * end), with movie tokens substituted. They tell the game to render
-     * offline into `{movieFile}` at `{fps}`.
-     */
-    launchArgs: z.array(z.string()).default([]),
-  }),
-  z.strictObject({
-    kind: z.literal("window"),
-    /** The application's name or bundle identifier, whole and in any case. */
-    application: nonEmpty,
-    /** Text the window's title contains, when the application has several windows. */
-    title: nonEmpty.optional(),
-    /** How long to wait for the window once the game is ready. */
-    waitMs: z.int().min(0).max(3_600_000).default(10_000),
-    /** Frames per second of the master. */
-    fps: z.int().min(1).max(240).default(60),
-    /** Record the application's own sound. */
-    audio: z.boolean().default(true),
-  }),
-]);
-export type RecorderConfig = z.output<typeof recorderSchema>;
-export type MovieRecorderConfig = Extract<RecorderConfig, { kind: "movie" }>;
-export type ObsRecorderConfig = Extract<RecorderConfig, { kind: "obs" }>;
-export type WindowTarget = NonNullable<ObsRecorderConfig["window"]>;
-export type WindowRecorderConfig = Extract<RecorderConfig, { kind: "window" }>;
+export const recorderSchema = z.discriminatedUnion("kind", [obsRecorderSchema, movieRecorderSchema, windowRecorderSchema]);
+export type ObsRecorderConfig = z.output<typeof obsRecorderSchema>;
+export type MovieRecorderConfig = z.output<typeof movieRecorderSchema>;
+export type WindowRecorderConfig = z.output<typeof windowRecorderSchema>;
+export type RecorderConfig = ObsRecorderConfig | MovieRecorderConfig | WindowRecorderConfig;
+export type WindowTarget = z.output<typeof windowSchema>;
 
 const derivativeSchema = z.strictObject({
   kind: z.enum(DERIVATIVE_KINDS),
@@ -201,6 +212,7 @@ const derivativeSchema = z.strictObject({
   /** Kind-specific options interpreted by the media pipeline. */
   options: z.record(z.string(), z.unknown()).default({}),
 });
+export type DerivativeSpec = z.output<typeof derivativeSchema>;
 
 /** How long the picture may stand still unless a preset says otherwise. */
 export const DEFAULT_FROZEN_MAX_MS: 5000 = 5_000;
@@ -217,41 +229,46 @@ const videoCheckRulesSchema = z.strictObject({
   sound: z.boolean().default(true),
 });
 
-const presetSchema = z
-  .strictObject({
-    scene: nonEmpty.optional(),
-    derivatives: z.array(derivativeSchema).default([]),
-    requiredCapabilities: z.array(capabilityNameSchema).default([]),
-    /** Game-side presentation parameters, passed only when the adapter supports them. */
-    presentation: z.record(z.string(), z.unknown()).default({}),
-    /** How the master is recorded; OBS when absent. */
-    recorder: recorderSchema.optional(),
-    /** Absent: only a black master fails, and a frozen or silent one warns. */
-    check: videoCheckRulesSchema.optional(),
-  })
-  .superRefine((preset, ctx) => {
-    const { timeScale, camera } = preset.presentation;
-    if (timeScale !== undefined && (typeof timeScale !== "number" || !Number.isFinite(timeScale) || timeScale < 0.1 || timeScale > 4)) {
-      ctx.addIssue({ code: "custom", path: ["presentation", "timeScale"], message: "use a number from 0.1 to 4 (0.5 is half speed)" });
-    }
-    if (camera !== undefined && (typeof camera !== "string" || camera.trim() === "")) {
-      ctx.addIssue({ code: "custom", path: ["presentation", "camera"], message: "use an adapter-defined camera name" });
-    }
-    if ((preset.recorder?.kind === "movie" || preset.recorder?.kind === "window") && preset.scene !== undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["scene"],
-        message: `scene is an OBS setting; a preset with the ${preset.recorder.kind} recorder does not use OBS`,
-      });
-    }
-    const seen = new Set<string>();
-    preset.derivatives.forEach((derivative, index) => {
-      if (seen.has(derivative.role)) {
-        ctx.addIssue({ code: "custom", path: ["derivatives", index, "role"], message: `duplicate role "${derivative.role}"` });
-      }
-      seen.add(derivative.role);
+const presetFieldsSchema = z.strictObject({
+  scene: nonEmpty.optional(),
+  derivatives: z.array(derivativeSchema).default([]),
+  requiredCapabilities: z.array(capabilityNameSchema).default([]),
+  /** Game-side presentation parameters, passed only when the adapter supports them. */
+  presentation: z.record(z.string(), z.unknown()).default({}),
+  /** How the master is recorded; OBS when absent. */
+  recorder: recorderSchema.optional(),
+  /** Absent: only a black master fails, and a frozen or silent one warns. */
+  check: videoCheckRulesSchema.optional(),
+});
+type PresetFields = z.output<typeof presetFieldsSchema>;
+
+/** The settings of a preset that depend on each other. */
+function refinePreset(preset: PresetFields, ctx: z.RefinementCtx<PresetFields>): void {
+  const timeScale: unknown = preset.presentation["timeScale"];
+  const camera: unknown = preset.presentation["camera"];
+  if (timeScale !== undefined && (typeof timeScale !== "number" || !Number.isFinite(timeScale) || timeScale < 0.1 || timeScale > 4)) {
+    ctx.addIssue({ code: "custom", path: ["presentation", "timeScale"], message: "use a number from 0.1 to 4 (0.5 is half speed)" });
+  }
+  if (camera !== undefined && (typeof camera !== "string" || camera.trim() === "")) {
+    ctx.addIssue({ code: "custom", path: ["presentation", "camera"], message: "use an adapter-defined camera name" });
+  }
+  if ((preset.recorder?.kind === "movie" || preset.recorder?.kind === "window") && preset.scene !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["scene"],
+      message: `scene is an OBS setting; a preset with the ${preset.recorder.kind} recorder does not use OBS`,
     });
+  }
+  const seen: Set<string> = new Set<string>();
+  preset.derivatives.forEach((derivative: DerivativeSpec, index: number): void => {
+    if (seen.has(derivative.role)) {
+      ctx.addIssue({ code: "custom", path: ["derivatives", index, "role"], message: `duplicate role "${derivative.role}"` });
+    }
+    seen.add(derivative.role);
   });
+}
+
+const presetSchema = presetFieldsSchema.superRefine(refinePreset);
 
 const timeoutsSchema = z.strictObject({
   connectMs: z.int().positive().default(30_000),
@@ -271,60 +288,71 @@ const timeoutsSchema = z.strictObject({
 export const DEFAULT_LIVENESS_MS: 6000 = 6_000;
 export const DEFAULT_MOVIE_LIVENESS_MS: 300000 = 300_000;
 
-export const configSchema = z
-  .strictObject({
-    schemaVersion: z.literal(CONFIG_SCHEMA_VERSION),
-    project: z.strictObject({ id: idSchema, name: nonEmpty }),
-    game: gameSchema,
-    adapter: adapterSchema,
-    workspace: workspaceSchema.default({}),
-    obs: obsSchema.optional(),
-    tools: toolsSchema.default({}),
-    presets: z.record(idSchema, presetSchema).default({}),
-    /**
-     * Named game launch overrides, selected with `--build <name>`. Each `game`
-     * field replaces the base's; `env` is merged over `game.env`.
-     */
-    builds: z.record(idSchema, z.strictObject({ game: gameOverrideSchema.default({}), env: envSchema.optional() })).default({}),
-    defaultPreset: idSchema.optional(),
-    timeouts: timeoutsSchema.prefault({}),
-  })
-  .superRefine((config, ctx) => {
-    if (config.defaultPreset !== undefined && !(config.defaultPreset in config.presets)) {
-      ctx.addIssue({ code: "custom", path: ["defaultPreset"], message: `preset "${config.defaultPreset}" is not defined` });
-    }
-    if (BASE_BUILD in config.builds) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["builds", BASE_BUILD],
-        message: `"${BASE_BUILD}" is reserved for the base game and cannot name a build`,
-      });
-    }
-  });
+const configFieldsSchema = z.strictObject({
+  schemaVersion: z.literal(CONFIG_SCHEMA_VERSION),
+  project: z.strictObject({ id: idSchema, name: nonEmpty }),
+  game: gameSchema,
+  adapter: adapterSchema,
+  workspace: workspaceSchema.default({}),
+  obs: obsSchema.optional(),
+  tools: toolsSchema.default({}),
+  presets: z.record(idSchema, presetSchema).default({}),
+  /**
+   * Named game launch overrides, selected with `--build <name>`. Each `game`
+   * field replaces the base's; `env` is merged over `game.env`.
+   */
+  builds: z.record(idSchema, z.strictObject({ game: gameOverrideSchema.default({}), env: envSchema.optional() })).default({}),
+  defaultPreset: idSchema.optional(),
+  timeouts: timeoutsSchema.prefault({}),
+});
+type ConfigFields = z.output<typeof configFieldsSchema>;
+
+/** The names a configuration uses must be defined, and none may be reserved. */
+function refineConfig(config: ConfigFields, ctx: z.RefinementCtx<ConfigFields>): void {
+  if (config.defaultPreset !== undefined && !(config.defaultPreset in config.presets)) {
+    ctx.addIssue({ code: "custom", path: ["defaultPreset"], message: `preset "${config.defaultPreset}" is not defined` });
+  }
+  if (BASE_BUILD in config.builds) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["builds", BASE_BUILD],
+      message: `"${BASE_BUILD}" is reserved for the base game and cannot name a build`,
+    });
+  }
+}
+
+export const configSchema = configFieldsSchema.superRefine(refineConfig);
 
 export type CappyConfig = z.output<typeof configSchema>;
 export type CappyConfigInput = z.input<typeof configSchema>;
 export type CapturePreset = CappyConfig["presets"][string];
-export type DerivativeSpec = CapturePreset["derivatives"][number];
+type BuildOverride = CappyConfig["builds"][string];
 
-export interface ConfigIssue {
+export type ConfigIssue = {
   /** Dotted path to the offending field, such as `adapter.port`. */
   readonly path: string;
   readonly message: string;
-}
+};
 
-export interface LoadedConfig {
+export type LoadedConfig = {
   readonly config: CappyConfig;
   readonly configPath: string;
   readonly projectDir: string;
-}
+};
+
+type LoadConfigOptions = {
+  readonly projectDir: string;
+  readonly configPath?: string;
+};
 
 function formatPath(segments: readonly PropertyKey[]): string {
   if (segments.length === 0) {
     return "(root)";
   }
   return segments
-    .map((segment, index) => (typeof segment === "number" ? `[${segment}]` : `${index === 0 ? "" : "."}${String(segment)}`))
+    .map((segment: PropertyKey, index: number): string =>
+      typeof segment === "number" ? `[${segment}]` : `${index === 0 ? "" : "."}${String(segment)}`,
+    )
     .join("");
 }
 
@@ -337,7 +365,7 @@ export function selectBuild(config: CappyConfig, name: string | undefined): Resu
   if (name === undefined || name === BASE_BUILD) {
     return ok(config);
   }
-  const build = config.builds[name];
+  const build: BuildOverride | undefined = config.builds[name];
   if (build === undefined) {
     return err(
       cappyError("BUILD_NOT_FOUND", `build "${name}" is not defined in builds`, "config.build", {
@@ -347,7 +375,16 @@ export function selectBuild(config: CappyConfig, name: string | undefined): Resu
     );
   }
   const env: Record<string, string> | undefined = build.env === undefined ? config.game.env : { ...config.game.env, ...build.env };
-  return ok({ ...config, game: { ...config.game, ...build.game, ...(env === undefined ? {} : { env }) } });
+  return ok({
+    ...config,
+    game: {
+      ...config.game,
+      command: build.game.command ?? config.game.command,
+      args: build.game.args ?? config.game.args,
+      ...(build.game.cwd === undefined ? {} : { cwd: build.game.cwd }),
+      ...(env === undefined ? {} : { env }),
+    },
+  });
 }
 
 /** The recorder a preset uses: OBS unless it names another. */
@@ -375,7 +412,7 @@ export type MovieLaunch = {
 };
 
 function usesMovieToken(arg: string): boolean {
-  return MOVIE_TOKENS.some((token) => arg.includes(token));
+  return MOVIE_TOKENS.some((token: string): boolean => arg.includes(token));
 }
 
 /**
@@ -404,7 +441,7 @@ export function gameArguments(game: CappyConfig["game"], movie?: MovieLaunch): R
     separator === -1
       ? [...game.args, ...movie.launchArgs]
       : [...game.args.slice(0, separator), ...movie.launchArgs, ...game.args.slice(separator)];
-  if (!template.some((arg: string) => arg.includes("{movieFile}") || arg.includes("{movieDir}"))) {
+  if (!template.some((arg: string): boolean => arg.includes("{movieFile}") || arg.includes("{movieDir}"))) {
     return err(
       cappyError(
         "CONFIG_INVALID",
@@ -418,19 +455,19 @@ export function gameArguments(game: CappyConfig["game"], movie?: MovieLaunch): R
     );
   }
   return ok(
-    template.map((arg: string) =>
+    template.map((arg: string): string =>
       arg.replaceAll("{movieFile}", movie.movieFile).replaceAll("{movieDir}", movie.movieDir).replaceAll("{fps}", String(movie.fps)),
     ),
   );
 }
 
 /** Validate an already-parsed configuration object. */
-export function parseConfig(raw: unknown, source = CONFIG_FILENAME): Result<CappyConfig> {
-  const parsed = configSchema.safeParse(raw);
+export function parseConfig(raw: unknown, source: string = CONFIG_FILENAME): Result<CappyConfig> {
+  const parsed: z.ZodSafeParseResult<CappyConfig> = configSchema.safeParse(raw);
   if (parsed.success) {
     return ok(parsed.data);
   }
-  const issues: ConfigIssue[] = parsed.error.issues.map((issue) => ({
+  const issues: ConfigIssue[] = parsed.error.issues.map((issue: z.core.$ZodIssue): ConfigIssue => ({
     path: formatPath(issue.path),
     message: issue.message,
   }));
@@ -446,15 +483,15 @@ export function parseConfig(raw: unknown, source = CONFIG_FILENAME): Result<Capp
  * Read and validate `cappy.config.json` from a project directory, or from an
  * explicit file path.
  */
-export async function loadConfig(options: { projectDir: string; configPath?: string }): Promise<Result<LoadedConfig>> {
-  const projectDir = path.resolve(options.projectDir);
-  const configPath = path.resolve(projectDir, options.configPath ?? CONFIG_FILENAME);
+export async function loadConfig(options: LoadConfigOptions): Promise<Result<LoadedConfig>> {
+  const projectDir: string = path.resolve(options.projectDir);
+  const configPath: string = path.resolve(projectDir, options.configPath ?? CONFIG_FILENAME);
 
   let text: string;
   try {
     text = await readFile(configPath, "utf8");
   } catch (cause) {
-    const code = (cause as NodeJS.ErrnoException).code;
+    const code: string | undefined = errorCode(cause);
     const error: CappyError =
       code === "ENOENT"
         ? cappyError("CONFIG_NOT_FOUND", `no Cappy configuration at ${configPath}`, "config.load", {
@@ -473,13 +510,13 @@ export async function loadConfig(options: { projectDir: string; configPath?: str
   } catch (cause) {
     return err(
       cappyError("CONFIG_PARSE_ERROR", `${configPath} is not valid JSON`, "config.load", {
-        details: { configPath, cause: (cause as Error).message },
+        details: { configPath, cause: cause instanceof Error ? cause.message : String(cause) },
         retryable: false,
       }),
     );
   }
 
-  const parsed = parseConfig(raw, configPath);
+  const parsed: Result<CappyConfig> = parseConfig(raw, configPath);
   if (!parsed.ok) {
     return parsed;
   }
