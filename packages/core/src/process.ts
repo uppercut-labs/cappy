@@ -143,6 +143,7 @@ function watchExit(): void {
   if (!isWindows) {
     process.on("SIGINT", onStopSignal);
     process.on("SIGTERM", onStopSignal);
+    process.on("SIGHUP", onStopSignal);
   }
 }
 
@@ -150,6 +151,7 @@ function stopWatchingExit(): void {
   process.off("exit", endUnfinished);
   process.off("SIGINT", onStopSignal);
   process.off("SIGTERM", onStopSignal);
+  process.off("SIGHUP", onStopSignal);
 }
 
 /**
