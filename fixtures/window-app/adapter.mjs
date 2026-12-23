@@ -11,6 +11,8 @@ import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { runAdapter } from "@uppercut-labs/cappy-adapter";
 
+/** @import { Operation, OperationContext, OperationResult, ScenarioRequest } from "@uppercut-labs/cappy-adapter" */
+
 const FLASH_AFTER_MS = 1_500;
 
 const application = process.argv[2];
@@ -19,6 +21,22 @@ if (application === undefined) {
   process.exit(2);
 }
 const app = spawn(application, [], { stdio: ["pipe", "ignore", "inherit"] });
+
+/** @param {ScenarioRequest} request @returns {Operation} */
+function prepareScenario({ parameters }) {
+  return {
+    /** @param {OperationContext} context @returns {Promise<OperationResult>} */
+    async start(context) {
+      const started = performance.now();
+      context.started();
+      await delay(FLASH_AFTER_MS);
+      app.stdin.write(parameters["quit"] === true ? "quit\n" : "flash\n");
+      context.event("FLASH", performance.now() - started);
+      await delay(Number(parameters["seconds"]) * 1000 - FLASH_AFTER_MS);
+      return { result: {} };
+    },
+  };
+}
 
 const exitCode = await runAdapter({
   adapter: { name: "cappy-window-fixture", version: "1.0.0" },
@@ -36,21 +54,7 @@ const exitCode = await runAdapter({
       requiredCapabilities: ["scenarios"],
     },
   ],
-  handler: {
-    prepareScenario({ parameters }) {
-      return {
-        async start(context) {
-          const started = performance.now();
-          context.started();
-          await delay(FLASH_AFTER_MS);
-          app.stdin.write(parameters["quit"] === true ? "quit\n" : "flash\n");
-          context.event("FLASH", performance.now() - started);
-          await delay(Number(parameters["seconds"]) * 1000 - FLASH_AFTER_MS);
-          return { result: {} };
-        },
-      };
-    },
-  },
+  handler: { prepareScenario },
 });
 app.stdin.end();
 process.exit(exitCode);

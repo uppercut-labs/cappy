@@ -1,42 +1,54 @@
 import { createHash, randomUUID } from "node:crypto";
 import { type CappyError, type Result, cappyError, err, ok } from "@uppercut-labs/cappy-internal-core";
-import WebSocket from "ws";
+import WebSocket, { type RawData } from "ws";
+import { z } from "zod";
+import { isRecord } from "./guards.js";
 
 /*
  * Minimal OBS WebSocket v5 client. It sends whatever request it is given; the
  * recorder decides which requests a capture may send (ADR-011, ADR-035).
  */
 
-export const OBS_RPC_VERSION = 1;
+export const OBS_RPC_VERSION = 1 as const;
 
 /** OBS WebSocket opcodes. */
 const Op = { Hello: 0, Identify: 1, Identified: 2, Event: 5, Request: 6, RequestResponse: 7 } as const;
 
 /** Event subscription bit for output (recording) events. */
-export const OBS_EVENTS_OUTPUTS = 1 << 6;
+export const OBS_EVENTS_OUTPUTS: number = 1 << 6;
 
-const CLOSE_AUTHENTICATION_FAILED = 4009;
-const CLOSE_UNSUPPORTED_RPC_VERSION = 4010;
+const CLOSE_AUTHENTICATION_FAILED: number = 4009;
+const CLOSE_UNSUPPORTED_RPC_VERSION: number = 4010;
 
-export interface ObsConnectOptions {
+export type ObsConnectOptions = {
   readonly url: string;
   /** Resolved from the environment by the caller; never logged or returned. */
   readonly password?: string;
   readonly timeoutMs: number;
   readonly eventSubscriptions?: number;
-}
+};
 
-export interface ObsEvent {
+export type ObsEvent = {
   readonly eventType: string;
   readonly eventData?: Record<string, unknown>;
-}
+};
 
-interface Frame {
-  op: number;
-  d: Record<string, unknown>;
-}
+/** Every obs-websocket message: an opcode and its data. */
+const frameSchema = z.object({ op: z.number(), d: z.record(z.string(), z.unknown()) });
+type Frame = z.output<typeof frameSchema>;
 
-const OPERATION = "obs";
+/** The challenge in Hello. One Cappy cannot read still means a password is required. */
+const authenticationSchema = z.object({ challenge: z.string().catch(""), salt: z.string().catch("") }).catch({ challenge: "", salt: "" });
+type Authentication = z.output<typeof authenticationSchema>;
+
+const OPERATION: string = "obs";
+
+/** The frame a message holds, or undefined for JSON that is not one. Throws for text that is not JSON. */
+function parseFrame(text: string): Frame | undefined {
+  const raw: unknown = JSON.parse(text);
+  const parsed = frameSchema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
 
 function obsError(
   code: "OBS_UNREACHABLE" | "OBS_AUTH_FAILED" | "OBS_REQUEST_FAILED",
@@ -51,7 +63,7 @@ function obsError(
 
 /** OBS v5 authentication string: base64(sha256(base64(sha256(password + salt)) + challenge)). */
 export function obsAuthentication(password: string, salt: string, challenge: string): string {
-  const secret = createHash("sha256")
+  const secret: string = createHash("sha256")
     .update(password + salt)
     .digest("base64");
   return createHash("sha256")
@@ -66,18 +78,18 @@ export function unansweredRequest(error: CappyError): string | undefined {
 }
 
 export class ObsClient {
-  private readonly pending = new Map<string, (frame: Frame["d"]) => void>();
-  private readonly listeners = new Set<(event: ObsEvent) => void>();
+  private readonly pending: Map<string, (frame: Frame["d"]) => void> = new Map();
+  private readonly listeners: Set<(event: ObsEvent) => void> = new Set();
   private closeReason: CappyError | undefined;
-  private readonly closeWaiters = new Set<(reason: CappyError) => void>();
+  private readonly closeWaiters: Set<(reason: CappyError) => void> = new Set();
 
   private constructor(
     private readonly socket: WebSocket,
     readonly obsWebSocketVersion: string,
     readonly rpcVersion: number,
   ) {
-    socket.on("message", (data) => this.receive(data.toString()));
-    socket.on("close", (code) => {
+    socket.on("message", (data: RawData): void => this.receive(data.toString()));
+    socket.on("close", (code: number): void => {
       this.closeReason = obsError("OBS_UNREACHABLE", `OBS closed the connection (${code})`, { closeCode: code });
       for (const waiter of this.closeWaiters) {
         waiter(this.closeReason);
@@ -91,14 +103,17 @@ export class ObsClient {
 
   /** Connect and identify, authenticating when OBS requires it. */
   static async connect(options: ObsConnectOptions): Promise<Result<ObsClient>> {
-    const socket = new WebSocket(options.url, "obswebsocket.json");
+    const socket: WebSocket = new WebSocket(options.url, "obswebsocket.json");
     // Errors are always followed by "close"; an unhandled "error" would crash.
-    socket.on("error", () => undefined);
+    socket.on("error", (): undefined => undefined);
     const frames: Frame[] = [];
     let wake: (() => void) | undefined;
-    socket.on("message", (data) => {
+    socket.on("message", (data: RawData): void => {
       try {
-        frames.push(JSON.parse(data.toString()) as Frame);
+        const frame: Frame | undefined = parseFrame(data.toString());
+        if (frame !== undefined) {
+          frames.push(frame);
+        }
       } catch {
         // Ignored: a non-JSON frame fails the handshake below by timing out.
       }
@@ -106,29 +121,29 @@ export class ObsClient {
     });
 
     let closeCode: number | undefined;
-    const closed = new Promise<void>((resolve) => {
-      socket.once("close", (code) => {
+    const closed: Promise<void> = new Promise<void>((resolve: () => void): void => {
+      socket.once("close", (code: number): void => {
         closeCode = code;
         resolve();
       });
     });
-    const deadline = Date.now() + options.timeoutMs;
+    const deadline: number = Date.now() + options.timeoutMs;
     const nextFrame = async (op: number): Promise<Frame | undefined> => {
       for (;;) {
-        const index = frames.findIndex((frame) => frame.op === op);
+        const index: number = frames.findIndex((frame: Frame): boolean => frame.op === op);
         if (index >= 0) {
           return frames.splice(index, 1)[0];
         }
-        const remaining = deadline - Date.now();
+        const remaining: number = deadline - Date.now();
         if (remaining <= 0 || closeCode !== undefined || socket.readyState >= WebSocket.CLOSING) {
           return undefined;
         }
         await Promise.race([
-          new Promise<void>((resolve) => {
+          new Promise<void>((resolve: () => void): void => {
             wake = resolve;
           }),
           closed,
-          new Promise<void>((resolve) => setTimeout(resolve, remaining).unref()),
+          new Promise<void>((resolve: () => void): NodeJS.Timeout => setTimeout(resolve, remaining).unref()),
         ]);
       }
     };
@@ -138,13 +153,14 @@ export class ObsClient {
       return err(error);
     };
 
-    const hello = await nextFrame(Op.Hello);
+    const hello: Frame | undefined = await nextFrame(Op.Hello);
     if (hello === undefined) {
       return fail(
         obsError("OBS_UNREACHABLE", `OBS WebSocket is not reachable at ${options.url}`, { url: options.url, timeoutMs: options.timeoutMs }),
       );
     }
-    const auth = hello.d["authentication"] as { challenge: string; salt: string } | undefined;
+    const offered: unknown = hello.d["authentication"];
+    const auth: Authentication | undefined = offered === undefined ? undefined : authenticationSchema.parse(offered);
     if (auth !== undefined && (options.password === undefined || options.password === "")) {
       return fail(
         obsError("OBS_AUTH_FAILED", "OBS requires a password; set obs.passwordEnv and export that variable", { url: options.url }),
@@ -162,7 +178,7 @@ export class ObsClient {
         },
       }),
     );
-    const identified = await nextFrame(Op.Identified);
+    const identified: Frame | undefined = await nextFrame(Op.Identified);
     if (identified === undefined) {
       if (closeCode === CLOSE_AUTHENTICATION_FAILED) {
         return fail(obsError("OBS_AUTH_FAILED", "OBS rejected the WebSocket password", { url: options.url }));
@@ -173,7 +189,7 @@ export class ObsClient {
       return fail(obsError("OBS_UNREACHABLE", "OBS did not complete identification", { url: options.url, closeCode }));
     }
     socket.removeAllListeners("message");
-    const client = new ObsClient(
+    const client: ObsClient = new ObsClient(
       socket,
       String(hello.d["obsWebSocketVersion"] ?? "unknown"),
       Number(identified.d["negotiatedRpcVersion"] ?? OBS_RPC_VERSION),
@@ -186,21 +202,21 @@ export class ObsClient {
   }
 
   /** Send a request and wait for its response. */
-  async request<T extends Record<string, unknown> = Record<string, unknown>>(
+  async request(
     requestType: string,
     requestData?: Readonly<Record<string, unknown>>,
-    timeoutMs = 10_000,
-  ): Promise<Result<T>> {
+    timeoutMs: number = 10_000,
+  ): Promise<Result<unknown>> {
     if (this.closeReason !== undefined) {
       return err(this.closeReason);
     }
-    const requestId = randomUUID();
-    const response = new Promise<Frame["d"] | undefined>((resolve) => {
-      const timer = setTimeout(() => {
+    const requestId: string = randomUUID();
+    const response: Promise<Frame["d"] | undefined> = new Promise((resolve: (d: Frame["d"] | undefined) => void): void => {
+      const timer: NodeJS.Timeout = setTimeout((): void => {
         this.pending.delete(requestId);
         resolve(undefined);
       }, timeoutMs);
-      this.pending.set(requestId, (d) => {
+      this.pending.set(requestId, (d: Frame["d"]): void => {
         clearTimeout(timer);
         resolve(d);
       });
@@ -208,27 +224,28 @@ export class ObsClient {
     this.socket.send(
       JSON.stringify({ op: Op.Request, d: { requestType, requestId, ...(requestData === undefined ? {} : { requestData }) } }),
     );
-    const d = await response;
+    const d: Frame["d"] | undefined = await response;
     if (d === undefined) {
       return err(
         obsError("OBS_REQUEST_FAILED", `OBS did not answer ${requestType} within ${timeoutMs} ms`, { requestType, timedOut: true }),
       );
     }
-    const status = d["requestStatus"] as { result: boolean; code: number; comment?: string } | undefined;
-    if (status?.result !== true) {
+    const status: Record<string, unknown> = isRecord(d["requestStatus"]) ? d["requestStatus"] : {};
+    if (status["result"] !== true) {
+      const comment: unknown = status["comment"];
       return err(
-        obsError("OBS_REQUEST_FAILED", `OBS ${requestType} failed${status?.comment === undefined ? "" : `: ${status.comment}`}`, {
+        obsError("OBS_REQUEST_FAILED", `OBS ${requestType} failed${comment === undefined ? "" : `: ${String(comment)}`}`, {
           requestType,
-          obsCode: status?.code,
+          obsCode: status["code"],
         }),
       );
     }
-    return ok((d["responseData"] ?? {}) as T);
+    return ok(d["responseData"] ?? {});
   }
 
   onEvent(listener: (event: ObsEvent) => void): () => void {
     this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
+    return (): boolean => this.listeners.delete(listener);
   }
 
   /** Resolves when the OBS connection drops. */
@@ -236,7 +253,7 @@ export class ObsClient {
     if (this.closeReason !== undefined) {
       return Promise.resolve(this.closeReason);
     }
-    return new Promise((resolve) => this.closeWaiters.add(resolve));
+    return new Promise((resolve: (reason: CappyError) => void): unknown => this.closeWaiters.add(resolve));
   }
 
   close(): void {
@@ -245,7 +262,10 @@ export class ObsClient {
 
   private receive(text: string): void {
     try {
-      this.dispatch(JSON.parse(text) as Frame);
+      const frame: Frame | undefined = parseFrame(text);
+      if (frame !== undefined) {
+        this.dispatch(frame);
+      }
     } catch {
       // Non-JSON frames are not part of the OBS protocol; ignore them.
     }
@@ -253,16 +273,14 @@ export class ObsClient {
 
   private dispatch(frame: Frame): void {
     if (frame.op === Op.RequestResponse) {
-      const resolve = this.pending.get(String(frame.d["requestId"]));
+      const resolve: ((d: Frame["d"]) => void) | undefined = this.pending.get(String(frame.d["requestId"]));
       if (resolve !== undefined) {
         this.pending.delete(String(frame.d["requestId"]));
         resolve(frame.d);
       }
     } else if (frame.op === Op.Event) {
-      const event: ObsEvent = {
-        eventType: String(frame.d["eventType"]),
-        ...(frame.d["eventData"] === undefined ? {} : { eventData: frame.d["eventData"] as Record<string, unknown> }),
-      };
+      const data: unknown = frame.d["eventData"];
+      const event: ObsEvent = { eventType: String(frame.d["eventType"]), ...(isRecord(data) ? { eventData: data } : {}) };
       for (const listener of this.listeners) {
         listener(event);
       }

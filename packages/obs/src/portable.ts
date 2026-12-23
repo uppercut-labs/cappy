@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
+import { type AddressInfo, type Server, createServer } from "node:net";
 import path from "node:path";
 import {
   type CappyError,
@@ -205,7 +205,7 @@ async function answers(port: number, password: string): Promise<Result<void>> {
   if (!connected.ok) {
     return connected;
   }
-  const scenes = await connected.value.request("GetSceneList", undefined, ATTEMPT_TIMEOUT_MS);
+  const scenes: Result<unknown> = await connected.value.request("GetSceneList", undefined, ATTEMPT_TIMEOUT_MS);
   connected.value.close();
   if (!scenes.ok) {
     return scenes;
@@ -258,11 +258,11 @@ export async function portableObsInUse(host: PortableObsHost, options: { readonl
 }
 
 function freePort(): Promise<number> {
-  return new Promise<number>((resolve, reject) => {
-    const server = createServer();
+  return new Promise<number>((resolve: (port: number) => void, reject: (cause: Error) => void): void => {
+    const server: Server = createServer();
     server.once("error", reject);
     server.listen(0, "127.0.0.1", (): void => {
-      const address = server.address();
+      const address: AddressInfo | string | null = server.address();
       const port: number = typeof address === "object" && address !== null ? address.port : 0;
       server.close((): void => resolve(port));
     });
@@ -342,14 +342,14 @@ async function waitUntilReady(
         return answer;
       }
       hasSettled = true;
-      await new Promise<void>((resolve) => setTimeout(resolve, settleMs));
+      await new Promise<void>((resolve: () => void): NodeJS.Timeout => setTimeout(resolve, settleMs));
       continue;
     }
     if (Date.now() >= deadline) {
       const message: string = `the portable OBS did not load its scenes within ${timeoutMs} ms; it may be waiting on a dialog. Its log says how far it got`;
       return err(startFailure(message, { timeoutMs, cause: answer.error.message, log: await newestLog(directory) }));
     }
-    await new Promise<void>((resolve) => setTimeout(resolve, START_POLL_MS));
+    await new Promise<void>((resolve: () => void): NodeJS.Timeout => setTimeout(resolve, START_POLL_MS));
   }
 }
 
@@ -373,7 +373,7 @@ export async function startPortableObs(host: PortableObsHost, options: StartOpti
     );
   }
 
-  const { directory } = state;
+  const { directory }: { readonly directory: string } = state;
   const claim: Instance = {
     ownerPid: process.pid,
     port: await freePort(),

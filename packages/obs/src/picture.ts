@@ -5,7 +5,7 @@
 
 /** Screenshot size: small enough to sample often, large enough to keep small details. */
 export const SAMPLE_SIZE = { imageWidth: 160, imageHeight: 90 } as const;
-export const SAMPLE_FORMAT = "bmp";
+export const SAMPLE_FORMAT = "bmp" as const;
 
 /** A channel value up to this is black: video black is 16 when read as full range. */
 const BLACK_LEVEL: number = 16;
