@@ -123,13 +123,16 @@ export async function inspectFrames(range: FrameRange): Promise<Result<{ width: 
 }
 
 const BLANK_SIZE = { width: 64, height: 36 } as const;
-/** A frame whose small greyscale thumbnail varies less than this (standard deviation, 0-255) is blank. */
-export const BLANK_DEVIATION = 2 as const;
+/**
+ * A frame is blank when the lightest and darkest pixels of its small greyscale thumbnail differ by less than this
+ * (0-255). An average over the thumbnail would miss a character that is small in a flat picture.
+ */
+export const BLANK_SPREAD = 4 as const;
 /** How many frames, spread evenly from first to last, the blank check samples. */
 export const BLANK_SAMPLES = 5 as const;
 
-/** Standard deviation of a frame's 64x36 greyscale thumbnail, read through a scratch file. */
-async function frameDeviation(ffmpeg: string, file: string, scratchFile: string, timeoutMs: number): Promise<Result<number>> {
+/** Lightest minus darkest pixel of a frame's 64x36 greyscale thumbnail, read through a scratch file. */
+async function frameSpread(ffmpeg: string, file: string, scratchFile: string, timeoutMs: number): Promise<Result<number>> {
   const run: RunResult = await runProcess(
     ffmpeg,
     [
@@ -159,9 +162,7 @@ async function frameDeviation(ffmpeg: string, file: string, scratchFile: string,
         }),
       );
     }
-    const mean: number = pixels.reduce((sum: number, value: number): number => sum + value, 0) / pixels.length;
-    const variance: number = pixels.reduce((sum: number, value: number): number => sum + (value - mean) ** 2, 0) / pixels.length;
-    return ok(Math.sqrt(variance));
+    return ok(Math.max(...pixels) - Math.min(...pixels));
   } finally {
     await unlink(scratchFile).catch((): undefined => undefined);
   }
@@ -188,16 +189,16 @@ export async function checkFramesNotBlank(ffmpeg: string, range: FrameRange, tim
   const blank: number[] = [];
   const sampled: number[] = sampleFrames(range.start, range.count);
   for (const index of sampled) {
-    const deviation: Result<number> = await frameDeviation(
+    const spread: Result<number> = await frameSpread(
       ffmpeg,
       path.join(range.directory, movieFrameName(index)),
       path.join(range.directory, `.blank-${index}.gray`),
       timeoutMs,
     );
-    if (deviation.kind === "failed") {
-      return deviation;
+    if (spread.kind === "failed") {
+      return spread;
     }
-    if (deviation.value < BLANK_DEVIATION) {
+    if (spread.value < BLANK_SPREAD) {
       blank.push(index);
     }
   }
