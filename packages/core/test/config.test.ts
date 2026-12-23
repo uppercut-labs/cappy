@@ -372,6 +372,31 @@ describe("cappy.config.example.json", () => {
   });
 });
 
+describe("names every object has", () => {
+  // Every JavaScript object has these properties, so a lookup alone finds them.
+  it("does not take one for a defined preset or build", () => {
+    const name: string = "constructor";
+    expect(parseConfig({ ...minimal, defaultPreset: name })).toMatchObject({
+      kind: "failed",
+      error: { code: "CONFIG_INVALID", details: { issues: [{ path: "defaultPreset", message: `preset "${name}" is not defined` }] } },
+    });
+    const config = parseConfig(minimal);
+    if (config.kind === "failed") throw new Error(config.error.message);
+    expect(selectBuild(config.value, name)).toMatchObject({ kind: "failed", error: { code: "BUILD_NOT_FOUND" } });
+  });
+
+  it("still finds a preset or build that has such a name", () => {
+    const config = parseConfig({
+      ...minimal,
+      presets: { constructor: {} },
+      defaultPreset: "constructor",
+      builds: { constructor: { game: { command: "other" } } },
+    });
+    if (config.kind === "failed") throw new Error(JSON.stringify(config.error.details));
+    expect(selectBuild(config.value, "constructor")).toMatchObject({ kind: "succeeded", value: { game: { command: "other" } } });
+  });
+});
+
 describe("preset check", () => {
   const checkOf = (check: unknown) => {
     const result = parseConfig({ ...minimal, presets: { a: check === undefined ? {} : { check } } });

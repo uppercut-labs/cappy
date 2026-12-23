@@ -309,10 +309,10 @@ type ConfigFields = z.output<typeof configFieldsSchema>;
 
 /** The names a configuration uses must be defined, and none may be reserved. */
 function refineConfig(config: ConfigFields, ctx: z.RefinementCtx<ConfigFields>): void {
-  if (config.defaultPreset !== undefined && !(config.defaultPreset in config.presets)) {
+  if (config.defaultPreset !== undefined && !Object.hasOwn(config.presets, config.defaultPreset)) {
     ctx.addIssue({ code: "custom", path: ["defaultPreset"], message: `preset "${config.defaultPreset}" is not defined` });
   }
-  if (BASE_BUILD in config.builds) {
+  if (Object.hasOwn(config.builds, BASE_BUILD)) {
     ctx.addIssue({
       code: "custom",
       path: ["builds", BASE_BUILD],
@@ -365,7 +365,8 @@ export function selectBuild(config: CappyConfig, name: string | undefined): Resu
   if (name === undefined || name === BASE_BUILD) {
     return ok(config);
   }
-  const build: BuildOverride | undefined = config.builds[name];
+  // Only names the configuration gives: every object also has a "constructor".
+  const build: BuildOverride | undefined = Object.hasOwn(config.builds, name) ? config.builds[name] : undefined;
   if (build === undefined) {
     return err(
       cappyError("BUILD_NOT_FOUND", `build "${name}" is not defined in builds`, "config.build", {
