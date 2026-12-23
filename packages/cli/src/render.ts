@@ -1,5 +1,13 @@
 import type { ComparisonScores } from "@uppercut-labs/cappy-internal-media";
-import type { Artifact, CappyError, CommandResult, GateName, Session, TimelineDiffEntry } from "@uppercut-labs/cappy-internal-core";
+import {
+  type Artifact,
+  type CappyError,
+  type CommandResult,
+  type GateName,
+  type Session,
+  type TimelineDiffEntry,
+  isRecord,
+} from "@uppercut-labs/cappy-internal-core";
 import type { BatchReport } from "./commands/batch.js";
 import type { CleanReport } from "./commands/clean.js";
 import type { CompareBuildsReport } from "./commands/compare-builds.js";
@@ -13,10 +21,9 @@ import type { ScenariosReport } from "./commands/scenarios.js";
 
 /** Plain-text renderers for human mode. No ANSI styling is ever emitted. */
 
-/** A field of an entry in an error's details. Long lists end with a text entry, which has no fields. */
-function detailField(entry: unknown, name: string): string {
-  const fields: Readonly<Record<string, unknown>> = typeof entry === "object" && entry !== null ? { ...entry } : {};
-  return String(fields[name]);
+/** One configuration problem. A long list ends with a text entry that says how many more there are. */
+function issueLine(entry: unknown): string {
+  return isRecord(entry) ? `${String(entry["path"])}: ${String(entry["message"])}` : String(entry);
 }
 
 export function renderError(error: CappyError): string {
@@ -24,7 +31,7 @@ export function renderError(error: CappyError): string {
   for (const [key, value] of Object.entries(error.details ?? {})) {
     if (key === "issues" && Array.isArray(value)) {
       for (const issue of value) {
-        lines.push(`  ${detailField(issue, "path")}: ${detailField(issue, "message")}`);
+        lines.push(`  ${issueLine(issue)}`);
       }
     } else if (value !== undefined && value !== "") {
       lines.push(`  ${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`);

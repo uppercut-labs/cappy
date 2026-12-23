@@ -33,6 +33,13 @@ describe("resolveScenarioParameters", () => {
     ]);
   });
 
+  it("does not take a property every object has for a parameter", () => {
+    expect(resolveScenarioParameters(scenario, ["arena=cave", "constructor=1"])).toMatchObject({
+      kind: "failed",
+      error: { details: { problems: ['unknown parameter "constructor"'] } },
+    });
+  });
+
   it("rejects values outside an enum and non-integer integers", () => {
     expect(resolveScenarioParameters(scenario, ["arena=moon"]).kind).toBe("failed");
     expect(resolveScenarioParameters(scenario, ["arena=cave", "difficulty=1.5"]).kind).toBe("failed");

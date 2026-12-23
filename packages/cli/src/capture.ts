@@ -48,7 +48,7 @@ export function selectPreset(config: CappyConfig, requested: string | undefined)
   if (name === undefined) {
     return ok({ name: "default", preset: { derivatives: [], requiredCapabilities: [], presentation: {} } });
   }
-  const preset: CapturePreset | undefined = config.presets[name];
+  const preset: CapturePreset | undefined = Object.hasOwn(config.presets, name) ? config.presets[name] : undefined;
   if (preset === undefined) {
     return err(
       cappyError("PRESET_NOT_FOUND", `capture preset "${name}" is not defined`, "capture", {

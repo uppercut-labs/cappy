@@ -208,7 +208,7 @@ export async function main(argv: readonly string[], io: CliIO): Promise<number> 
       progress: io.writeError,
     });
   }
-  const command: Command | undefined = COMMANDS[name];
+  const command: Command | undefined = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (command === undefined || (positionals.length > 1 && !TAKES_ARGUMENTS.has(name))) {
     const message: string = command === undefined ? `unknown command "${name}"` : `unexpected argument "${positionals[1] ?? ""}"`;
     return emit(commandFailure(name, cappyError("USAGE_INVALID", message, "cli", { details: { hint: "run cappy --help" } })), "");
