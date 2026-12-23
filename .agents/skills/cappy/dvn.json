@@ -7,7 +7,7 @@
     {
       "key": "reference-0",
       "path": "references/configuration.md",
-      "gitBlobSha": "44f49694234d8574069b9b772b9bbb832e7c2f97",
+      "gitBlobSha": "938d11f512df290ccc501de033f86b5777ee68b4",
       "required": "optional"
     },
     {
@@ -25,7 +25,7 @@
     {
       "key": "reference-3",
       "path": "references/troubleshooting.md",
-      "gitBlobSha": "ace58fcda3d3153c570a6e4c798357c90503ccd3",
+      "gitBlobSha": "19c3ddf8a1dbfb0232910570fd65e03482f8f963",
       "required": "optional"
     }
   ],

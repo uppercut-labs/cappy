@@ -120,7 +120,7 @@ What happens:
 
 1. Before launch: the launch arguments are checked and FFmpeg and ffprobe are found. OBS is not used, or needed.
 2. The game starts rendering into the capture's scratch directory. Its adapter must advertise `frame_exact` (`CAPABILITY_MISSING` otherwise; usually the launch arguments did not start offline rendering).
-3. The adapter reports the frame that shows the operation's start, and the first frame after it ends ([protocol](protocol.md#frame-exact-adapters)). Without them, the capture fails with `MOVIE_FRAMES_UNREPORTED`.
+3. The adapter reports the frame that shows the operation's start, and the first frame after it ends ([protocol](protocol.md#frame-exact-adapters)). Without them, the capture fails with `MOVIE_FRAMES_UNREPORTED`. The Godot addon fails the operation with `MOVIE_FRAMES_NOT_DRAWN` when Godot skipped drawing some of its frames, usually because the system hid the game's window ([Movie Maker](../adapters/godot/README.md#movie-maker-frame-exact-capture)).
 4. Cappy closes the game (it gets 30 s to quit and finish its audio), then checks the operation's frames: every one present (`MOVIE_FRAMES_MISSING`), PNGs of one even size (`MOVIE_FRAMES_INVALID`), and not all blank (`MOVIE_FRAMES_BLANK`; five frames from first to last are sampled, and a blank first or last frame only warns, as fades do).
 5. Each frame's decoded pixels (8-bit RGBA) are hashed with SHA-256, in order, into the manifest's `movie.frameHashes`.
 6. The master, `master.mp4`, is H.264 (high profile, yuv420p), tagged bt709, at a constant `fps`, with the trimmed audio as AAC. ffprobe must read back exactly the frames, size, rate, and tags (`MOVIE_ENCODE_FAILED` otherwise). Encodes run under `timeouts.processMs`; raise it for long renders.
