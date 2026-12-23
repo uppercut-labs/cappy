@@ -75,6 +75,8 @@ export type SimulatorOptions = {
   readonly movie?: MovieOptions;
   /** With a movie, leave frame numbers out of started and completed, like an adapter that cannot report them. */
   readonly omitFrames?: boolean;
+  /** Accept every operation and never report it ready or started, like a game that hangs while it prepares. */
+  readonly neverReady?: boolean;
 };
 
 /** JSON-serializable subset of options accepted through CAPPY_SIM_OPTIONS. */
@@ -98,6 +100,10 @@ export type SimulatorProcessOptions = {
   readonly omitFrames?: boolean;
   /** Answer heartbeat pings (default true); false simulates a game that stops responding. */
   readonly respondToPings?: boolean;
+  /** Never report an operation ready or started. */
+  readonly neverReady?: boolean;
+  /** What SIGINT does: end the game (the default), or first report the running operation as failed. */
+  readonly onInterrupt?: "disconnect" | "fail";
 };
 
 export const SIMULATOR_REPLAY_FORMAT = "cappy-sim-replay-v1" as const;
@@ -401,6 +407,15 @@ export class AdapterSimulator {
     this.socket.close();
   }
 
+  /** Report the running operation as failed. */
+  fail(code: string, message: string): void {
+    const operation: ActiveOperation | undefined = this.active;
+    this.clearActive();
+    if (operation !== undefined) {
+      this.send({ type: "failed", op: operation.op, code, message });
+    }
+  }
+
   /** Drop the connection without a close handshake, like a crashed game. */
   crash(): void {
     this.clearActive();
@@ -434,6 +449,9 @@ export class AdapterSimulator {
     }
     const message: ControllerMessage = parsed.message;
     this.received.push(message);
+    if (this.options.neverReady === true && (message.type.startsWith("prepare_") || message.type === "record_start")) {
+      return;
+    }
     switch (message.type) {
       case "ping":
         if (this.options.respondToPings !== false) {

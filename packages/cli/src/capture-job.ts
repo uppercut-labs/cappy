@@ -30,6 +30,7 @@ import {
 import type { CaptureRecorder, CaptureSetup, JobState } from "./capture-setup.js";
 import type { CommandContext, Interrupts } from "./context.js";
 import { type GameSession, launchGame } from "./game.js";
+import { failureOrCancel } from "./interrupts.js";
 import { nextTake, sourceKey, successfulManifests, writeManifest } from "./manifest.js";
 import { MovieCaptureRecording } from "./movie-recording.js";
 import { ObsCaptureRecording } from "./obs-recording.js";
@@ -48,6 +49,8 @@ type OperationSettled = { readonly kind: "settled"; readonly result: Result<Oper
 type CancelRequested = { readonly kind: "cancel" };
 type StopRequested = { readonly kind: "stop" };
 type OperationEnding = OperationSettled | CancelRequested | StopRequested | RecordingFailed;
+
+const CANCELLED: string = "capture cancelled by the developer";
 
 function parseTake(value: unknown): Result<number | undefined> {
   if (value === undefined) {
@@ -117,7 +120,7 @@ async function endOperation(operation: AdapterOperation, ending: OperationEnding
     case "settled":
       return ending.result;
     case "cancel":
-      return await operation.cancel("capture cancelled by the developer");
+      return await operation.cancel(CANCELLED);
     case "stop":
       operation.stop();
       return await operation.completion;
@@ -166,12 +169,18 @@ async function runOperation(
 }
 
 /** End a failed or cancelled capture: stop its recording, and record the outcome once a session is known. */
-async function failCapture(capture: RunningCapture, recording: CaptureRecording, error: CappyError): Promise<CommandResult<CaptureReport>> {
+async function failCapture(
+  capture: RunningCapture,
+  recording: CaptureRecording,
+  failure: CappyError,
+): Promise<CommandResult<CaptureReport>> {
   const { context, command, setup, job, progress }: RunningCapture = capture;
+  // Once the operation is recorded the job runs to its end, so nothing cancels it any more.
+  const isRecorded: boolean = job.state === "finalizing" || job.state === "processing";
+  const error: CappyError = isRecorded ? failure : await failureOrCancel(failure, context.signal, CANCELLED);
   const { log, warnings }: CaptureSetup = setup;
   await recording.abandon();
-  const status: "cancelled" | "failed" =
-    error.code === "OPERATION_CANCELLED" && job.state !== "finalizing" && job.state !== "processing" ? "cancelled" : "failed";
+  const status: "cancelled" | "failed" = error.code === "OPERATION_CANCELLED" ? "cancelled" : "failed";
   job.to(status);
   log.record(`job.${status}`, { code: error.code, message: error.message });
   const { plan, negotiated }: CaptureProgress = progress;
@@ -197,7 +206,8 @@ async function failCapture(capture: RunningCapture, recording: CaptureRecording,
  * offline frames, or the application's window), operation, verified master,
  * probe, derivatives, and manifest. Every exit path stops the recording Cappy
  * started, writes a diagnostic manifest once a session is known, closes the
- * game, removes scratch frames, and flushes the log.
+ * game, removes scratch frames, and flushes the log. The context is
+ * `interruptible`, so that a cancel reaches every step from the launch on.
  */
 export async function executeCapture(
   context: CommandContext,
@@ -212,7 +222,7 @@ export async function executeCapture(
   const recording: CaptureRecording = openRecording(capture);
   let game: GameSession | undefined;
   let isGameClosed: boolean = false;
-  let interrupts: Interrupts | undefined;
+  const interrupts: Interrupts = context.listenForInterrupts();
 
   const fail = (error: CappyError): Promise<CommandResult<CaptureReport>> => failCapture(capture, recording, error);
   const closeGame = async (): Promise<void> => {
@@ -238,6 +248,7 @@ export async function executeCapture(
       projectDir: setup.projectDir,
       env: context.env,
       signal: context.signal,
+      cancelReason: CANCELLED,
       onAddonWarning: (warning: string): void => {
         warnings.push(warning);
         log.record("addon.stale", { warning });
@@ -256,7 +267,6 @@ export async function executeCapture(
       protocol: negotiated.protocolVersion,
       capabilities: negotiated.capabilities,
     });
-    interrupts = context.listenForInterrupts();
 
     const problem: CappyError | undefined = recording.adapterProblem(connection);
     if (problem !== undefined) {
@@ -326,9 +336,13 @@ export async function executeCapture(
     return commandSuccess(command, captureReport(capture), { correlationId: context.correlationId, warnings });
   } finally {
     // The order matters: the game goes before its recorder, and both before the scratch files and the run lock.
-    await closeGame();
-    await recording.close();
-    interrupts?.dispose();
+    try {
+      await closeGame();
+    } finally {
+      // Whatever happens to the game, a portable OBS is closed.
+      await recording.close();
+    }
+    interrupts.dispose();
     log.record("command.finished", { state: job.state });
     await log.flush(workspace);
     await setup.release();

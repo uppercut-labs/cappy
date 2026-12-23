@@ -5,6 +5,7 @@ import {
   cappyError,
   commandFailure,
   commandSuccess,
+  ok,
 } from "@uppercut-labs/cappy-internal-core";
 import {
   type PortableInstallReport,
@@ -15,6 +16,7 @@ import {
   startPortableObs,
 } from "@uppercut-labs/cappy-internal-obs";
 import type { CommandContext } from "../context.js";
+import { interruptible } from "../interrupts.js";
 
 /**
  * `cappy obs install`: download and verify the portable OBS that `obs.portable`
@@ -38,15 +40,28 @@ export async function obs(context: CommandContext): Promise<CommandResult<Portab
     context.progress(
       "Starting it once to check it. Windows Firewall may ask about OBS. You can refuse: Cappy connects from this computer only.\n",
     );
-    const started: Result<PortableObs> = await startPortableObs(host, { env: context.env });
-    if (started.kind === "failed") {
-      const { code, message, details }: CappyError = started.error;
+    const checked: Result<void> = await interruptible(
+      context,
+      (listening: CommandContext): Promise<Result<void>> => startOnce(host, listening),
+      { stopOnEnter: false },
+    );
+    if (checked.kind === "failed") {
+      const { code, message, details }: CappyError = checked.error;
       const failure: string = `OBS is installed in ${directory} but did not start: ${message}`;
       return commandFailure("obs", cappyError(code, failure, "obs", details === undefined ? {} : { details }), options);
     }
-    await started.value.stop();
   }
   return commandSuccess("obs", installed.value, options);
+}
+
+/** Start the portable OBS and close it again. */
+async function startOnce(host: PortableObsHost, context: CommandContext): Promise<Result<void>> {
+  const started: Result<PortableObs> = await startPortableObs(host, { env: context.env, signal: context.signal });
+  if (started.kind === "failed") {
+    return started;
+  }
+  await started.value.stop();
+  return ok(undefined);
 }
 
 export function renderObs(result: CommandResult<PortableInstallReport>): string {

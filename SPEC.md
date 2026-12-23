@@ -404,15 +404,15 @@ Every result, success or failure, is wrapped in one envelope carrying a result s
 
 Exit codes are stable:
 
-| Code | Meaning |
-| --- | --- |
-| 0 | success |
-| 1 | operation failed |
-| 2 | invalid usage |
-| 3 | invalid or missing configuration |
-| 4 | missing or unusable external dependency |
-| 70 | internal error |
-| 130 | cancelled |
+| Code | Meaning                                 |
+| ---- | --------------------------------------- |
+| 0    | success                                 |
+| 1    | operation failed                        |
+| 2    | invalid usage                           |
+| 3    | invalid or missing configuration        |
+| 4    | missing or unusable external dependency |
+| 70   | internal error                          |
+| 130  | cancelled                               |
 
 Every long flag has a whole-token shorthand:
 
@@ -423,20 +423,20 @@ Every long flag has a whole-token shorthand:
 - An unknown shorthand fails with `USAGE_INVALID` (exit 2).
 - A new flag must follow the rule without colliding with an existing shorthand.
 
-| Flag | Shorthand | Flag | Shorthand |
-| --- | --- | --- | --- |
-| `--json` | `-j` | `--capture` | `-ca` |
-| `--project <dir>` | `-C` | `--no-capture` | `-nc` |
-| `--config <path>` | `-c` | `--duration <seconds>` | `-d` |
-| `--help` | `-h` | `--dry-run` | `-dr` |
-| `--version` | `-v` | `--failed` | `-f` |
-| `--preset <name>` | `-p` | `--older-than <age>` | `-ot` |
-| `--param <key=value>` | `-pa` | `--logs` | `-l` |
-| `--take <n>` | `-t` | `--all` | `-a` |
-| `--min-ssim <score>` | `-ms` | `--build <name>` | `-b` |
-| `--min-frame-ssim <score>` | `-mfs` | `--max-drift-ms <ms>` | `-mdm` |
-| `--require-same-events` | `-rse` | `--format <format>` | `-fo` |
-| `--out <path>` | `-o` | `--keep-going` | `-kg` |
+| Flag                       | Shorthand | Flag                   | Shorthand |
+| -------------------------- | --------- | ---------------------- | --------- |
+| `--json`                   | `-j`      | `--capture`            | `-ca`     |
+| `--project <dir>`          | `-C`      | `--no-capture`         | `-nc`     |
+| `--config <path>`          | `-c`      | `--duration <seconds>` | `-d`      |
+| `--help`                   | `-h`      | `--dry-run`            | `-dr`     |
+| `--version`                | `-v`      | `--failed`             | `-f`      |
+| `--preset <name>`          | `-p`      | `--older-than <age>`   | `-ot`     |
+| `--param <key=value>`      | `-pa`     | `--logs`               | `-l`      |
+| `--take <n>`               | `-t`      | `--all`                | `-a`      |
+| `--min-ssim <score>`       | `-ms`     | `--build <name>`       | `-b`      |
+| `--min-frame-ssim <score>` | `-mfs`    | `--max-drift-ms <ms>`  | `-mdm`    |
+| `--require-same-events`    | `-rse`    | `--format <format>`    | `-fo`     |
+| `--out <path>`             | `-o`      | `--keep-going`         | `-kg`     |
 
 ### 11.2 `cappy doctor`
 
@@ -500,7 +500,7 @@ The operation ends when the developer requests stop, the adapter reports complet
 
 A successful replayable session requires a valid replay payload when the adapter advertised replay support for the operation.
 
-Operator controls: Enter stops the recording normally; `--duration <seconds>` stops it automatically; Ctrl+C (or SIGTERM) cancels it. A cancelled session is persisted with state `cancelled` and no replay payload, and the command exits 130. An adapter that advertises `replay` but completes without a payload fails the session with `REPLAY_PAYLOAD_MISSING`. An adapter without `replay` produces a completed, non-replayable session and a warning.
+Operator controls: Enter stops the recording normally; `--duration <seconds>` stops it automatically; Ctrl+C (or SIGTERM) cancels it. A cancelled session is persisted with state `cancelled` and no replay payload, and the command exits 130. With `--capture` and the portable OBS, a cancelled or failed session keeps the partial recording as `master` (section 12). An adapter that advertises `replay` but completes without a payload fails the session with `REPLAY_PAYLOAD_MISSING`. An adapter without `replay` produces a completed, non-replayable session and a warning.
 
 Sessions are stored under `sessions/<session-id>/` in the managed workspace: `session.json` (metadata), `replay.bin` (the adapter's payload, byte-for-byte), and `timeline.json` (normalized events). Inline payloads are decoded and verified against their SHA-256. File payloads must be an absolute path to a regular, non-symlink file whose size and SHA-256 match the handoff; Cappy copies them and never moves or deletes the adapter's file.
 
@@ -635,7 +635,7 @@ Captures the same moment with two named builds (section 6) and compares them, in
 
 - The name `base` means the base `game`; a `builds` entry may not be named `base`. The two builds must differ, and both must exist (`BUILD_NOT_FOUND`), or the command fails before anything launches (exit 2).
 - Each step is the standalone command, so the captures and the comparison are ordinary items with their own takes, manifests, logs, and run locks.
-- It stops at the first failed step. A failed or cancelled capture ends the command with that capture's error and exit code, and nothing after it runs. Ctrl+C cancels the step in progress (exit 130).
+- It stops at the first failed step. A failed or cancelled capture ends the command with that capture's error and exit code, and nothing after it runs. Ctrl+C cancels the step in progress (exit 130). One that arrives while the second capture finishes lets it finish, and nothing is compared.
 - The result data holds `a` and `b` (the two capture reports) and `comparison` (the compare report). The exit code is the comparison's: 0 when `succeeded`, 1 when `regressed` or `failed`.
 - The same-build warning from `compare` still applies: two named builds whose adapters report the same `gameBuild` may not differ.
 
@@ -665,13 +665,13 @@ Runs capture jobs one after another (ADR-031). The file, relative to the project
 
 - Before anything launches, the file must parse and validate (`BATCH_INVALID`, exit 2), and every job's preset and build must exist (`PRESET_NOT_FOUND`, `BUILD_NOT_FOUND`, exit 2). `--param`, `--preset`, `--build`, `--take`, and `--no-capture` are refused (`BATCH_INVALID`).
 - Each job is the standalone command: a scenario job is `cappy run <scenario>` with its params as `--param`, and a session job is `cappy replay <session>`, each with its own correlation ID, take, manifest, log, and run lock.
-- The first failed job stops the batch, and the jobs after it are `skipped`, unless `--keep-going` (`-kg`) or `continueOnFailure` is set. A cancelled job always stops it.
+- The first failed job stops the batch, and the jobs after it are `skipped`, unless `--keep-going` (`-kg`) or `continueOnFailure` is set. A cancelled job always stops it, and a cancel that arrives while a job finishes lets that job finish and starts no other.
 - The result is the summary: `batchVersion`, `file`, `continueOnFailure`, `startedAt`, `endedAt`, `counts` (`total`, `succeeded`, `failed`, `cancelled`, `skipped`), and per job its index, name, kind, source, params, preset, build, status, exit code, capture ID, take, manifest, warnings, and error. Exit 0 when every job succeeded; otherwise exit 1 with `BATCH_INCOMPLETE`, or 130 when a job was cancelled.
 - `--out <path>` also writes the summary as a new file relative to the project. It is the user's, never managed, and never overwritten (`EXPORT_TARGET_EXISTS`).
 
 ### 11.12 `cappy obs install` (post-V1)
 
-Installs the pinned portable OBS (section 12.4). Windows x64 only; another host fails with `CONFIG_INVALID`. Repeating it changes nothing, and an install that lost files is repaired with its settings kept. The result reports `version`, `directory`, and `changed`. A download or check that fails installs nothing and reports `TOOL_FAILED`.
+Installs the pinned portable OBS (section 12.4). Windows x64 only; another host fails with `CONFIG_INVALID`. Repeating it changes nothing, and an install that lost files is repaired with its settings kept. The result reports `version`, `directory`, and `changed`. A download or check that fails installs nothing and reports `TOOL_FAILED`. A new install is started once and closed again; a cancel during that start closes it too and keeps the installed files.
 
 ## 12. OBS integration
 
@@ -706,7 +706,7 @@ V1 implementation rules:
 - Start and stop are confirmed by polling `GetRecordStatus` until the output is active or inactive within `timeouts.obsMs`. An accepted request alone is never success.
 - The master is the path OBS reports from `StopRecord` (or its `RecordStateChanged` event). It must be an absolute path to a regular, non-empty file modified after the recording was requested, with a size that has stopped changing.
 - The verified master was produced by a recording Cappy started, so Cappy moves it into the managed workspace (`captures/<capture-id>/master.<ext>`, or `sessions/<session-id>/master.<ext>` for `record --capture`) and registers it with SHA-256 and size. Cappy does not redirect OBS output directories, because that would change OBS configuration.
-- On cancellation or failure after recording started, Cappy stops the recording it started. Partial OBS output from a failed stop is left where OBS wrote it.
+- On cancellation or failure after recording started, Cappy stops the recording it started. A partial recording in an OBS the user started is left where OBS wrote it. One in the portable OBS (section 12.4) is moved into the capture (or the session) as its `master` artifact once OBS has confirmed the stop, in a manifest that stays `cancelled` or `failed`. When OBS never confirms, the file stays in place and a warning names it.
 
 The rules above hold for every preset that sets none of the options in sections 12.2 to 12.4.
 
@@ -769,6 +769,7 @@ With `obs.portable` on Windows x64, captures use an OBS of Cappy's own (ADR-036)
 - A capture starts it during preflight, hidden in the system tray, with a free loopback port and a random password written to its own settings, and stops it when the capture ends. OBS opens its WebSocket before it has loaded, so Cappy only reads, with a timeout on every request, until OBS lists its scenes, and then waits 4 s before the first change. It has 90 s to get there; a start that fails names OBS's log.
 - When this OBS leaves a preflight request unanswered, Cappy ends it and starts it again once, then fails with `OBS_UNREACHABLE`. An OBS the user started is never restarted.
 - Its settings have one empty scene and no audio devices, so OBS adds no desktop or microphone input.
+- A command that started it has closed it by the time it returns, whatever ended the command: a failed preflight, a cancel during any stage, a game that never connects, or a refused scenario.
 - One Cappy command uses it at a time (`OBS_ALREADY_RECORDING`). One left running by a command that crashed is ended by the next capture.
 - Its password is treated as a secret: a manifest that contains it is refused.
 
@@ -812,12 +813,12 @@ Do not delete the verified master merely because derivative creation failed.
 
 V1 derivative options (`presets.<name>.derivatives[].options`), validated before the game launches (`DERIVATIVE_OPTIONS_INVALID`):
 
-| Kind | Output | Options |
-| --- | --- | --- |
-| `mp4` | `<role>.mp4` (H.264/AAC, faststart) | `crf` (0-51, default 20), `preset` (x264 preset, default `medium`), `audio` (default true) |
-| `clip` | `<role>.mp4` | `start` (required), and exactly one of `duration` (seconds, positive) or `end`, plus the `mp4` options. `start` and `end` are seconds from the start of the master, or event anchors |
-| `thumbnail` | `<role>.jpg` | `at`, seconds or an event anchor (default 0), and `width` in pixels (default 640, aspect preserved) |
-| `still` | `<role>.png` (full resolution) | `at`, seconds or an event anchor (default 0) |
+| Kind        | Output                              | Options                                                                                                                                                                              |
+| ----------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mp4`       | `<role>.mp4` (H.264/AAC, faststart) | `crf` (0-51, default 20), `preset` (x264 preset, default `medium`), `audio` (default true)                                                                                           |
+| `clip`      | `<role>.mp4`                        | `start` (required), and exactly one of `duration` (seconds, positive) or `end`, plus the `mp4` options. `start` and `end` are seconds from the start of the master, or event anchors |
+| `thumbnail` | `<role>.jpg`                        | `at`, seconds or an event anchor (default 0), and `width` in pixels (default 640, aspect preserved)                                                                                  |
+| `still`     | `<role>.png` (full resolution)      | `at`, seconds or an event anchor (default 0)                                                                                                                                         |
 
 FFmpeg writes each output to a uniquely named `.<role>.<uuid>.partial.<ext>` file beside its final path. The output is accepted only after a zero exit, a non-empty file, and an ffprobe result with a video stream; it is then published as a managed file. A rejected partial output, which Cappy itself just created, is removed. A failed required derivative fails the job. A failed optional derivative (`required: false`) is reported as a warning and left out of the manifest's checks and artifacts.
 
@@ -984,6 +985,12 @@ Ctrl+C or an explicit cancellation request should:
 4. preserve useful partial diagnostics;
 5. mark the operation cancelled, not succeeded.
 
+Every command that can start OBS or a game (`run`, `record`, `replay`, `scenarios`, `batch`, `compare-builds`, and the first start in `obs install`) listens for Ctrl+C and SIGTERM from before it starts either (ADR-042). A cancel at any stage up to the end of the operation gives the same answer: a result with `OPERATION_CANCELLED` and exit 130, with the game and the portable OBS closed. It reaches an operation the adapter is still preparing. A second signal ends Cappy at once, without a result, and ends its child processes.
+
+A terminal sends Ctrl+C to the game as well, and the game may act on it first. An operation that fails, a game that disconnects, exits, or closes its recorded window therefore waits up to 500 ms for an interrupt before it counts as a failure. If one arrives, the command is cancelled.
+
+FFmpeg and the other tools Cappy runs to completion lead their own process groups on macOS and Linux. A timeout ends the whole group. A signal that ends a command which does not listen for it, such as `compare`, ends the running tool as well.
+
 After an unclean controller crash, the next command may detect orphaned in-progress metadata and mark/reconcile it, but must not guess that a capture succeeded.
 
 V1: `record`, `run`, and captured `replay` hold a run lock (`cache/running/<correlation-id>.json`, with PID and host) while they may leave `active` state. `compare` also holds one while it runs, so `clean` treats its unfinished directory as in progress. Each of those commands first marks as `failed` every session still `active` whose command holds no live lock on this host, and reports the reconciled sessions as a warning. A version 1 session marked this way is written as version 2. A capture interrupted before its manifest was written has no manifest and is therefore never successful. Locks from other hosts are never treated as dead.
@@ -1121,14 +1128,14 @@ the product behavior contract; ownership and packaging changes must preserve it.
 Cappy becomes a reusable developer product distributed by Uppercut Labs, with
 Devin Thomas credited as its author and maintainer.
 
-| Surface | Intended identity |
-| --- | --- |
-| GitHub | `uppercut-labs/cappy` |
-| npm | `@uppercut-labs/cappy` |
-| Executable | `cappy` |
+| Surface              | Intended identity             |
+| -------------------- | ----------------------------- |
+| GitHub               | `uppercut-labs/cappy`         |
+| npm                  | `@uppercut-labs/cappy`        |
+| Executable           | `cappy`                       |
 | First public release | `v0.1.0`, npm version `0.1.0` |
-| Author/maintainer | Devin Thomas |
-| Product/publisher | Uppercut Labs |
+| Author/maintainer    | Devin Thomas                  |
+| Product/publisher    | Uppercut Labs                 |
 
 A developer installs the tool, supplies their own `cappy.config.json`, and runs:
 
@@ -1205,16 +1212,16 @@ private. No implementation or fixture package is published independently.
 
 Rename private workspaces and all active imports/dependency references as follows:
 
-| Current | Private workspace identity |
-| --- | --- |
-| `@cappy/core` | `@uppercut-labs/cappy-internal-core` |
-| `@cappy/workspace` | `@uppercut-labs/cappy-internal-workspace` |
-| `@cappy/protocol` | `@uppercut-labs/cappy-internal-protocol` |
-| `@cappy/obs` | `@uppercut-labs/cappy-internal-obs` |
-| `@cappy/media` | `@uppercut-labs/cappy-internal-media` |
-| `@cappy/cli` | `@uppercut-labs/cappy-internal-cli` |
+| Current                    | Private workspace identity                       |
+| -------------------------- | ------------------------------------------------ |
+| `@cappy/core`              | `@uppercut-labs/cappy-internal-core`             |
+| `@cappy/workspace`         | `@uppercut-labs/cappy-internal-workspace`        |
+| `@cappy/protocol`          | `@uppercut-labs/cappy-internal-protocol`         |
+| `@cappy/obs`               | `@uppercut-labs/cappy-internal-obs`              |
+| `@cappy/media`             | `@uppercut-labs/cappy-internal-media`            |
+| `@cappy/cli`               | `@uppercut-labs/cappy-internal-cli`              |
 | `@cappy/adapter-simulator` | `@uppercut-labs/cappy-fixture-adapter-simulator` |
-| `@cappy/fake-obs` | `@uppercut-labs/cappy-fixture-fake-obs` |
+| `@cappy/fake-obs`          | `@uppercut-labs/cappy-fixture-fake-obs`          |
 
 All eight retain `private: true`. Regenerate the npm lockfile through npm;
 update tests, fixtures, development tooling, and current architecture docs.
@@ -1304,16 +1311,16 @@ Record the approved scope in the execution plan and ADR before implementation.
 
 ### 26.7 Acceptance and completion evidence
 
-| Evidence | Required check | Current result |
-| --- | --- | --- |
-| Ownership | Transferred repo, correct origin, preserved history and resources | Passed; original repository ID retained |
-| Visibility/license | Confirmed choice, public-content review if applicable, matching license metadata | Public, MIT; history/content reviewed |
-| Build/types | Typecheck, lint, tests, model, distribution build, `git diff --check` | Passed on all three hosts; docs/acceptance.md |
-| Package isolation | Inspected tarball, no private dependency references, clean local/global installation | Passed; four-file tarball, only ws/zod dependencies |
-| Primary behavior | Installed help/version, doctor JSON, missing config/tools, scenario discovery and no-capture record/replay | Passed |
-| Platforms | Installed npm launchers on macOS, Windows, Linux; cancellation evidence labeled by host | Passed; Windows uses a native console event against the installed entrypoint |
-| Layout/accessibility | No GUI changes; preserve existing human and JSON CLI output | Not applicable to layout |
-| Release availability | Release-ready artifact and gated publication runbook; no npm publication | Preparation workflow succeeded; npm remains unpublished |
+| Evidence             | Required check                                                                                             | Current result                                                               |
+| -------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Ownership            | Transferred repo, correct origin, preserved history and resources                                          | Passed; original repository ID retained                                      |
+| Visibility/license   | Confirmed choice, public-content review if applicable, matching license metadata                           | Public, MIT; history/content reviewed                                        |
+| Build/types          | Typecheck, lint, tests, model, distribution build, `git diff --check`                                      | Passed on all three hosts; docs/acceptance.md                                |
+| Package isolation    | Inspected tarball, no private dependency references, clean local/global installation                       | Passed; four-file tarball, only ws/zod dependencies                          |
+| Primary behavior     | Installed help/version, doctor JSON, missing config/tools, scenario discovery and no-capture record/replay | Passed                                                                       |
+| Platforms            | Installed npm launchers on macOS, Windows, Linux; cancellation evidence labeled by host                    | Passed; Windows uses a native console event against the installed entrypoint |
+| Layout/accessibility | No GUI changes; preserve existing human and JSON CLI output                                                | Not applicable to layout                                                     |
+| Release availability | Release-ready artifact and gated publication runbook; no npm publication                                   | Preparation workflow succeeded; npm remains unpublished                      |
 
 For a preparation-only delivery, completion means transferred ownership,
 approved visibility/license, passing package checks, documented remaining
@@ -1413,7 +1420,7 @@ The shared packages stay engine-neutral: nothing in `packages/` imports the clie
 ## 30. Finished-video check
 
 **Status:** Implemented on 2026-12-22 for 1.2.0. On by default since 2.0.0.
-**Decisions:** ADR-034 and ADR-040.
+**Decisions:** ADR-034 and ADR-041.
 
 A recorder can report success and leave a video that holds nothing: an OBS scene without a source records black frames. After a capture's master is published and probed, and before derivatives, Cappy decodes it once with FFmpeg and checks it. This applies to every recorder and to scenario and replay captures.
 

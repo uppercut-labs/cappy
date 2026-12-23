@@ -1,10 +1,11 @@
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ok } from "@uppercut-labs/cappy-internal-core";
 import type * as Obs from "@uppercut-labs/cappy-internal-obs";
 import { RELEASE_FILES, writeFakeObsProgram } from "../../obs/test/portable-support.js";
-import { type Harness, configure, createHarness, disposeHarness, runCli } from "./support.js";
+import { type Harness, cancelWhen, configure, createHarness, disposeHarness, runCli } from "./support.js";
 
 /*
  * Captures through the portable OBS, with a script that serves the fake OBS
@@ -111,6 +112,54 @@ describe.skipIf(process.platform === "win32")("captures through the portable OBS
     expect((await readdir(home)).sort()).toEqual([VERSION, "recordings"]);
   });
 
+  it("stops it when no game connects", async () => {
+    await install("serves");
+    const file: string = path.join(harness.project, "cappy.config.json");
+    const config = JSON.parse(await readFile(file, "utf8")) as Record<string, any>;
+    config["game"] = { command: process.execPath, args: ["-e", "setInterval(() => undefined, 1000)"] };
+    config["timeouts"]["connectMs"] = 300;
+    await writeFile(file, JSON.stringify(config));
+    for (const args of [
+      ["run", "boss_intro"],
+      ["record", "--capture"],
+    ]) {
+      const { code, result } = await runCli(harness, args, { env });
+      expect(code).toBe(1);
+      expect(result).toMatchObject({ kind: "failed", error: { code: "ADAPTER_CONNECT_TIMEOUT" } });
+      expect((await readdir(home)).sort()).toEqual([VERSION, "recordings"]);
+    }
+  });
+
+  it.each([[["run", "boss_intro"]], [["record", "--capture"]]])("stops it when the workspace cannot hold a run lock: %j", async (args) => {
+    await install("serves");
+    expect((await runCli(harness, ["record", "--duration", "0.1"], { env })).code).toBe(0);
+    // A file where the locks' folder belongs.
+    await rm(path.join(harness.project, ".cappy/cache/running"), { recursive: true });
+    await writeFile(path.join(harness.project, ".cappy/cache/running"), "");
+    const { code } = await runCli(harness, args, { env });
+    expect(code).toBe(70);
+    expect((await readdir(home).catch((): string[] => [])).filter((name: string): boolean => name === "instance.json")).toEqual([]);
+  });
+
+  it("keeps what it recorded as the master of a capture that failed", async () => {
+    await install("serves");
+    const scenarios = [
+      {
+        id: "boss_intro",
+        name: "Boss intro",
+        events: [{ event: "BOSS_APPEAR", t: 300 }],
+        fail: { code: "FELL", message: "the boss fell over" },
+      },
+    ];
+    const { code, result } = await runCli(harness, ["run", "boss_intro"], { env, sim: { timeScale: 1, scenarios } });
+    expect(code).toBe(1);
+    expect(result).toMatchObject({ error: { code: "ADAPTER_OPERATION_FAILED" }, warnings: [] });
+    const manifest = JSON.parse(await readFile(path.join(harness.project, ".cappy", result["data"]["manifest"]), "utf8")) as unknown;
+    const master: string = `captures/${String(result["data"]["captureId"])}/master.mkv`;
+    expect(manifest).toMatchObject({ status: "failed", artifacts: [{ role: "master", path: master }] });
+    expect(await readdir(path.join(home, "recordings"))).toEqual([]);
+  });
+
   it("fails before the game launches when it does not start", async () => {
     await install("exits");
     const { code, result } = await runCli(harness, ["run", "boss_intro"], { env });
@@ -132,6 +181,18 @@ describe.skipIf(process.platform === "win32")("captures through the portable OBS
     isNewInstall = false;
     expect((await runCli(harness, ["obs", "install"], { env })).code).toBe(0);
     expect(await launches()).toBe(1);
+  });
+
+  it("closes a newly installed one that is cancelled while it starts", async () => {
+    await install("serves");
+    isNewInstall = true;
+    const { code, result } = await runCli(harness, ["obs", "install"], {
+      env: { ...env, FAKE_OBS_LOADING: JSON.stringify({ untilMs: 30_000 }) },
+      interrupts: cancelWhen((): boolean => existsSync(path.join(home, "instance.json"))),
+    });
+    expect(code).toBe(130);
+    expect(result).toMatchObject({ kind: "failed", error: { code: "OPERATION_CANCELLED" } });
+    expect((await readdir(home)).sort()).toEqual([VERSION, "recordings"]);
   });
 
   it("says so when a newly installed one does not start", async () => {

@@ -431,3 +431,23 @@ npm provenance. The trusted publisher must name `publish.yml` with no environmen
 **Rationale:** Version 1 kept the scenario, the end time and the replay beside the fields that decide whether they apply, so a session could contradict itself, and Cappy had to check for that whenever it read one. Now the types and the schema can't hold those combinations. Recorded sessions are a developer's own material and often can't be made again, so all of them must still replay. Converting on read leaves the originals, and the hashes the ownership registry holds for them, untouched.
 
 **Consequences:** Cappy 1.x refuses a version 2 session with `SESSION_INVALID`. A project can go back to 1.x and still replay what 1.x recorded, but not what 2.0 recorded. The version 1 schema stays in the source, in a file of its own. Workspaces recorded by the released packages are test fixtures.
+
+## ADR-041 - The finished-video check is on by default
+
+**Status:** Accepted (2026-12-22, 2.0.0). Breaking for captures of silent or still games. Amends ADR-034.
+
+**Decision:** A preset without a `check` key behaves exactly as one with `"check": {}`: a black, a frozen, or a silent master fails the capture. So such a capture needs FFmpeg before the game launches, and a check that cannot run fails it with `VIDEO_CHECK_FAILED`. The default lives in the check's rules and in the preflight, not in the config schema. Cappy no longer writes the verdict `warning`.
+
+**Rationale:** 1.2.0 warned about still and silent masters because failing them would have broken working captures in a minor release. A warning in a result that says `succeeded` is easy to miss, and a capture without the game's sound has usually gone wrong. One rule for both forms of a preset is also easier to explain than two kinds of "on". A default in the schema would change the parsed preset, and with it the preset fingerprint of every manifest.
+
+**Consequences:** A preset for a silent game says `"check": { "sound": false }`. A preset that wants the 1.x result says `"check": { "black": true, "frozen": false, "sound": false }`. The manifest schema keeps reading `warning`, because 1.x manifests hold it.
+
+## ADR-042 - A command can be cancelled from its start, and leaves nothing running
+
+**Status:** Accepted (2026-12-22, 2.0.0).
+
+**Decision:** Every command that can start OBS or a game listens for Ctrl+C and SIGTERM before it does. One abort signal per command carries the interrupt, and an MCP client's cancel, to every step: the start of the portable OBS, the game launch, everything asked of the adapter, and the recorders. A partial recording in the portable OBS is kept as the capture's master. A failure that the game could have caused waits up to 500 ms for the interrupt behind it.
+
+**Rationale:** Cappy listened only after the game had connected. An earlier Ctrl+C killed it at once, printed no result, and left the portable OBS running until the next capture. On Windows a terminal's Ctrl+C reaches the game as well, and the game often answered first, so a cancelled capture was reported as failed. A cancelled recording stayed in a folder nobody looks in. The window recorder already kept what it had, and now the portable OBS does the same. The user's own OBS writes into the user's own folder, so Cappy leaves those files alone.
+
+**Consequences:** A game that fails or quits is reported up to half a second later. Commands that run others, `batch` and `compare-builds`, listen across their steps, and each step still listens for its own Enter. FFmpeg runs in its own process group on macOS and Linux, so a timeout ends whatever it started, and Cappy ends it when Cappy itself is ended.

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { type Interface, createInterface } from "node:readline";
-import type { Interrupts } from "./context.js";
+import type { Interrupts, ListenOptions } from "./context.js";
 import { main } from "./main.js";
 
 /** A promise that never rejects, and the call that resolves it. */
@@ -17,12 +17,26 @@ function newRequest(): Request {
   return { made, make };
 }
 
-/** Enter stops a running command; Ctrl+C or SIGTERM cancels it. */
-function listenForInterrupts(): Interrupts {
+/** Read standard input until the returned function is called, and call back for every line. */
+function listenForEnter(onEnter: () => void): () => void {
+  const lines: Interface = createInterface({ input: process.stdin });
+  lines.on("line", onEnter);
+  return (): void => {
+    lines.close();
+    const stdin: NodeJS.ReadStream = process.stdin;
+    stdin.pause();
+    // stdin may be a TTY, a pipe, or a file stream; only some can be unref'd.
+    if (typeof stdin.unref === "function") {
+      stdin.unref();
+    }
+  };
+}
+
+/** Enter stops a running command; Ctrl+C or SIGTERM cancels it, and a second one ends Cappy at once. */
+function listenForInterrupts(options: ListenOptions = {}): Interrupts {
   const stop: Request = newRequest();
   const cancel: Request = newRequest();
-  const lines: Interface = createInterface({ input: process.stdin });
-  lines.on("line", (): void => stop.make());
+  const stopListening: () => void = options.stopOnEnter === false ? (): void => undefined : listenForEnter(stop.make);
   let interrupts: number = 0;
   const onSignal = (): void => {
     interrupts += 1;
@@ -39,13 +53,7 @@ function listenForInterrupts(): Interrupts {
     dispose(): void {
       process.off("SIGINT", onSignal);
       process.off("SIGTERM", onSignal);
-      lines.close();
-      const stdin: NodeJS.ReadStream = process.stdin;
-      stdin.pause();
-      // stdin may be a TTY, a pipe, or a file stream; only some can be unref'd.
-      if (typeof stdin.unref === "function") {
-        stdin.unref();
-      }
+      stopListening();
     },
   };
 }

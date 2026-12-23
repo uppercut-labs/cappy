@@ -59,6 +59,7 @@ if (command === "check") {
   if (behavior.neverStarts !== true) {
     process.stdout.write("a line that is not part of the protocol\n");
     startedAt = performance.now() + (behavior.firstFrameAheadMs ?? 0);
+    note("started");
     say({
       kind: "started",
       window: { application: options.application, bundleIdentifier: "com.example.game", title: "Example" },

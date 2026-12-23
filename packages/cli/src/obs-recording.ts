@@ -13,7 +13,7 @@ import {
   registerMaster,
 } from "./capture-recording.js";
 import type { RunningCapture } from "./capture-report.js";
-import { collectMaster, isPictureError, publishMaster } from "./capture.js";
+import { type PartialMaster, collectMaster, endPartialRecording, isPictureError, publishMaster } from "./capture.js";
 import { type PlacedTimeline, realTimeTimeline } from "./timeline-clock.js";
 
 /** A capture recorded by OBS in real time, from a confirmed start to a confirmed stop. */
@@ -143,8 +143,13 @@ export class ObsCaptureRecording implements CaptureRecording {
   }
 
   async abandon(): Promise<void> {
-    await this.obs.abort(this.timeoutMs);
-    this.capture.setup.warnings.push(...this.obs.takeWarnings());
+    const { setup, progress }: RunningCapture = this.capture;
+    const { master, warnings }: PartialMaster = await endPartialRecording(this.obs, setup.workspace, progress.directory, this.timeoutMs);
+    setup.warnings.push(...warnings);
+    if (master !== undefined) {
+      progress.artifacts.push(master);
+      setup.log.record("recording.ended", { path: master.path, bytes: master.bytes });
+    }
   }
 
   async close(): Promise<void> {

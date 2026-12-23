@@ -20,8 +20,18 @@ import {
 import type { ObsRecorder, RecordingStarted } from "@uppercut-labs/cappy-internal-obs";
 import type { AdapterOperation, NegotiatedAdapter, OperationOutcome, ReplayHandoff } from "@uppercut-labs/cappy-internal-protocol";
 import { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
-import { type PreparedRecorder, type SelectedPreset, collectMaster, isPictureError, prepareRecorder, selectPreset } from "../capture.js";
+import {
+  type PartialMaster,
+  type PreparedRecorder,
+  type SelectedPreset,
+  collectMaster,
+  endPartialRecording,
+  isPictureError,
+  prepareRecorder,
+  selectPreset,
+} from "../capture.js";
 import { type CommandContext, type CommandFlags, type Interrupts, textFlag } from "../context.js";
+import { failureOrCancel, interruptible } from "../interrupts.js";
 import { CommandLog, acquireRunLock, liveCorrelationIds } from "../log.js";
 import { type GameSession, launchGame } from "../game.js";
 import { SessionStore, newSessionId, reconcileOrphanedSessions, reconciledWarning, replayRequirements } from "../sessions.js";
@@ -49,6 +59,8 @@ function parseDuration(value: CommandFlags[string]): Result<number | undefined> 
 
 /** How a recording ended. Only a completed one can hold a replay. */
 type RecordOutcome = { readonly kind: "completed"; readonly replay?: ReplayEnvelope } | { readonly kind: "failed" | "cancelled" };
+
+const CANCELLED: string = "recording cancelled by the developer";
 
 type StopRequested = { readonly kind: "stop" };
 type CancelRequested = { readonly kind: "cancel" };
@@ -95,7 +107,7 @@ async function stopOperation(operation: AdapterOperation, interrupts: Interrupts
   ]);
   clearTimeout(timer);
   if (settled === "cancel") {
-    return await operation.cancel("recording cancelled by the developer");
+    return await operation.cancel(CANCELLED);
   }
   if (settled === "timeout") {
     await operation.cancel("adapter did not finish the recording");
@@ -113,7 +125,7 @@ async function endOperation(
 ): Promise<Result<OperationOutcome>> {
   switch (ending.kind) {
     case "cancel":
-      return await operation.cancel("recording cancelled by the developer");
+      return await operation.cancel(CANCELLED);
     case "obs":
       await operation.cancel(isPictureError(ending.error) ? ending.error.message : "OBS disconnected");
       return err(ending.error);
@@ -131,7 +143,11 @@ async function endOperation(
  * records its own replay data. Ends on stop (Enter or --duration), adapter
  * completion, cancellation (Ctrl+C), or failure.
  */
-export async function record(context: CommandContext): Promise<CommandResult<RecordReport>> {
+export function record(context: CommandContext): Promise<CommandResult<RecordReport>> {
+  return interruptible(context, recordSession);
+}
+
+async function recordSession(context: CommandContext): Promise<CommandResult<RecordReport>> {
   const warnings: string[] = [];
   const options: { correlationId: string; warnings: string[] } = { correlationId: context.correlationId, warnings };
   const duration: Result<number | undefined> = parseDuration(context.flags["duration"]);
@@ -177,7 +193,7 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
         options,
       );
     }
-    const prepared: Result<PreparedRecorder> = await prepareRecorder(config, selected.value.preset, context.env);
+    const prepared: Result<PreparedRecorder> = await prepareRecorder(config, selected.value.preset, context.env, context.signal);
     if (prepared.kind === "failed") {
       return commandFailure("record", prepared.error, options);
     }
@@ -189,19 +205,24 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
     projectDir,
     env: context.env,
     signal: context.signal,
+    cancelReason: CANCELLED,
     onAddonWarning: (warning: string): void => {
       warnings.push(warning);
       log.record("addon.stale", { warning });
     },
+  }).catch(async (cause: unknown): Promise<never> => {
+    await recorder?.close();
+    throw cause;
   });
   if (game.kind === "failed") {
     await recorder?.close();
     return commandFailure("record", game.error, options);
   }
   const { connection }: GameSession = game.value;
-  const release: () => Promise<void> = await acquireRunLock(workspace.value, context.correlationId);
   const interrupts: Interrupts = context.listenForInterrupts();
+  let release: (() => Promise<void>) | undefined;
   try {
+    release = await acquireRunLock(workspace.value, context.correlationId);
     const missing: string[] = missingCapabilities(connection.capabilities, ["freeform_recording"]);
     if (missing.length > 0) {
       return commandFailure(
@@ -241,9 +262,16 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
       await store.save(session);
       return session;
     };
-    const fail = async (error: CappyError, operation?: AdapterOperation, kept?: Artifact): Promise<CommandResult<RecordReport>> => {
-      await recorder?.abort(config.timeouts.obsMs);
-      warnings.push(...(recorder?.takeWarnings() ?? []));
+    /** The adapter completed the recording. What fails after that is not a cancel. */
+    let isRecorded: boolean = false;
+    const fail = async (failure: CappyError, operation?: AdapterOperation, kept?: Artifact): Promise<CommandResult<RecordReport>> => {
+      const error: CappyError = isRecorded ? failure : await failureOrCancel(failure, context.signal, CANCELLED);
+      const partial: PartialMaster =
+        recorder === undefined
+          ? { warnings: [] }
+          : await endPartialRecording(recorder, workspace.value, `sessions/${session.id}`, config.timeouts.obsMs);
+      warnings.push(...partial.warnings);
+      const master: Artifact | undefined = kept ?? partial.master;
       const status: "failed" | "cancelled" = error.code === "OPERATION_CANCELLED" ? "cancelled" : "failed";
       const saved: Session = await finish({ kind: status }, operation);
       log.record(`session.${status}`, { session: saved.id, code: error.code });
@@ -255,7 +283,7 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
           replayable: false,
           events: operation?.events.length ?? 0,
           log: log.path,
-          ...(kept === undefined ? {} : { master: kept }),
+          ...(master === undefined ? {} : { master }),
         },
       });
     };
@@ -292,6 +320,7 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
           : undefined;
       return await fail(outcome.error, operation, kept?.kind === "succeeded" ? kept.value : undefined);
     }
+    isRecorded = true;
 
     let master: Artifact | undefined;
     if (recorder !== undefined && recording !== undefined) {
@@ -340,11 +369,14 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
       { ...options, warnings },
     );
   } finally {
-    await game.value.close();
-    await recorder?.close();
+    try {
+      await game.value.close();
+    } finally {
+      await recorder?.close();
+    }
     interrupts.dispose();
     log.record("command.finished", {});
     await log.flush(workspace.value);
-    await release();
+    await release?.();
   }
 }

@@ -1,8 +1,8 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type Harness, configure, createHarness, disposeHarness, runCli } from "./support.js";
+import { type Harness, cancelWhen, configure, createHarness, disposeHarness, runCli } from "./support.js";
 
 /*
  * The movie recorder (SPEC 12.1) with the adapter simulator rendering
@@ -153,6 +153,18 @@ describe("movie recorder", () => {
       ["REPLAY_COMPLETED", undefined],
       ["RECORDING_STOPPED", undefined],
     ]);
+  });
+
+  it("cancels a render, records it as cancelled, and removes the scratch frames", async () => {
+    const rendered = (): boolean =>
+      existsSync(path.join(harness.project, ".cappy/sessions")) && readdirSync(path.join(harness.project, ".cappy/sessions")).length > 0;
+    const { code, result } = await runCli(harness, ["run", "boss_intro", "-p", "movie"], {
+      sim: { movie: { frameIntervalMs: 200 } },
+      interrupts: cancelWhen(rendered),
+    });
+    expect(code).toBe(130);
+    expect(await manifestOf(result["data"])).toMatchObject({ status: "cancelled", artifacts: [] });
+    expect(existsSync(path.join(harness.project, ".cappy/captures", result["data"]["captureId"], ".movie"))).toBe(false);
   });
 
   it("needs a frame_exact adapter, and fails before recording without one", async () => {

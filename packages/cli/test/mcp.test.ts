@@ -221,7 +221,11 @@ describe("local MCP", () => {
     });
   });
 
-  it("cancels a game waiting for its adapter and stops the child process", async () => {
+  it.each([
+    ["cappy_scenarios", {}],
+    ["cappy_run", { scenario: "boss_intro", noCapture: true }],
+    ["cappy_run", { scenario: "boss_intro" }],
+  ])("cancels a game waiting for its adapter in %s %j and stops the child process", async (tool, toolArguments) => {
     const pidFile = path.join(harness.project, "game-pid.txt");
     await writeFile(
       path.join(harness.project, "cappy.config.json"),
@@ -233,12 +237,14 @@ describe("local MCP", () => {
           args: ["-e", `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`],
         },
         adapter: { port: 0 },
+        obs: { url: harness.obs.url, scene: "Capture" },
+        tools: harness.tools,
         timeouts: { connectMs: 30_000 },
       }),
     );
     await connect();
     const controller = new AbortController();
-    const discovery = client.callTool({ name: "cappy_scenarios", arguments: {} }, undefined, { signal: controller.signal });
+    const discovery = client.callTool({ name: tool, arguments: toolArguments }, undefined, { signal: controller.signal });
     const outcome = discovery.then(
       (result) => ({ result }),
       (error: unknown) => ({ error }),

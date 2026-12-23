@@ -1,5 +1,6 @@
 import {
   type CappyConfig,
+  type CappyError,
   type CapturePreset,
   type CaptureSource,
   type CommandResult,
@@ -33,6 +34,7 @@ import {
 import { type SelectedPreset, selectPreset } from "../capture.js";
 import { type CommandContext, type CommandFlags, type Interrupts, textFlag } from "../context.js";
 import { type GameSession, launchGame } from "../game.js";
+import { failureOrCancel, interruptible } from "../interrupts.js";
 import { CommandLog, acquireRunLock, liveCorrelationIds } from "../log.js";
 import { loadCommandConfig } from "../project.js";
 import { SessionStore, newSessionId, reconcileOrphanedSessions, reconciledWarning } from "../sessions.js";
@@ -54,6 +56,7 @@ export type ScenarioPlaybackReport = {
 
 export type RunReport = CaptureReport | ScenarioPlaybackReport;
 
+const CANCELLED: string = "scenario cancelled by the developer";
 const USAGE: string = "usage: cappy run <scenario> [--param key=value]... [--preset name] [--take n] [--no-capture]";
 
 /**
@@ -69,9 +72,13 @@ export async function run(context: CommandContext): Promise<CommandResult<RunRep
   if (scenarioId === undefined || context.positionals.length > 1) {
     return commandFailure("run", cappyError("USAGE_INVALID", USAGE, "run"), options);
   }
-  if (context.flags["no-capture"] === true) {
-    return playScenario(context, scenarioId);
-  }
+  return interruptible(context, (listening: CommandContext): Promise<CommandResult<RunReport>> =>
+    context.flags["no-capture"] === true ? playScenario(listening, scenarioId) : captureScenario(listening, scenarioId),
+  );
+}
+
+async function captureScenario(context: CommandContext, scenarioId: string): Promise<CommandResult<RunReport>> {
+  const options: { readonly correlationId: string } = { correlationId: context.correlationId };
   const job: JobState = new JobState();
   const setup: Result<CaptureSetup> = await preflightCapture(context, "run", job);
   if (setup.kind === "failed") {
@@ -212,6 +219,8 @@ async function playScenario(context: CommandContext, scenarioId: string): Promis
     config,
     projectDir,
     env: context.env,
+    signal: context.signal,
+    cancelReason: CANCELLED,
     onAddonWarning: (warning: string): void => {
       warnings.push(warning);
       log.record("addon.stale", { warning });
@@ -223,12 +232,12 @@ async function playScenario(context: CommandContext, scenarioId: string): Promis
     return commandFailure("run", game.error, { ...options, warnings });
   }
   const { connection }: GameSession = game.value;
-  // The scenario session stays active while the scenario runs; the lock keeps other commands from reconciling it.
-  const release: () => Promise<void> = await acquireRunLock(workspace.value, context.correlationId);
+  let release: (() => Promise<void>) | undefined;
   const interrupts: Interrupts = context.listenForInterrupts();
   let events: readonly TimelineEvent[] = [];
   let status: SessionEnding = "failed";
   let timelinePath: string | undefined;
+  const cancelledOr = (failure: CappyError): Promise<CappyError> => failureOrCancel(failure, context.signal, CANCELLED);
   /** Store the timeline and the session's end, and report the run. */
   const finish = async (
     plan: ScenarioPlan,
@@ -252,7 +261,15 @@ async function playScenario(context: CommandContext, scenarioId: string): Promis
       log: log.path,
     };
   };
+  const fail = async (plan: ScenarioPlan, failure: CappyError): Promise<CommandResult<RunReport>> => {
+    const error: CappyError = await cancelledOr(failure);
+    const data: RunReport = await finish(plan, error.code === "OPERATION_CANCELLED" ? "cancelled" : "failed");
+    log.record(`session.${status}`, { session: plan.sessionId, code: error.code });
+    return commandFailure("run", error, { ...options, warnings, data });
+  };
   try {
+    // The scenario session stays active while the scenario runs; the lock keeps other commands from reconciling it.
+    release = await acquireRunLock(workspace.value, context.correlationId);
     const planned: Result<ScenarioPlan> = await planScenario(
       context,
       { config, preset: selected.value.preset, sessions },
@@ -260,26 +277,24 @@ async function playScenario(context: CommandContext, scenarioId: string): Promis
       scenarioId,
     );
     if (planned.kind === "failed") {
-      return commandFailure("run", planned.error, { ...options, warnings });
+      return commandFailure("run", await cancelledOr(planned.error), { ...options, warnings });
     }
     const plan: ScenarioPlan = planned.value;
     log.record("session.started", { session: plan.sessionId });
     const prepared: Result<AdapterOperation> = await plan.prepare();
     if (prepared.kind === "failed") {
-      const data: RunReport = await finish(plan, prepared.error.code === "OPERATION_CANCELLED" ? "cancelled" : "failed");
-      return commandFailure("run", prepared.error, { ...options, warnings, data });
+      return await fail(plan, prepared.error);
     }
     const operation: AdapterOperation = prepared.value;
     const started: Result<void> = await operation.start(config.timeouts.readyMs);
     if (started.kind === "failed") {
       events = operation.events;
-      const data: RunReport = await finish(plan, "failed");
-      return commandFailure("run", started.error, { ...options, warnings, data });
+      return await fail(plan, started.error);
     }
     context.progress(`Running scenario ${scenarioId} without capture. Ctrl+C cancels.\n`);
     const outcome: Result<OperationOutcome> = await Promise.race<Result<OperationOutcome>>([
       operation.completion,
-      interrupts.cancel.then((): Promise<Result<OperationOutcome>> => operation.cancel("scenario cancelled by the developer")),
+      interrupts.cancel.then((): Promise<Result<OperationOutcome>> => operation.cancel(CANCELLED)),
       interrupts.stop.then((): Promise<Result<OperationOutcome>> => {
         operation.stop();
         return operation.completion;
@@ -287,9 +302,7 @@ async function playScenario(context: CommandContext, scenarioId: string): Promis
     ]);
     events = operation.events;
     if (outcome.kind === "failed") {
-      const data: RunReport = await finish(plan, outcome.error.code === "OPERATION_CANCELLED" ? "cancelled" : "failed");
-      log.record(`session.${status}`, { session: plan.sessionId, code: outcome.error.code });
-      return commandFailure("run", outcome.error, { ...options, warnings, data });
+      return await fail(plan, outcome.error);
     }
     const data: RunReport = await finish(plan, "completed", outcome.value.result);
     log.record("session.completed", { session: plan.sessionId, events: events.length });
@@ -299,6 +312,6 @@ async function playScenario(context: CommandContext, scenarioId: string): Promis
     interrupts.dispose();
     log.record("command.finished", { status });
     await log.flush(workspace.value);
-    await release();
+    await release?.();
   }
 }

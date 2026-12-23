@@ -51,10 +51,17 @@ try {
     ...(movie === undefined ? {} : { movie }),
     ...(extra.omitFrames === undefined ? {} : { omitFrames: extra.omitFrames }),
     ...(extra.respondToPings === undefined ? {} : { respondToPings: extra.respondToPings }),
+    ...(extra.neverReady === undefined ? {} : { neverReady: extra.neverReady }),
   });
   const stop = (): void => simulator.close();
   process.once("SIGTERM", stop);
-  process.once("SIGINT", stop);
+  process.once("SIGINT", (): void => {
+    if (extra.onInterrupt === "fail") {
+      simulator.fail("INTERRUPTED", "the game was interrupted");
+    } else {
+      stop();
+    }
+  });
   await simulator.closed;
   if (extra.receivedReplayDir !== undefined) {
     for (const [index, bytes] of simulator.receivedReplays.entries()) {
