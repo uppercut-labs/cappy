@@ -19,10 +19,10 @@ describe.runIf(ffmpeg !== undefined)("looking for blank frames with real FFmpeg"
     await rm(directory, { recursive: true, force: true });
   });
 
-  /** Check five 640x360 frames of one colour, with a filter drawing on them. */
-  async function check(colour: string, filter: string) {
+  /** Check five frames of one colour, with a filter drawing on them. */
+  async function check(colour: string, filter: string, size: string = "640x360") {
     const drawn: RunResult = await runProcess(tool, [
-      ...["-v", "error", "-f", "lavfi", "-i", `color=c=${colour}:s=640x360:r=5:d=1,format=rgb24,${filter}`],
+      ...["-v", "error", "-f", "lavfi", "-i", `color=c=${colour}:s=${size}:r=5:d=1,format=rgb24,${filter}`],
       ...["-start_number", "0", path.join(directory, "frame%08d.png")],
     ]);
     expect(drawn.exitCode, drawn.stderr).toBe(0);
@@ -36,6 +36,16 @@ describe.runIf(ffmpeg !== undefined)("looking for blank frames with real FFmpeg"
 
   it.each(["black", "white", "0x00FF00"])("fails frames that are all %s", async (colour: string) => {
     expect(await check(colour, "null")).toMatchObject({ kind: "failed", error: { code: "MOVIE_FRAMES_BLANK" } });
+  });
+
+  it.each([
+    ["a stray pixel", "drawbox=x=161:y=60:w=1:h=1:c=white:t=fill"],
+    ["a speck", "drawbox=x=161:y=60:w=3:h=3:c=white:t=fill"],
+    ["a thin border", "drawbox=x=0:y=0:w=iw:h=ih:c=white:t=2"],
+  ])("fails frames that are black but for %s", async (_what: string, filter: string) => {
+    for (const size of ["320x180", "1920x1080"]) {
+      expect(await check("black", filter, size), size).toMatchObject({ kind: "failed", error: { code: "MOVIE_FRAMES_BLANK" } });
+    }
   });
 
   it("names a flat first frame", async () => {
