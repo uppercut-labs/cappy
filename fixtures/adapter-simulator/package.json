@@ -14,7 +14,7 @@
   "files": ["dist"],
   "dependencies": {
     "@uppercut-labs/cappy-internal-protocol": "0.1.0",
-    "ws": "^8.21.3"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/ws": "^8.18.1"
