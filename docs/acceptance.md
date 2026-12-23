@@ -388,6 +388,19 @@ On Windows 11 x64 with OBS Studio 33.0.3, the tarball's `cappy` made these captu
 
 On Apple silicon macOS, the tarball recorded the windows of PPSSPP and PCSX2, and replayed a session that 1.x had recorded through the window recorder. Its file stayed version 1.
 
+## 2.0.1 release candidate (2026-12-22)
+
+The npm tarball packed from this tree has SHA-256 `9d9a4607b7dd1798553ab6aa0656dcd9ca11a388cb24236c7cc3fe78ef8358bc`, on macOS and on Linux.
+
+| Host | Suite | Result |
+| --- | --- | --- |
+| Apple silicon macOS (Node.js 24.22.3, FFmpeg 9.1, Godot 4.7.2) | `CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 npm test`, and the package check | 756 passed, 12 skipped |
+| Linux x64 (Ubuntu 24.04) | `CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 xvfb-run -a npm test`, and the package check | 753 passed, 15 skipped |
+
+A game whose borderless window sits off-screen, on Apple silicon macOS with a display: Godot drew 6 of the shot's 90 frames, and 2.0.0 reported a success. With the tarball's addon, 4 of 4 captures fail with `MOVIE_FRAMES_NOT_DRAWN`. With the window's edge kept on the screen, 4 of 4 succeed, and the picture changes in 88 of 89 steps.
+
+The movie recorder's new check has not run on Windows. Frame numbering measured there, above, shows that Godot's count of drawn frames keeps up with its count of frames.
+
 ## Remaining limitations
 
 - The window recorder leaves its scratch folder, `captures/<capture-id>/.window/`, behind when Cappy itself is killed. `cappy clean` does not remove it, because its files were never registered. A kill before the first picture leaves no video there.
