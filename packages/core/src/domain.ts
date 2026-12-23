@@ -322,6 +322,8 @@ export const videoCheckSchema = z.strictObject({
     blackMs: z.number().nonnegative(),
     /** How long the picture lasts. */
     durationMs: z.number().nonnegative(),
+    /** How long the picture stays black once the scenario or replay has started; absent when it was not black by then. */
+    blackAtStartMs: z.number().positive().optional(),
   }),
   frozen: z.strictObject({
     verdict: z.enum(["passed", "failed", "warning", "skipped", "off"]),

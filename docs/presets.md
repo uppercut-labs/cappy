@@ -197,6 +197,8 @@ The manifest records each verdict with what was measured, so you can see how clo
 }
 ```
 
+A capture whose picture is still black when its scenario or replay starts succeeds with a warning, such as "the picture is black for the first 1.04 s of the scenario". Usually the game's window opened late, and the start of the scenario is missing from the video. A game that fades in from black looks the same, so it does not fail the capture. Up to 250 ms of black is not warned about. `black` then also holds `blackAtStartMs`, the time the picture stayed black after the start, also when it was too short for a warning. With `"black": false` there is no warning.
+
 `verdict` is `passed`, `failed`, `off`, or, for `frozen` on a master that failed as black, `skipped`. `longestMs` is 0 when no still stretch reached 100 ms. A failed capture keeps its master, so you can watch it; no derivatives are made from it. If the check itself cannot run, for example because FFmpeg stops with an error or its output cannot be read, the capture fails with `VIDEO_CHECK_FAILED`: a master that was not checked never passes. Manifests from Cappy 1.x may also say `warning`, for a frozen or silent master of a preset without `check`.
 
 A capture needs FFmpeg as well as ffprobe before the game launches, unless every check is off and nothing else in the preset uses it. The check runs under `timeouts.processMs`; raise it for very long masters. `record --capture` saves an OBS master into a session, not a capture, and is not checked.

@@ -64,7 +64,7 @@ Every capture's master is checked before it counts as succeeded: it must not be 
 "trailer": { "check": { "black": true, "frozen": { "maxMs": 8000 }, "sound": false } }
 ```
 
-Set `"sound": false` for a game without sound. The manifest's `videoCheck` holds each verdict and the measured values (`blackMs`, `longestMs`, `peakDb`). A failed capture keeps its master for a person to watch. The check needs FFmpeg before the game launches, and fails with `VIDEO_CHECK_FAILED` when it cannot run. Before Cappy 2.0, a preset without a `check` key failed only on black; `{ "black": true, "frozen": false, "sound": false }` keeps that. `record --capture` is not checked.
+Set `"sound": false` for a game without sound. The manifest's `videoCheck` holds each verdict and the measured values (`blackMs`, `longestMs`, `peakDb`). A failed capture keeps its master for a person to watch. A capture whose picture is still black more than 250 ms after the scenario starts succeeds with a warning, and `videoCheck.black.blackAtStartMs` says for how long: look at the video, because the game's window probably opened late. The check needs FFmpeg before the game launches, and fails with `VIDEO_CHECK_FAILED` when it cannot run. Before Cappy 2.0, a preset without a `check` key failed only on black; `{ "black": true, "frozen": false, "sound": false }` keeps that. `record --capture` is not checked.
 
 ## OBS recorder options (Windows)
 

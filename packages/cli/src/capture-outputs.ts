@@ -1,7 +1,16 @@
-import { type Artifact, type CappyError, type DerivativeSpec, type Result, err, ok } from "@uppercut-labs/cappy-internal-core";
+import {
+  type Artifact,
+  type CappyError,
+  type DerivativeSpec,
+  type Result,
+  type TimelineEvent,
+  err,
+  ok,
+} from "@uppercut-labs/cappy-internal-core";
 import {
   type DeriveOptions,
   type MediaInfo,
+  type OperationStart,
   type TimingContext,
   type ToolInfo,
   type VideoJudgement,
@@ -10,7 +19,7 @@ import {
   produceDerivative,
 } from "@uppercut-labs/cappy-internal-media";
 import type { RecordedMaster } from "./capture-recording.js";
-import type { RunningCapture } from "./capture-report.js";
+import type { CaptureProgress, RunningCapture } from "./capture-report.js";
 import { type CaptureSetup, ffmpegOf } from "./capture-setup.js";
 
 /** What a preset derivative turns into: itself, or one output per event. */
@@ -28,6 +37,13 @@ function masterFile(setup: CaptureSetup, master: Artifact): string {
   return setup.workspace.managed(master.path)?.hostPath ?? "";
 }
 
+function operationStart({ plan, timeline }: CaptureProgress): OperationStart | undefined {
+  const started: TimelineEvent | undefined = timeline.find(
+    ({ source, type }: TimelineEvent): boolean => source === "cappy" && plan !== undefined && type === `${plan.label}_STARTED`,
+  );
+  return started === undefined ? undefined : { name: plan?.label === "REPLAY" ? "replay" : "scenario", atMs: started.t };
+}
+
 /** The finished-video check (SPEC 30), before anything is made from the master. */
 export async function checkFinishedVideo(capture: RunningCapture, master: RecordedMaster): Promise<Result<void>> {
   const { setup, progress }: RunningCapture = capture;
@@ -42,6 +58,7 @@ export async function checkFinishedVideo(capture: RunningCapture, master: Record
     { ffmpeg: ffmpeg.path, ffprobe: ffprobe.path },
     masterFile(setup, master.artifact),
     setup.config.timeouts.processMs,
+    operationStart(progress),
   );
   if (checked.kind === "failed") {
     progress.checks.push({ name: "video.check", passed: false, detail: checked.error.message });
@@ -50,9 +67,10 @@ export async function checkFinishedVideo(capture: RunningCapture, master: Record
   if (checked.value === undefined) {
     return ok(undefined);
   }
-  const { report, checks, failure }: VideoJudgement = checked.value;
+  const { report, checks, warnings, failure }: VideoJudgement = checked.value;
   progress.videoCheck = report;
   progress.checks.push(...checks);
+  setup.warnings.push(...warnings);
   setup.log.record("video.checked", { black: report.black.verdict, frozen: report.frozen.verdict, sound: report.sound.verdict });
   return failure === undefined ? ok(undefined) : err(failure);
 }
