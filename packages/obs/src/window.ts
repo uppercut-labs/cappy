@@ -34,12 +34,14 @@ export function parseWindowSpec(spec: string): ObsWindow | undefined {
   return { spec, title: decodePart(title), className: decodePart(className), executable: decodePart(executable) };
 }
 
+type PropertyItem = z.output<typeof windowListSchema>["propertyItems"][number];
+
 /**
  * The windows that are open. OBS keeps a closed window that is still selected
  * in the list as a disabled item, so disabled items are not open windows.
  */
 export function openWindows(list: z.output<typeof windowListSchema>): readonly ObsWindow[] {
-  return list.propertyItems.flatMap((item): readonly ObsWindow[] => {
+  return list.propertyItems.flatMap((item: PropertyItem): readonly ObsWindow[] => {
     const window: ObsWindow | undefined =
       item.itemEnabled && typeof item.itemValue === "string" ? parseWindowSpec(item.itemValue) : undefined;
     return window === undefined ? [] : [window];
@@ -66,7 +68,7 @@ export function matchesWindow(target: WindowTarget, window: ObsWindow): boolean 
 /** The window to record: one whose title is exactly the target's when there is one, or the first that matches. */
 export function findWindow(target: WindowTarget, windows: readonly ObsWindow[]): ObsWindow | undefined {
   const matches: readonly ObsWindow[] = windows.filter((window: ObsWindow): boolean => matchesWindow(target, window));
-  const { title } = target;
+  const { title }: WindowTarget = target;
   const exact: ObsWindow | undefined =
     title === undefined ? undefined : matches.find((window: ObsWindow): boolean => equalsIgnoringCase(title, window.title));
   return exact ?? matches[0];
@@ -79,5 +81,9 @@ export function describeTarget(target: WindowTarget): string {
     ["executable", target.executable],
     ["class", target.class],
   ];
-  return fields.flatMap(([name, value]): readonly string[] => (value === undefined ? [] : [`${name} "${value}"`])).join(", ");
+  return fields
+    .flatMap(([name, value]: readonly [string, string | undefined]): readonly string[] =>
+      value === undefined ? [] : [`${name} "${value}"`],
+    )
+    .join(", ");
 }
