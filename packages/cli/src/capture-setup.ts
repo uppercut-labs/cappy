@@ -100,11 +100,11 @@ async function locateCaptureTools(
   const needsFfmpeg: boolean =
     preset.derivatives.length > 0 || recorderOf(preset).kind === "movie" || (preset.check !== undefined && isVideoCheckOn(preset.check));
   const ffprobe: Result<ToolInfo> = await locateTool("ffprobe", config.tools, { projectDir, env });
-  if (!ffprobe.ok) {
+  if (ffprobe.kind === "failed") {
     return ffprobe;
   }
   const ffmpeg: Result<ToolInfo> = await locateTool("ffmpeg", config.tools, { projectDir, env });
-  if (ffmpeg.ok) {
+  if (ffmpeg.kind === "succeeded") {
     return ok({ tools: { ffprobe: ffprobe.value, ffmpeg: ffmpeg.value } });
   }
   return needsFfmpeg ? ffmpeg : ok({ tools: { ffprobe: ffprobe.value }, missingFfmpeg: ffmpeg.error.message });
@@ -116,7 +116,7 @@ async function readyRecorder(context: CommandContext, config: CappyConfig, prese
   switch (recorder.kind) {
     case "obs": {
       const prepared: Result<PreparedRecorder> = await prepareRecorder(config, preset, context.env);
-      if (!prepared.ok) {
+      if (prepared.kind === "failed") {
         return prepared;
       }
       const { recorder: obs, scene, secrets }: PreparedRecorder = prepared.value;
@@ -126,7 +126,9 @@ async function readyRecorder(context: CommandContext, config: CappyConfig, prese
       return ok({ recorder: { kind: "movie", config: recorder }, secrets: [] });
     case "window": {
       const helper: Result<HelperCommand> = await prepareWindowHelper(context.windowHelper);
-      return helper.ok ? ok({ recorder: { kind: "window", config: recorder, helper: helper.value }, secrets: [] }) : helper;
+      return helper.kind === "succeeded"
+        ? ok({ recorder: { kind: "window", config: recorder, helper: helper.value }, secrets: [] })
+        : helper;
     }
     default:
       return assertNever(recorder);
@@ -146,12 +148,12 @@ export async function preflightCapture(
   before?: CapturePrecheck,
 ): Promise<Result<CaptureSetup>> {
   const loaded: Result<LoadedConfig> = await loadCommandConfig(context);
-  if (!loaded.ok) {
+  if (loaded.kind === "failed") {
     return loaded;
   }
   const { config, projectDir }: LoadedConfig = loaded.value;
   const selected: Result<SelectedPreset> = selectPreset(config, textFlag(context, "preset"));
-  if (!selected.ok) {
+  if (selected.kind === "failed") {
     return selected;
   }
   const { name: presetName, preset }: SelectedPreset = selected.value;
@@ -160,21 +162,21 @@ export async function preflightCapture(
   job.to("preflighting");
   if (recorderConfig.kind === "movie") {
     const launch: Result<void> = checkMovieLaunch(config.game, recorderConfig);
-    if (!launch.ok) {
+    if (launch.kind === "failed") {
       return launch;
     }
   }
   const derivativeOptions: Result<true> = validateDerivatives(preset.derivatives);
-  if (!derivativeOptions.ok) {
+  if (derivativeOptions.kind === "failed") {
     return derivativeOptions;
   }
   const located: Result<LocatedTools> = await locateCaptureTools(config, preset, projectDir, context.env);
-  if (!located.ok) {
+  if (located.kind === "failed") {
     return located;
   }
   const { tools, missingFfmpeg }: LocatedTools = located.value;
   const opened: Result<ManagedWorkspace> = await ManagedWorkspace.open({ projectDir, config });
-  if (!opened.ok) {
+  if (opened.kind === "failed") {
     return opened;
   }
   const workspace: ManagedWorkspace = opened.value;
@@ -193,13 +195,13 @@ export async function preflightCapture(
   }
   if (before !== undefined) {
     const checked: Result<unknown> = await before(config, workspace, sessions);
-    if (!checked.ok) {
+    if (checked.kind === "failed") {
       return checked;
     }
   }
 
   const ready: Result<ReadyRecorder> = await readyRecorder(context, config, preset);
-  if (!ready.ok) {
+  if (ready.kind === "failed") {
     return ready;
   }
   const { recorder }: ReadyRecorder = ready.value;

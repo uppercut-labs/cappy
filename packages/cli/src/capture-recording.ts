@@ -67,7 +67,7 @@ export async function probeMaster(capture: RunningCapture, published: Artifact):
   const { setup, progress }: RunningCapture = capture;
   const file: string = setup.workspace.managed(published.path)?.hostPath ?? "";
   const probed: Result<MediaInfo> = await probeMedia(setup.tools.ffprobe.path, file, { timeoutMs: setup.config.timeouts.processMs });
-  if (!probed.ok) {
+  if (probed.kind === "failed") {
     progress.artifacts.push(published);
   }
   return probed;

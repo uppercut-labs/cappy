@@ -73,7 +73,7 @@ export async function run(context: CommandContext): Promise<CommandResult<RunRep
   }
   const job: JobState = new JobState();
   const setup: Result<CaptureSetup> = await preflightCapture(context, "run", job);
-  if (!setup.ok) {
+  if (setup.kind === "failed") {
     return commandFailure("run", setup.error, options);
   }
   return executeCapture(context, "run", setup.value, job, (connection: AdapterConnection): Promise<Result<CapturePlan>> =>
@@ -113,7 +113,7 @@ async function planScenario(
     );
   }
   const listed: Result<readonly Scenario[]> = await connection.listScenarios(config.timeouts.readyMs);
-  if (!listed.ok) {
+  if (listed.kind === "failed") {
     return listed;
   }
   const scenario: Scenario | undefined = listed.value.find((candidate: Scenario): boolean => candidate.id === scenarioId);
@@ -135,7 +135,7 @@ async function planScenario(
   }
   const assignments: CommandFlags[string] = context.flags["param"];
   const parameters: Result<ScenarioParameters> = resolveScenarioParameters(scenario, typeof assignments === "object" ? assignments : []);
-  if (!parameters.ok) {
+  if (parameters.kind === "failed") {
     return parameters;
   }
 
@@ -153,7 +153,7 @@ async function planScenario(
     status: "active",
     correlationId: context.correlationId,
   });
-  if (!created.ok) {
+  if (created.kind === "failed") {
     return created;
   }
   let session: Session = created.value;
@@ -190,16 +190,16 @@ async function playScenario(context: CommandContext, scenarioId: string): Promis
     );
   }
   const loaded: Result<LoadedConfig> = await loadCommandConfig(context);
-  if (!loaded.ok) {
+  if (loaded.kind === "failed") {
     return commandFailure("run", loaded.error, options);
   }
   const { config, projectDir }: LoadedConfig = loaded.value;
   const selected: Result<SelectedPreset> = selectPreset(config, textFlag(context, "preset"));
-  if (!selected.ok) {
+  if (selected.kind === "failed") {
     return commandFailure("run", selected.error, options);
   }
   const workspace: Result<ManagedWorkspace> = await ManagedWorkspace.open({ projectDir, config });
-  if (!workspace.ok) {
+  if (workspace.kind === "failed") {
     return commandFailure("run", workspace.error, options);
   }
   const sessions: SessionStore = new SessionStore(workspace.value);
@@ -217,7 +217,7 @@ async function playScenario(context: CommandContext, scenarioId: string): Promis
       log.record("addon.stale", { warning });
     },
   });
-  if (!game.ok) {
+  if (game.kind === "failed") {
     log.record("command.finished", { code: game.error.code });
     await log.flush(workspace.value);
     return commandFailure("run", game.error, { ...options, warnings });
@@ -238,7 +238,7 @@ async function playScenario(context: CommandContext, scenarioId: string): Promis
     status = ending;
     if (events.length > 0) {
       const saved: Result<string> = await sessions.saveTimeline(plan.sessionId, events);
-      timelinePath = saved.ok ? saved.value : undefined;
+      timelinePath = saved.kind === "succeeded" ? saved.value : undefined;
     }
     await plan.finish(ending);
     return {
@@ -259,19 +259,19 @@ async function playScenario(context: CommandContext, scenarioId: string): Promis
       connection,
       scenarioId,
     );
-    if (!planned.ok) {
+    if (planned.kind === "failed") {
       return commandFailure("run", planned.error, { ...options, warnings });
     }
     const plan: ScenarioPlan = planned.value;
     log.record("session.started", { session: plan.sessionId });
     const prepared: Result<AdapterOperation> = await plan.prepare();
-    if (!prepared.ok) {
+    if (prepared.kind === "failed") {
       const data: RunReport = await finish(plan, prepared.error.code === "OPERATION_CANCELLED" ? "cancelled" : "failed");
       return commandFailure("run", prepared.error, { ...options, warnings, data });
     }
     const operation: AdapterOperation = prepared.value;
     const started: Result<void> = await operation.start(config.timeouts.readyMs);
-    if (!started.ok) {
+    if (started.kind === "failed") {
       events = operation.events;
       const data: RunReport = await finish(plan, "failed");
       return commandFailure("run", started.error, { ...options, warnings, data });
@@ -286,7 +286,7 @@ async function playScenario(context: CommandContext, scenarioId: string): Promis
       }),
     ]);
     events = operation.events;
-    if (!outcome.ok) {
+    if (outcome.kind === "failed") {
       const data: RunReport = await finish(plan, outcome.error.code === "OPERATION_CANCELLED" ? "cancelled" : "failed");
       log.record(`session.${status}`, { session: plan.sessionId, code: outcome.error.code });
       return commandFailure("run", outcome.error, { ...options, warnings, data });

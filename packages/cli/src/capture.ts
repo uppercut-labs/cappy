@@ -91,11 +91,11 @@ export async function prepareRecorder(
   env: NodeJS.ProcessEnv,
 ): Promise<Result<PreparedRecorder>> {
   const first: Result<PreparedRecorder> = await startRecorder(config, preset, env);
-  if (first.ok || config.obs?.portable !== true || unansweredRequest(first.error) === undefined) {
+  if (first.kind === "succeeded" || config.obs?.portable !== true || unansweredRequest(first.error) === undefined) {
     return first;
   }
   const second: Result<PreparedRecorder> = await startRecorder(config, preset, env);
-  const unanswered: string | undefined = second.ok ? undefined : unansweredRequest(second.error);
+  const unanswered: string | undefined = second.kind === "succeeded" ? undefined : unansweredRequest(second.error);
   if (unanswered === undefined) {
     return second;
   }
@@ -115,7 +115,7 @@ async function startRecorder(config: CappyConfig, preset: CapturePreset, env: No
   let portable: PortableObs | undefined;
   if (obs.portable) {
     const started: Result<PortableObs> = await startPortableObs(portableObsHost(env), { env });
-    if (!started.ok) {
+    if (started.kind === "failed") {
       return started;
     }
     portable = started.value;
@@ -125,7 +125,7 @@ async function startRecorder(config: CappyConfig, preset: CapturePreset, env: No
     timeoutMs: config.timeouts.obsMs,
     ...(portable === undefined ? {} : { portable }),
   });
-  if (!connected.ok) {
+  if (connected.kind === "failed") {
     await portable?.stop();
     return connected;
   }
@@ -135,7 +135,7 @@ async function startRecorder(config: CappyConfig, preset: CapturePreset, env: No
     timeoutMs: config.timeouts.obsMs,
     ...(recorder.kind === "obs" ? { recorder } : {}),
   });
-  if (!prepared.ok) {
+  if (prepared.kind === "failed") {
     await connected.value.close();
     return prepared;
   }
@@ -158,7 +158,7 @@ export async function publishMaster(
   directory: string,
 ): Promise<Result<Artifact>> {
   const verified: Result<VerifiedMaster> = await verifyMaster(outputPath, started.requestedAt);
-  if (!verified.ok) {
+  if (verified.kind === "failed") {
     return verified;
   }
   const published: Result<ManagedFile> = await workspace.publishFile(
@@ -169,7 +169,7 @@ export async function publishMaster(
       role: "master",
     },
   );
-  if (!published.ok) {
+  if (published.kind === "failed") {
     return published;
   }
   return ok({
@@ -192,7 +192,7 @@ export async function collectMaster(
   timeoutMs: number,
 ): Promise<Result<Artifact>> {
   const stopped: Result<string> = await recorder.stop(timeoutMs);
-  if (!stopped.ok) {
+  if (stopped.kind === "failed") {
     return stopped;
   }
   return publishMaster(stopped.value, started, recorder.obsVersion, workspace, directory);

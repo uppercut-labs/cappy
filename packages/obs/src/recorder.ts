@@ -203,7 +203,7 @@ export class ObsRecorder {
   ): Promise<Result<ObsRecorder>> {
     const { portable }: { readonly portable?: PortableObs } = options;
     const password: Result<string | undefined> = portable === undefined ? resolveObsPassword(obs, options.env) : ok(portable.password);
-    if (!password.ok) {
+    if (password.kind === "failed") {
       return password;
     }
     const connected: Result<ObsClient> = await ObsClient.connect({
@@ -212,11 +212,11 @@ export class ObsRecorder {
       eventSubscriptions: OBS_EVENTS_OUTPUTS,
       ...(password.value === undefined ? {} : { password: password.value }),
     });
-    if (!connected.ok) {
+    if (connected.kind === "failed") {
       return connected;
     }
     const version: Result<unknown> = await connected.value.request("GetVersion", undefined, options.timeoutMs);
-    if (!version.ok) {
+    if (version.kind === "failed") {
       connected.value.close();
       return version;
     }
@@ -286,7 +286,7 @@ export class ObsRecorder {
     }
     const wanted: string | undefined = managed ? (scene ?? DEFAULT_MANAGED_SCENE) : scene;
     const scenes: Result<unknown> = await this.request("GetSceneList", undefined, options.timeoutMs);
-    if (!scenes.ok) {
+    if (scenes.kind === "failed") {
       return scenes;
     }
     const list: z.output<typeof sceneListReplySchema> = sceneListReplySchema.parse(scenes.value);
@@ -295,7 +295,7 @@ export class ObsRecorder {
       return err(recordError("OBS_SCENE_MISSING", `OBS has no scene named "${wanted}"`, { scene: wanted, available }));
     }
     const status: Result<unknown> = await this.request("GetRecordStatus", undefined, options.timeoutMs);
-    if (!status.ok) {
+    if (status.kind === "failed") {
       return status;
     }
     if (recordStatusReplySchema.parse(status.value).outputActive === true) {
@@ -314,7 +314,7 @@ export class ObsRecorder {
             timeoutMs: options.timeoutMs,
           })
         : await this.windowSource(current, options.timeoutMs);
-      if (!readied.ok) {
+      if (readied.kind === "failed") {
         return readied;
       }
       inputs = readied.value;
@@ -322,7 +322,7 @@ export class ObsRecorder {
     const switches: boolean = wanted !== undefined && (managed || options.switchScene) && previous !== wanted;
     if (switches) {
       const switched: Result<unknown> = await this.request("SetCurrentProgramScene", { sceneName: wanted }, options.timeoutMs);
-      if (!switched.ok) {
+      if (switched.kind === "failed") {
         return switched;
       }
       if (managed && previous !== undefined && wanted !== undefined) {
@@ -347,13 +347,13 @@ export class ObsRecorder {
    */
   async start(timeoutMs: number): Promise<Result<RecordingStarted>> {
     const readied: Result<void> = await this.readyPicture();
-    if (!readied.ok) {
+    if (readied.kind === "failed") {
       return readied;
     }
     this.lastOutputPath = undefined;
     const requestedAt: Date = new Date();
     const started: Result<unknown> = await this.request("StartRecord", undefined, timeoutMs);
-    if (!started.ok) {
+    if (started.kind === "failed") {
       return err(
         recordError("OBS_START_FAILED", `OBS refused to start recording: ${started.error.message}`, { cause: started.error.code }),
       );
@@ -361,7 +361,7 @@ export class ObsRecorder {
     // From here the recording may be running; make sure stop() attempts cleanup.
     this.owned = true;
     const active: Result<true> = await this.waitForActive(true, timeoutMs);
-    if (!active.ok) {
+    if (active.kind === "failed") {
       return err(recordError("OBS_START_FAILED", `OBS did not confirm recording within ${timeoutMs} ms`, { cause: active.error.code }));
     }
     const confirmedAt: Date = new Date();
@@ -386,11 +386,11 @@ export class ObsRecorder {
   async stop(timeoutMs: number): Promise<Result<string>> {
     this.watching = false;
     const stopped: Result<unknown> = await this.request("StopRecord", undefined, timeoutMs);
-    if (!stopped.ok) {
+    if (stopped.kind === "failed") {
       return err(recordError("OBS_STOP_FAILED", `OBS refused to stop recording: ${stopped.error.message}`, { cause: stopped.error.code }));
     }
     const inactive: Result<true> = await this.waitForActive(false, timeoutMs);
-    if (!inactive.ok) {
+    if (inactive.kind === "failed") {
       return err(
         recordError("OBS_STOP_FAILED", `OBS did not confirm the recording stopped within ${timeoutMs} ms`, { cause: inactive.error.code }),
       );
@@ -434,7 +434,7 @@ export class ObsRecorder {
 
   private async windowSource(scene: string, timeoutMs: number): Promise<Result<readonly WindowInput[]>> {
     const source: Result<WindowInput> = await findWindowSource(this.requester(timeoutMs), scene);
-    return source.ok ? ok([source.value]) : source;
+    return source.kind === "succeeded" ? ok([source.value]) : source;
   }
 
   /** Get the picture and sound ready before recording starts. */
@@ -442,7 +442,7 @@ export class ObsRecorder {
     const picture: CapturePicture | undefined = this.picture;
     if (picture?.followed !== undefined) {
       const looked: Result<boolean> = await this.lookForWindow(picture.followed, picture.timeoutMs);
-      if (!looked.ok) {
+      if (looked.kind === "failed") {
         return looked;
       }
       if (looked.value) {
@@ -472,7 +472,7 @@ export class ObsRecorder {
   /** Point the inputs at the window if it is open; false when it is not. */
   private async lookForWindow(followed: FollowedTarget, timeoutMs: number): Promise<Result<boolean>> {
     const search: Result<WindowSearch> = await pointAtWindow(this.requester(timeoutMs), followed.inputs, followed.target);
-    if (!search.ok) {
+    if (search.kind === "failed") {
       return search;
     }
     this.openExecutables = [...new Set(search.value.open.map((window: ObsWindow): string => window.executable))];
@@ -500,7 +500,7 @@ export class ObsRecorder {
     const deadline: number = performance.now() + followed.target.waitMs;
     while (this.watching) {
       const looked: Result<boolean> = await this.lookForWindow(followed, timeoutMs);
-      if (!looked.ok) {
+      if (looked.kind === "failed") {
         this.reportFailure(looked.error);
         return false;
       }
@@ -573,14 +573,14 @@ export class ObsRecorder {
       { sourceName: picture.sampled.scene, imageFormat: SAMPLE_FORMAT, ...SAMPLE_SIZE },
       screenshotSchema,
     );
-    return shot.ok ? classifyPicture(shot.value.imageData) : undefined;
+    return shot.kind === "succeeded" ? classifyPicture(shot.value.imageData) : undefined;
   }
 
   private async restoreSound(): Promise<void> {
     for (const inputName of [...this.mutedInputs]) {
       this.mutedInputs.delete(inputName);
       const restored: Result<void> = await setMuted(this.requester(this.picture?.timeoutMs), inputName, false);
-      if (!restored.ok) {
+      if (restored.kind === "failed") {
         this.problems.push(`could not unmute "${inputName}" in OBS after the capture: ${restored.error.message}`);
       }
     }
@@ -599,7 +599,7 @@ export class ObsRecorder {
       undefined,
       z.object({ currentProgramSceneName: z.string().nullish() }),
     );
-    if (live.ok && live.value.currentProgramSceneName === switched.scene) {
+    if (live.kind === "succeeded" && live.value.currentProgramSceneName === switched.scene) {
       await request("SetCurrentProgramScene", { sceneName: switched.previous }, z.object({}));
     }
   }
@@ -608,7 +608,7 @@ export class ObsRecorder {
     const deadline: number = Date.now() + timeoutMs;
     for (;;) {
       const status: Result<unknown> = await this.request("GetRecordStatus", undefined, Math.max(1, deadline - Date.now()));
-      if (!status.ok) {
+      if (status.kind === "failed") {
         return status;
       }
       if (recordStatusReplySchema.parse(status.value).outputActive === active) {
@@ -629,7 +629,7 @@ export class ObsRecorder {
       schema: z.ZodType<T>,
     ): Promise<Result<T>> => {
       const reply: Result<unknown> = await this.request(requestType, data, timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
-      if (!reply.ok) {
+      if (reply.kind === "failed") {
         return reply;
       }
       const parsed: z.ZodSafeParseResult<T> = schema.safeParse(reply.value);

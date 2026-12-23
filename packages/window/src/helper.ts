@@ -130,7 +130,7 @@ export async function prepareWindowHelper(
     return err(windowError("RECORDER_UNSUPPORTED", reason, { platform: host.platform, arch: host.arch }));
   }
   const located: Result<HelperCommand> = helper === undefined ? await shippedHelper() : ok(helper);
-  if (!located.ok) {
+  if (located.kind === "failed") {
     return located;
   }
   const { command, args }: HelperCommand = located.value;

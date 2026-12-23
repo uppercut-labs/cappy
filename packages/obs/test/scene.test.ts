@@ -35,7 +35,7 @@ afterEach(async () => {
 
 async function connect(): Promise<ObsRecorder> {
   const connected = await ObsRecorder.connect({ url: obs.url }, { env: {}, timeoutMs: TIMEOUT_MS });
-  if (!connected.ok) throw new Error(connected.error.message);
+  if (connected.kind === "failed") throw new Error(connected.error.message);
   return connected.value;
 }
 
@@ -46,7 +46,7 @@ async function start(options: FakeObsOptions): Promise<void> {
 
 async function prepare(config: ObsRecorderConfig, scene: string | undefined = "Capture"): Promise<CappyError | undefined> {
   const prepared = await recorder.prepare(scene, { switchScene: true, timeoutMs: TIMEOUT_MS, recorder: config });
-  return prepared.ok ? undefined : prepared.error;
+  return prepared.kind === "succeeded" ? undefined : prepared.error;
 }
 
 /** The error the recorder reports within a time, or undefined. */
@@ -68,7 +68,7 @@ describe("following a window in the user's scene", () => {
   it("points the scene's window source at a window that opens after recording started", async () => {
     await start({ inputs: [windowCapture] });
     expect(await prepare(followed)).toBeUndefined();
-    expect((await recorder.start(TIMEOUT_MS)).ok).toBe(true);
+    expect((await recorder.start(TIMEOUT_MS)).kind).toBe("succeeded");
     expect(windowOf("Game")).toBe(OTHER);
     expect(recorder.missingWindow()?.code).toBe("OBS_WINDOW_NOT_FOUND");
 
@@ -181,7 +181,7 @@ describe("a managed scene", () => {
   it("creates the scene, a window capture fitted to the canvas, and the game's sound", async () => {
     await start({ canvas: { width: 1920, height: 1080 } });
     const prepared = await recorder.prepare(undefined, { switchScene: false, timeoutMs: TIMEOUT_MS, recorder: managed });
-    expect(prepared).toEqual({ ok: true, value: { scene: "Cappy" } });
+    expect(prepared).toEqual({ kind: "succeeded", value: { scene: "Cappy" } });
     expect(obs.currentScene).toBe("Cappy");
     expect([...obs.inputs].map(([name, input]) => [name, input.kind])).toEqual([
       ["Cappy Window", "window_capture"],

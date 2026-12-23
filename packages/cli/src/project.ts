@@ -21,9 +21,9 @@ export function loadProjectConfig(context: Pick<CommandContext, "projectDir" | "
  */
 export async function loadCommandConfig(context: CommandContext): Promise<Result<LoadedConfig>> {
   const loaded: Result<LoadedConfig> = await loadProjectConfig(context);
-  if (!loaded.ok) {
+  if (loaded.kind === "failed") {
     return loaded;
   }
   const selected: Result<CappyConfig> = selectBuild(loaded.value.config, requestedBuild(context));
-  return selected.ok ? ok({ ...loaded.value, config: selected.value }) : selected;
+  return selected.kind === "succeeded" ? ok({ ...loaded.value, config: selected.value }) : selected;
 }

@@ -25,7 +25,7 @@ export async function scenarios(context: CommandContext): Promise<CommandResult<
   const warnings: string[] = [];
   const options: { correlationId: string; warnings: string[] } = { correlationId: context.correlationId, warnings };
   const loaded: Result<LoadedConfig> = await loadCommandConfig(context);
-  if (!loaded.ok) {
+  if (loaded.kind === "failed") {
     return commandFailure("scenarios", loaded.error, options);
   }
   const { config, projectDir }: LoadedConfig = loaded.value;
@@ -39,7 +39,7 @@ export async function scenarios(context: CommandContext): Promise<CommandResult<
       warnings.push(warning);
     },
   });
-  if (!session.ok) {
+  if (session.kind === "failed") {
     return commandFailure("scenarios", session.error, options);
   }
   let onAbort: () => void = (): void => undefined;
@@ -52,7 +52,7 @@ export async function scenarios(context: CommandContext): Promise<CommandResult<
   }
   try {
     const listed: ScenarioList = await Promise.race([session.value.connection.listScenarios(config.timeouts.readyMs), aborted]);
-    if (!listed.ok) {
+    if (listed.kind === "failed") {
       return commandFailure("scenarios", listed.error, options);
     }
     return commandSuccess("scenarios", { adapter: session.value.connection.negotiated, scenarios: listed.value }, options);

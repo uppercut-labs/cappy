@@ -151,7 +151,7 @@ describe("Node example adapter", () => {
   it("refuses parameters that only the game can judge", async () => {
     const { result } = await runCli(harness, ["run", "ball_drop", "--param", "height=5", "--param", "bounciness=0.85", "--no-capture"]);
     expect(result).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "ADAPTER_OPERATION_FAILED", details: { adapterCode: "INVALID_PARAMETERS" } },
     });
   });

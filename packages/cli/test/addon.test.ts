@@ -57,7 +57,7 @@ describe("Godot addon install and doctor", (): void => {
       Promise.all(paths.map(async (file: string): Promise<bigint> => (await stat(path.join(project, file), { bigint: true })).mtimeNs));
     const original: bigint[] = await times();
     const repeated: Awaited<ReturnType<typeof runCli>> = await runCli(harness, cmd);
-    expect(repeated.result).toMatchObject({ ok: true, data: { changed: [] } });
+    expect(repeated.result).toMatchObject({ kind: "succeeded", data: { changed: [] } });
     expect(await times()).toEqual(original);
     expect(await readFile(localNote, "utf8")).toBe("unmanaged\n");
   });
@@ -72,7 +72,7 @@ describe("Godot addon install and doctor", (): void => {
     await writeFile(edited, pristine + "# user edit\n");
     const result: Awaited<ReturnType<typeof runCli>> = await runCli(harness, ["doctor"]);
     expect(result.result).toMatchObject({
-      ok: true,
+      kind: "succeeded",
       data: {
         checks: expect.arrayContaining([
           expect.objectContaining({ id: "addon.files", status: "warn", details: { projectDir: game, files: ["plugin.gd"] } }),
@@ -82,7 +82,7 @@ describe("Godot addon install and doctor", (): void => {
     });
     expect(await readFile(edited, "utf8")).toContain("# user edit");
     const repaired: Awaited<ReturnType<typeof runCli>> = await runCli(harness, ["addon", "install", "game"]);
-    expect(repaired.result).toMatchObject({ ok: true, data: { changed: ["addons/cappy/plugin.gd"] } });
+    expect(repaired.result).toMatchObject({ kind: "succeeded", data: { changed: ["addons/cappy/plugin.gd"] } });
     expect(await readFile(edited, "utf8")).toBe(pristine);
   });
 
@@ -93,7 +93,7 @@ describe("Godot addon install and doctor", (): void => {
     await writeFile(path.join(harness.project, "addons/cappy/plugin.cfg"), '[plugin]\nversion="0.2.0"\n');
     const result: Awaited<ReturnType<typeof runCli>> = await runCli(harness, ["doctor"]);
     expect(result.result).toMatchObject({
-      ok: true,
+      kind: "succeeded",
       data: {
         checks: expect.arrayContaining([
           expect.objectContaining({ id: "addon.files", status: "warn", summary: expect.stringContaining("no cappy.lock.json") }),
@@ -104,9 +104,12 @@ describe("Godot addon install and doctor", (): void => {
   });
 
   it("requires a Godot project and rejects extra arguments", async (): Promise<void> => {
-    expect((await runCli(harness, ["addon", "install"])).result).toMatchObject({ ok: false, error: { code: "ADDON_PROJECT_INVALID" } });
+    expect((await runCli(harness, ["addon", "install"])).result).toMatchObject({
+      kind: "failed",
+      error: { code: "ADDON_PROJECT_INVALID" },
+    });
     expect((await runCli(harness, ["addon", "install", ".", "extra"])).result).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "USAGE_INVALID" },
     });
   });

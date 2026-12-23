@@ -78,7 +78,7 @@ export async function launchGame(options: LaunchOptions): Promise<Result<GameSes
   }
   const cwd: string = gameWorkingDirectory(config, projectDir);
   const args: Result<string[]> = gameArguments(config.game, options.movie);
-  if (!args.ok) {
+  if (args.kind === "failed") {
     return args;
   }
   const executable: string | undefined = await resolveExecutable(config.game.command, { cwd, env });
@@ -101,7 +101,7 @@ export async function launchGame(options: LaunchOptions): Promise<Result<GameSes
       timeoutMs: livenessTimeout(config, options.movie === undefined ? "obs" : "movie"),
     },
   });
-  if (!listening.ok) {
+  if (listening.kind === "failed") {
     return listening;
   }
   const server: AdapterServer = listening.value;
@@ -146,10 +146,10 @@ export async function launchGame(options: LaunchOptions): Promise<Result<GameSes
     return cancelled();
   }
 
-  if (outcome.kind === "exited" || !outcome.result.ok) {
+  if (outcome.kind === "exited" || outcome.result.kind === "failed") {
     await game.stop(0);
     await server.close();
-    if (outcome.kind === "accepted" && !outcome.result.ok) {
+    if (outcome.kind === "accepted" && outcome.result.kind === "failed") {
       return outcome.result;
     }
     const exit: ChildExit = outcome.kind === "exited" ? outcome.exit : await game.exited;

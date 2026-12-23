@@ -15,9 +15,9 @@ describe("derivative options", () => {
   it("accepts every preset in the example configuration", async () => {
     const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../cappy.config.example.json");
     const config = parseConfig(JSON.parse(await readFile(file, "utf8")));
-    if (!config.ok) throw new Error(config.error.message);
+    if (config.kind === "failed") throw new Error(config.error.message);
     for (const preset of Object.values(config.value.presets)) {
-      expect(validateDerivatives(preset.derivatives)).toEqual({ ok: true, value: true });
+      expect(validateDerivatives(preset.derivatives)).toEqual({ kind: "succeeded", value: true });
     }
   });
 
@@ -26,8 +26,8 @@ describe("derivative options", () => {
       { kind: "clip", role: "a", required: true, options: { start: -1 } },
       { kind: "mp4", role: "b", required: true, options: { crf: 99, colour: "red" } },
     ]);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
+    expect(result.kind).toBe("failed");
+    if (result.kind === "succeeded") return;
     expect(result.error.details?.["problems"]).toEqual(
       expect.arrayContaining([
         expect.stringContaining("a: start"),
@@ -85,17 +85,17 @@ describe("event anchors", () => {
     const resolved = resolveTiming(clip, { timeline, masterDurationMs: 10_000 });
     // The IMPACT at 900 ms precedes the start event, so the first IMPACT at or after it is at 1500 ms.
     expect(resolved).toEqual({
-      ok: true,
+      kind: "succeeded",
       value: { window: { startMs: 500, endMs: 2500, startEventId: "evt_2", endEventId: "evt_3" }, warnings: [] },
     });
-    const args = ffmpegArguments(clip, "/in.mkv", "/out.mp4", resolved.ok ? resolved.value : { warnings: [] });
+    const args = ffmpegArguments(clip, "/in.mkv", "/out.mp4", resolved.kind === "succeeded" ? resolved.value : { warnings: [] });
     expect(args).toEqual(expect.arrayContaining(["-ss", "0.5", "-i", "/in.mkv", "-t", "2"]));
   });
 
   it("picks occurrences, the last match, and payload conditions by dotted path with strict equality", () => {
     const window = (options: Record<string, unknown>) => {
       const resolved = resolveTiming(spec("clip", { duration: 1, ...options }), { timeline });
-      return resolved.ok ? resolved.value.window?.startEventId : resolved.error.code;
+      return resolved.kind === "succeeded" ? resolved.value.window?.startEventId : resolved.error.code;
     };
     expect(window({ start: { event: "SPELL_CAST", occurrence: 2 } })).toBe("evt_4");
     expect(window({ start: { event: "IMPACT", occurrence: "last" } })).toBe("evt_5");
@@ -110,16 +110,16 @@ describe("event anchors", () => {
 
   it("resolves an end anchor after a numeric start and records numeric windows unchanged", () => {
     expect(resolveTiming(spec("clip", { start: 1.2, end: { event: "IMPACT" } }), { timeline })).toEqual({
-      ok: true,
+      kind: "succeeded",
       value: { window: { startMs: 1200, endMs: 1500, endEventId: "evt_3" }, warnings: [] },
     });
     // Times given only in seconds are never clamped, as in V1.
     expect(resolveTiming(spec("clip", { start: 9, duration: 5 }), { timeline, masterDurationMs: 10_000 })).toEqual({
-      ok: true,
+      kind: "succeeded",
       value: { window: { startMs: 9000, endMs: 14_000 }, warnings: [] },
     });
     expect(resolveTiming(spec("still", { at: 30 }), { timeline, masterDurationMs: 2000 })).toEqual({
-      ok: true,
+      kind: "succeeded",
       value: { at: { ms: 30_000 }, warnings: [] },
     });
   });
@@ -132,28 +132,36 @@ describe("event anchors", () => {
         masterDurationMs: 4000,
       },
     );
-    expect(early.ok && early.value.window).toEqual({ startMs: 0, endMs: 4000, startEventId: "evt_0", endEventId: "evt_5" });
-    expect(early.ok && early.value.warnings).toEqual([expect.stringContaining("clamped")]);
+    expect(early.kind === "succeeded" && early.value.window).toEqual({
+      startMs: 0,
+      endMs: 4000,
+      startEventId: "evt_0",
+      endEventId: "evt_5",
+    });
+    expect(early.kind === "succeeded" && early.value.warnings).toEqual([expect.stringContaining("clamped")]);
 
     const empty = resolveTiming(spec("clip", { start: { event: "IMPACT", occurrence: "last", offset: 1 }, duration: 2 }), {
       timeline,
       masterDurationMs: 3500,
     });
-    expect(empty).toMatchObject({ ok: false, error: { code: "DERIVATIVE_WINDOW_EMPTY" } });
+    expect(empty).toMatchObject({ kind: "failed", error: { code: "DERIVATIVE_WINDOW_EMPTY" } });
 
     const still = resolveTiming(spec("still", { at: { event: "IMPACT", occurrence: "last", offset: 5 } }), {
       timeline,
       masterDurationMs: 4000,
     });
-    expect(still).toEqual({ ok: true, value: { at: { ms: 4000, eventId: "evt_5" }, warnings: [expect.stringContaining("clamped")] } });
+    expect(still).toEqual({
+      kind: "succeeded",
+      value: { at: { ms: 4000, eventId: "evt_5" }, warnings: [expect.stringContaining("clamped")] },
+    });
     const thumb = resolveTiming(spec("thumbnail", { at: { event: "SCENARIO_STARTED", offset: -1 } }), { timeline, masterDurationMs: 4000 });
-    expect(thumb.ok && thumb.value.at).toEqual({ ms: 0, eventId: "evt_0" });
+    expect(thumb.kind === "succeeded" && thumb.value.at).toEqual({ ms: 0, eventId: "evt_0" });
   });
 
   it("reports an unresolved anchor with the anchor that failed", () => {
     const resolved = resolveTiming(spec("thumbnail", { at: { event: "BOSS_DEFEATED" } }, "poster"), { timeline });
     expect(resolved).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: {
         code: "DERIVATIVE_ANCHOR_UNRESOLVED",
         message: expect.stringContaining("BOSS_DEFEATED #1"),
@@ -165,7 +173,7 @@ describe("event anchors", () => {
   it("validates anchor syntax before any capture starts", () => {
     const problems = (options: Record<string, unknown>, kind: DerivativeSpec["kind"] = "clip") => {
       const result = validateDerivatives([spec(kind, options)]);
-      return result.ok ? [] : (result.error.details?.["problems"] as string[]);
+      return result.kind === "succeeded" ? [] : (result.error.details?.["problems"] as string[]);
     };
     expect(problems({ start: { event: "SPELL_CAST" }, end: { event: "IMPACT" } })).toEqual([]);
     expect(problems({ start: { event: "1BAD" }, duration: 1 })).toEqual([expect.stringContaining("shot: start")]);
@@ -202,13 +210,13 @@ describe("every-match derivatives", () => {
       "hop",
     );
     const expanded = expandDerivative(clip, { timeline: bounces });
-    expect(expanded.ok).toBe(true);
-    if (!expanded.ok) return;
+    expect(expanded.kind).toBe("succeeded");
+    if (expanded.kind === "failed") return;
     expect(expanded.value.warnings).toEqual([]);
     expect(expanded.value.derivatives.map((entry) => entry.role)).toEqual(["hop-1", "hop-2", "hop-3"]);
     const windows = expanded.value.derivatives.map((entry) => {
       const resolved = resolveTiming(entry, { timeline: bounces, masterDurationMs: 5000 });
-      return resolved.ok ? resolved.value.window : undefined;
+      return resolved.kind === "succeeded" ? resolved.value.window : undefined;
     });
     expect(windows).toEqual([
       { startMs: 200, endMs: 600, startEventId: "evt_1", endEventId: "evt_1" },
@@ -220,8 +228,9 @@ describe("every-match derivatives", () => {
       spec("clip", { start: { event: "BOUNCE", occurrence: "every" }, end: { event: "SETTLED" } }, "fall"),
       { timeline: bounces },
     );
-    const ends = toSettle.ok ? toSettle.value.derivatives.map((entry) => resolveTiming(entry, { timeline: bounces })) : [];
-    expect(ends.map((entry) => (entry.ok ? entry.value.window?.endEventId : entry.error.code))).toEqual([
+    const ends =
+      toSettle.kind === "succeeded" ? toSettle.value.derivatives.map((entry) => resolveTiming(entry, { timeline: bounces })) : [];
+    expect(ends.map((entry) => (entry.kind === "succeeded" ? entry.value.window?.endEventId : entry.error.code))).toEqual([
       "evt_3",
       "evt_3",
       "DERIVATIVE_ANCHOR_UNRESOLVED",
@@ -232,15 +241,17 @@ describe("every-match derivatives", () => {
     const still = spec("still", { at: { event: "BOUNCE", occurrence: "every", where: { bounce: 2 } } }, "peak");
     const expanded = expandDerivative(still, { timeline: bounces });
     expect(
-      expanded.ok && expanded.value.derivatives.map((entry) => [entry.role, (entry.options["at"] as { occurrence: number }).occurrence]),
+      expanded.kind === "succeeded" &&
+        expanded.value.derivatives.map((entry) => [entry.role, (entry.options["at"] as { occurrence: number }).occurrence]),
     ).toEqual([["peak-1", 1]]);
-    const resolved = expanded.ok ? resolveTiming(expanded.value.derivatives[0] as DerivativeSpec, { timeline: bounces }) : undefined;
-    expect(resolved?.ok && resolved.value.at).toEqual({ ms: 900, eventId: "evt_2" });
+    const resolved =
+      expanded.kind === "succeeded" ? resolveTiming(expanded.value.derivatives[0] as DerivativeSpec, { timeline: bounces }) : undefined;
+    expect(resolved?.kind === "succeeded" && resolved.value.at).toEqual({ ms: 900, eventId: "evt_2" });
 
     const plain = spec("thumbnail", { at: { event: "BOUNCE" } }, "thumb");
-    expect(expandDerivative(plain, { timeline: bounces })).toEqual({ ok: true, value: { derivatives: [plain], warnings: [] } });
+    expect(expandDerivative(plain, { timeline: bounces })).toEqual({ kind: "succeeded", value: { derivatives: [plain], warnings: [] } });
     expect(expandDerivative(spec("still", { at: { event: "BOSS", occurrence: "every" } }), { timeline: bounces })).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "DERIVATIVE_ANCHOR_UNRESOLVED", message: expect.stringContaining("BOSS every") },
     });
   });
@@ -248,14 +259,14 @@ describe("every-match derivatives", () => {
   it(`caps the outputs at ${MAX_EVERY_OUTPUTS} and says how many matches were skipped`, () => {
     const many = Array.from({ length: 130 }, (_, index) => event(index, "COIN", index * 10));
     const expanded = expandDerivative(spec("still", { at: { event: "COIN", occurrence: "every" } }, "coin"), { timeline: many });
-    expect(expanded.ok && expanded.value.derivatives).toHaveLength(MAX_EVERY_OUTPUTS);
-    expect(expanded.ok && expanded.value.warnings).toEqual([expect.stringContaining("30 skipped")]);
+    expect(expanded.kind === "succeeded" && expanded.value.derivatives).toHaveLength(MAX_EVERY_OUTPUTS);
+    expect(expanded.kind === "succeeded" && expanded.value.warnings).toEqual([expect.stringContaining("30 skipped")]);
   });
 
   it("allows every only on a clip's start and a still's or thumbnail's time, and rejects colliding roles", () => {
     const problems = (derivatives: DerivativeSpec[]) => {
       const result = validateDerivatives(derivatives);
-      return result.ok ? [] : (result.error.details?.["problems"] as string[]);
+      return result.kind === "succeeded" ? [] : (result.error.details?.["problems"] as string[]);
     };
     expect(problems([spec("clip", { start: { event: "HIT", occurrence: "every" }, duration: 1 }, "hit")])).toEqual([]);
     expect(problems([spec("thumbnail", { at: { event: "HIT", occurrence: "every" } }, "hit")])).toEqual([]);

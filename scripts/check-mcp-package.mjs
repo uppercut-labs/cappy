@@ -22,6 +22,7 @@ try {
   assert.equal(listed.tools.length, 12);
   const missing = await client.callTool({ name: "cappy_doctor", arguments: {} });
   assert.equal(missing.isError, true);
+  assert.equal(missing.structuredContent.kind, "failed");
   assert.equal(missing.structuredContent.error.code, "CONFIG_NOT_FOUND");
   await writeFile(
     path.join(project, "cappy.config.json"),
@@ -34,6 +35,7 @@ try {
   );
   const empty = await client.callTool({ name: "cappy_inventory", arguments: {} });
   assert.equal(empty.isError, false);
+  assert.equal(empty.structuredContent.kind, "succeeded");
   assert.deepEqual(empty.structuredContent.data.items, []);
   process.stdout.write("Installed Cappy MCP: initialize, discovery, typed errors, and empty inventory passed.\n");
 } finally {

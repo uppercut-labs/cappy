@@ -58,14 +58,14 @@ describe("installing the portable OBS", () => {
         host,
         installOptions((text) => progress.push(text)),
       ),
-    ).toEqual({ ok: true, value: { version: "1.2.3", directory, changed: true } });
+    ).toEqual({ kind: "succeeded", value: { version: "1.2.3", directory, changed: true } });
     expect(await readFile(path.join(directory, "bin/64bit/obs64.exe"), "utf8")).toBe("obs");
     expect((await stat(path.join(directory, "portable_mode.txt"))).isFile()).toBe(true);
     expect(await inspectPortableObs(host)).toEqual({ kind: "installed", directory });
     expect(await listHome()).toEqual(["1.2.3"]);
     expect(progress.join("")).toContain("Downloaded 100%");
 
-    expect(await installPortableObs(host, installOptions())).toMatchObject({ ok: true, value: { changed: false } });
+    expect(await installPortableObs(host, installOptions())).toMatchObject({ kind: "succeeded", value: { changed: false } });
     expect(download?.hits).toBe(1);
   });
 
@@ -86,7 +86,10 @@ describe("installing the portable OBS", () => {
         },
       },
     );
-    expect(result).toMatchObject({ ok: false, error: { code: "TOOL_FAILED", message: expect.stringContaining("published checksum") } });
+    expect(result).toMatchObject({
+      kind: "failed",
+      error: { code: "TOOL_FAILED", message: expect.stringContaining("published checksum") },
+    });
     expect(unpacked).toBe(false);
     expect(await listHome()).toEqual([]);
   });
@@ -95,7 +98,7 @@ describe("installing the portable OBS", () => {
     const host: PortableObsHost = await offer();
     for (const bytes of [host.release.bytes - 1, host.release.bytes + 1]) {
       const result = await installPortableObs({ ...host, release: { ...host.release, bytes } }, installOptions());
-      expect(result).toMatchObject({ ok: false, error: { code: "TOOL_FAILED" } });
+      expect(result).toMatchObject({ kind: "failed", error: { code: "TOOL_FAILED" } });
     }
     expect(await listHome()).toEqual([]);
   });
@@ -105,15 +108,15 @@ describe("installing the portable OBS", () => {
       Object.fromEntries(Object.entries(RELEASE_FILES).filter(([name]) => !name.includes("obs-browser"))),
     );
     expect(await installPortableObs(host, installOptions())).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { details: { missing: ["core/obs-browser/obs-browser.dll"] } },
     });
     const refused: PortableObsHost = { ...host, release: { ...host.release, url: "http://127.0.0.1:1/obs.zip" } };
-    expect(await installPortableObs(refused, installOptions())).toMatchObject({ ok: false, error: { code: "TOOL_FAILED" } });
+    expect(await installPortableObs(refused, installOptions())).toMatchObject({ kind: "failed", error: { code: "TOOL_FAILED" } });
     download?.server.close();
     download = await serve(Buffer.from("gone"), 404);
     const gone: PortableObsHost = { ...host, release: { ...host.release, url: download.url } };
-    expect(await installPortableObs(gone, installOptions())).toMatchObject({ ok: false, error: { details: { status: 404 } } });
+    expect(await installPortableObs(gone, installOptions())).toMatchObject({ kind: "failed", error: { details: { status: 404 } } });
     expect(await listHome()).toEqual([]);
   });
 
@@ -125,15 +128,15 @@ describe("installing the portable OBS", () => {
     await writeFile(path.join(directory, "config/kept.ini"), "mine");
     await rm(path.join(directory, "core/obs-browser"), { recursive: true });
     expect(await inspectPortableObs(host)).toEqual({ kind: "incomplete", directory, missing: ["core/obs-browser/obs-browser.dll"] });
-    expect(await installPortableObs(host, installOptions())).toMatchObject({ ok: true, value: { changed: true } });
+    expect(await installPortableObs(host, installOptions())).toMatchObject({ kind: "succeeded", value: { changed: true } });
     expect((await inspectPortableObs(host)).kind).toBe("installed");
     expect(await readFile(path.join(directory, "config/kept.ini"), "utf8")).toBe("mine");
   });
 
   it("runs on Windows x64 only", async () => {
     const host: PortableObsHost = { ...(await offer()), platform: "darwin" };
-    expect(await installPortableObs(host, installOptions())).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID" } });
-    expect(await startPortableObs(host, { env: {} })).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID" } });
+    expect(await installPortableObs(host, installOptions())).toMatchObject({ kind: "failed", error: { code: "CONFIG_INVALID" } });
+    expect(await startPortableObs(host, { env: {} })).toMatchObject({ kind: "failed", error: { code: "CONFIG_INVALID" } });
     expect(download?.hits).toBe(0);
   });
 
@@ -145,7 +148,7 @@ describe("installing the portable OBS", () => {
 
 it("asks for cappy obs install when a capture needs the portable OBS and it is not there", async () => {
   expect(await startPortableObs(await offer(), { env: {} })).toMatchObject({
-    ok: false,
+    kind: "failed",
     error: { code: "OBS_PORTABLE_MISSING", message: expect.stringContaining("cappy obs install") },
   });
 });
@@ -173,7 +176,7 @@ describe.skipIf(process.platform === "win32")("running the portable OBS", () => 
   }
 
   function started(result: Result<PortableObs>): PortableObs {
-    if (!result.ok) throw new Error(`${result.error.message} ${JSON.stringify(result.error.details)}`);
+    if (result.kind === "failed") throw new Error(`${result.error.message} ${JSON.stringify(result.error.details)}`);
     running.push(result.value);
     return result.value;
   }
@@ -212,11 +215,11 @@ describe.skipIf(process.platform === "win32")("running the portable OBS", () => 
       { url: "ws://127.0.0.1:1", passwordEnv: "NOT_SET" },
       { env: {}, timeoutMs: 1_000, portable },
     );
-    if (!connected.ok) throw new Error(connected.error.message);
-    expect((await connected.value.prepare("Empty", { switchScene: false, timeoutMs: 1_000 })).ok).toBe(true);
-    expect((await connected.value.start(1_000)).ok).toBe(true);
+    if (connected.kind === "failed") throw new Error(connected.error.message);
+    expect((await connected.value.prepare("Empty", { switchScene: false, timeoutMs: 1_000 })).kind).toBe("succeeded");
+    expect((await connected.value.start(1_000)).kind).toBe("succeeded");
     const stopped = await connected.value.stop(1_000);
-    expect(stopped.ok && path.dirname(stopped.value)).toBe(path.join(home, "recordings"));
+    expect(stopped.kind === "succeeded" && path.dirname(stopped.value)).toBe(path.join(home, "recordings"));
     await connected.value.close();
     expect(await portableObsInUse(host, { endAbandoned: false })).toBeUndefined();
     expect(await listHome()).toEqual(["1.2.3", "recordings"]);
@@ -233,14 +236,14 @@ describe.skipIf(process.platform === "win32")("running the portable OBS", () => 
       };
       const portable: PortableObs = started(await startPortableObs(host, { env, settleMs: 1_000 }));
       const connected = await ObsRecorder.connect({ url: "" }, { env: {}, timeoutMs: 1_000, portable });
-      if (!connected.ok) throw new Error(connected.error.message);
+      if (connected.kind === "failed") throw new Error(connected.error.message);
       const prepared = await connected.value.prepare("Capture", {
         switchScene: false,
         timeoutMs: 1_000,
         recorder: { kind: "obs", window: { title: "Demo", waitMs: 500 }, managed: true },
       });
       await connected.value.close();
-      expect(prepared).toEqual({ ok: true, value: { scene: "Capture" } });
+      expect(prepared).toEqual({ kind: "succeeded", value: { scene: "Capture" } });
     },
   );
 
@@ -261,7 +264,7 @@ describe.skipIf(process.platform === "win32")("running the portable OBS", () => 
     await installed("serves");
     const portable: PortableObs = started(await startPortableObs(host, { env: process.env, settleMs: 50 }));
     expect(await startPortableObs(host, { env: process.env, settleMs: 50 })).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "OBS_ALREADY_RECORDING" },
     });
     await portable.stop();
@@ -284,7 +287,7 @@ describe.skipIf(process.platform === "win32")("running the portable OBS", () => 
     await installed("silent");
     const result = await startPortableObs(host, { env: process.env, startTimeoutMs: 1_500, settleMs: 50 });
     expect(result).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "OBS_UNREACHABLE", details: { log: expect.stringContaining("2026-01-01 00-00-00.txt") } },
     });
     expect(await listHome()).toEqual(["1.2.3", "recordings"]);
@@ -293,6 +296,6 @@ describe.skipIf(process.platform === "win32")("running the portable OBS", () => 
   it("reports an OBS that closes while it starts without waiting for the timeout", async () => {
     await installed("exits");
     const result = await startPortableObs(host, { env: process.env, settleMs: 50 });
-    expect(result).toMatchObject({ ok: false, error: { code: "OBS_UNREACHABLE", message: expect.stringContaining("exit code 3") } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "OBS_UNREACHABLE", message: expect.stringContaining("exit code 3") } });
   });
 });

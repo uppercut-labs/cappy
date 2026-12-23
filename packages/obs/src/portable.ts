@@ -202,12 +202,12 @@ async function answers(port: number, password: string): Promise<Result<void>> {
     timeoutMs: ATTEMPT_TIMEOUT_MS,
     eventSubscriptions: 0,
   });
-  if (!connected.ok) {
+  if (connected.kind === "failed") {
     return connected;
   }
   const scenes: Result<unknown> = await connected.value.request("GetSceneList", undefined, ATTEMPT_TIMEOUT_MS);
   connected.value.close();
-  if (!scenes.ok) {
+  if (scenes.kind === "failed") {
     return scenes;
   }
   return loadedScenesSchema.safeParse(scenes.value).success ? ok(undefined) : err(startFailure("OBS has not loaded its scenes", {}));
@@ -244,7 +244,7 @@ export async function portableObsInUse(host: PortableObsHost, options: { readonl
   if (ownerIsAlive && isStarting) {
     return instance.ownerPid;
   }
-  const isRunning: boolean = (await answers(instance.port, instance.password)).ok;
+  const isRunning: boolean = (await answers(instance.port, instance.password)).kind === "succeeded";
   if (ownerIsAlive && isRunning) {
     return instance.ownerPid;
   }
@@ -337,7 +337,7 @@ async function waitUntilReady(
       const reason: string = exit.spawnError ?? `exit code ${String(exit.exitCode ?? exit.signal)}`;
       return err(startFailure(`the portable OBS closed before it was ready (${reason})`, { log: await newestLog(directory) }));
     }
-    if (answer.ok) {
+    if (answer.kind === "succeeded") {
       if (hasSettled) {
         return answer;
       }
@@ -414,7 +414,7 @@ export async function startPortableObs(host: PortableObsHost, options: StartOpti
       options.startTimeoutMs ?? START_TIMEOUT_MS,
       options.settleMs ?? SETTLE_MS,
     );
-    if (!ready.ok) {
+    if (ready.kind === "failed") {
       await stop();
       return ready;
     }

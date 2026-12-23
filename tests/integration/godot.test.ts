@@ -81,7 +81,7 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
     const discovery: Awaited<ReturnType<typeof runCli>> = await runCli(harness, ["scenarios"]);
     expect(discovery.code).toBe(0);
     expect(discovery.result).toMatchObject({
-      ok: true,
+      kind: "succeeded",
       data: { adapter: { adapter: { name: "cappy-godot", version: "0.1.0" } }, scenarios: [expect.objectContaining({ id: "orb_launch" })] },
       warnings: [expect.stringContaining("0.1.0 is older than Cappy " + CAPPY_VERSION)],
     });
@@ -105,7 +105,7 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
   it("applies the game's parameter validation hook", async () => {
     const { result } = await runCli(harness, ["run", "orb_launch", "--param", "power=5", "--param", "gravity=3"]);
     expect(result).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "ADAPTER_OPERATION_FAILED", details: { adapterCode: "INVALID_PARAMETERS" } },
     });
   });
@@ -248,7 +248,7 @@ describe.runIf(godot !== undefined && process.env["CAPPY_GODOT_MOVIE"] === "1")(
       filter: (source: string): boolean => !source.split(path.sep).includes(".godot"),
     });
     const install: Awaited<ReturnType<typeof runCli>> = await runCli(holder, ["addon", "install", "demo"]);
-    expect(install.result).toMatchObject({ ok: true, data: { version: CAPPY_VERSION, lock: "addons/cappy.lock.json" } });
+    expect(install.result).toMatchObject({ kind: "succeeded", data: { version: CAPPY_VERSION, lock: "addons/cappy.lock.json" } });
   });
 
   afterAll(async () => {

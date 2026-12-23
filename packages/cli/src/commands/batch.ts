@@ -189,13 +189,13 @@ export async function batch(context: CommandContext): Promise<CommandResult<Batc
 
   // Every preset and build must exist before anything launches.
   const loaded: Result<LoadedConfig> = await loadProjectConfig(context);
-  if (!loaded.ok) {
+  if (loaded.kind === "failed") {
     return commandFailure(COMMAND, loaded.error, { correlationId });
   }
   for (const [index, job] of jobs.entries()) {
     const build: Result<CappyConfig> = selectBuild(loaded.value.config, job.build);
     const preset: Result<SelectedPreset> = selectPreset(loaded.value.config, job.preset);
-    const problem: CappyError | undefined = !build.ok ? build.error : !preset.ok ? preset.error : undefined;
+    const problem: CappyError | undefined = build.kind === "failed" ? build.error : preset.kind === "failed" ? preset.error : undefined;
     if (problem !== undefined) {
       return commandFailure(COMMAND, { ...problem, details: { ...problem.details, job: index + 1 } }, { correlationId });
     }
@@ -247,7 +247,7 @@ export async function batch(context: CommandContext): Promise<CommandResult<Batc
       ...(result.warnings.length === 0 ? {} : { warnings: result.warnings }),
     };
     warnings.push(...result.warnings.map((warning: string): string => `job ${index + 1}: ${warning}`));
-    if (result.ok) {
+    if (result.kind === "succeeded") {
       reports.push({ ...base, status: "succeeded", exitCode: 0, ...captured });
       continue;
     }

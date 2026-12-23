@@ -48,7 +48,7 @@ export class WindowCaptureRecording implements CaptureRecording {
       progress.directory,
       { gameGroup: game.process.pid, cancel: interrupts.cancel },
     );
-    if (!started.ok) {
+    if (started.kind === "failed") {
       await operation.cancel("the window recorder did not start");
       return started;
     }
@@ -85,7 +85,7 @@ export class WindowCaptureRecording implements CaptureRecording {
     const recordingStopped: number = performance.now();
     this.running = undefined;
     const collected: Result<Artifact> = await collectWindowMaster(recorder, setup.workspace, progress.directory);
-    if (!collected.ok) {
+    if (collected.kind === "failed") {
       return collected;
     }
     const placed: PlacedTimeline = windowTimeline(
@@ -113,7 +113,7 @@ export class WindowCaptureRecording implements CaptureRecording {
 
     job.to("processing");
     const probed: Result<MediaInfo> = await probeMaster(this.capture, collected.value);
-    if (!probed.ok) {
+    if (probed.kind === "failed") {
       return probed;
     }
     const { durationMs }: MediaInfo = probed.value;
@@ -134,12 +134,12 @@ export class WindowCaptureRecording implements CaptureRecording {
     }
     const partial: Result<Artifact> = await collectWindowMaster(this.running, setup.workspace, progress.directory);
     this.running = undefined;
-    if (partial.ok) {
+    if (partial.kind === "succeeded") {
       progress.artifacts.push(partial.value);
     }
     setup.log.record(
       "recording.ended",
-      partial.ok ? { path: partial.value.path, bytes: partial.value.bytes } : { code: partial.error.code },
+      partial.kind === "succeeded" ? { path: partial.value.path, bytes: partial.value.bytes } : { code: partial.error.code },
     );
   }
 

@@ -26,7 +26,7 @@ export async function addon(context: CommandContext, restrictToProject: boolean 
 }
 
 export function renderAddon(result: CommandResult<AddonReport>): string {
-  if (!result.ok) {
+  if (result.kind === "failed") {
     return "";
   }
   if (result.data.changed.length === 0) {

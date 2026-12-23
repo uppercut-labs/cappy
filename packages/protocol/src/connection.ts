@@ -276,7 +276,9 @@ export class AdapterOperation {
     if (waiter !== undefined) {
       clearTimeout(waiter.timer);
       this.waiter = undefined;
-      waiter.deferred.resolve(result.ok ? err(protocolError("PROTOCOL_OUT_OF_STATE", "operation ended early", { op: this.id })) : result);
+      waiter.deferred.resolve(
+        result.kind === "succeeded" ? err(protocolError("PROTOCOL_OUT_OF_STATE", "operation ended early", { op: this.id })) : result,
+      );
     }
     this.settled.resolve(result);
     this.connection.release(this);
@@ -433,7 +435,7 @@ export class AdapterConnection {
     const acknowledged: Promise<Result<void>> = operation.await(expect, timeoutMs);
     this.send(request(operation.id));
     const result: Result<void> = await acknowledged;
-    return result.ok ? ok(operation) : result;
+    return result.kind === "succeeded" ? ok(operation) : result;
   }
 
   private receive(text: string | undefined): void {
@@ -441,7 +443,7 @@ export class AdapterConnection {
       return this.violation(protocolError("PROTOCOL_INVALID_MESSAGE", "binary frames are not part of the protocol"));
     }
     const parsed: ParseResult<AdapterMessage> = parseAdapterMessage(text);
-    if (!parsed.ok) {
+    if (parsed.kind === "invalid") {
       const error: CappyError = protocolError("PROTOCOL_INVALID_MESSAGE", parsed.reason);
       // A scenario list that breaks its schema never arrives, so whoever asked for it hears why now, not at the timeout.
       if (claimsScenarios(text)) {

@@ -132,16 +132,16 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
   const warnings: string[] = [];
   const options: { correlationId: string; warnings: string[] } = { correlationId: context.correlationId, warnings };
   const duration: Result<number | undefined> = parseDuration(context.flags["duration"]);
-  if (!duration.ok) {
+  if (duration.kind === "failed") {
     return commandFailure("record", duration.error, options);
   }
   const loaded: Result<LoadedConfig> = await loadCommandConfig(context);
-  if (!loaded.ok) {
+  if (loaded.kind === "failed") {
     return commandFailure("record", loaded.error, options);
   }
   const { config, projectDir }: LoadedConfig = loaded.value;
   const workspace: Result<ManagedWorkspace> = await ManagedWorkspace.open({ projectDir, config });
-  if (!workspace.ok) {
+  if (workspace.kind === "failed") {
     return commandFailure("record", workspace.error, options);
   }
   const store: SessionStore = new SessionStore(workspace.value);
@@ -156,7 +156,7 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
   let recorder: ObsRecorder | undefined;
   if (context.flags["capture"] === true) {
     const selected: Result<SelectedPreset> = selectPreset(config, textFlag(context, "preset"));
-    if (!selected.ok) {
+    if (selected.kind === "failed") {
       return commandFailure("record", selected.error, options);
     }
     const recorderKind: RecorderConfig["kind"] = recorderOf(selected.value.preset).kind;
@@ -175,7 +175,7 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
       );
     }
     const prepared: Result<PreparedRecorder> = await prepareRecorder(config, selected.value.preset, context.env);
-    if (!prepared.ok) {
+    if (prepared.kind === "failed") {
       return commandFailure("record", prepared.error, options);
     }
     recorder = prepared.value.recorder;
@@ -191,7 +191,7 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
       log.record("addon.stale", { warning });
     },
   });
-  if (!game.ok) {
+  if (game.kind === "failed") {
     await recorder?.close();
     return commandFailure("record", game.error, options);
   }
@@ -225,7 +225,7 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
       correlationId: context.correlationId,
     };
     const created: Result<Session> = await store.save(session);
-    if (!created.ok) {
+    if (created.kind === "failed") {
       return commandFailure("record", created.error, options);
     }
     log.record("session.started", { session: session.id });
@@ -260,7 +260,7 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
     let recording: RecordingStarted | undefined;
     if (recorder !== undefined) {
       const confirmed: Result<RecordingStarted> = await recorder.start(config.timeouts.obsMs);
-      if (!confirmed.ok) {
+      if (confirmed.kind === "failed") {
         return await fail(confirmed.error);
       }
       recording = confirmed.value;
@@ -270,7 +270,7 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
       correlationId: context.correlationId,
       startTimeoutMs: config.timeouts.readyMs,
     });
-    if (!started.ok) {
+    if (started.kind === "failed") {
       return await fail(started.error);
     }
     const operation: AdapterOperation = started.value;
@@ -280,14 +280,14 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
 
     const ending: Ending = await waitForEnding(operation, interrupts, recorder, duration.value);
     const ended: Result<OperationOutcome> = await endOperation(operation, ending, interrupts, config.timeouts.readyMs);
-    const missingWindow: CappyError | undefined = ended.ok ? recorder?.missingWindow() : undefined;
+    const missingWindow: CappyError | undefined = ended.kind === "succeeded" ? recorder?.missingWindow() : undefined;
     const outcome: Result<OperationOutcome> = missingWindow === undefined ? ended : err(missingWindow);
-    if (!outcome.ok) {
+    if (outcome.kind === "failed") {
       const kept: Result<Artifact> | undefined =
         recorder !== undefined && recording !== undefined && isPictureError(outcome.error)
           ? await collectMaster(recorder, recording, workspace.value, `sessions/${session.id}`, config.timeouts.obsMs)
           : undefined;
-      return await fail(outcome.error, operation, kept?.ok === true ? kept.value : undefined);
+      return await fail(outcome.error, operation, kept?.kind === "succeeded" ? kept.value : undefined);
     }
 
     let master: Artifact | undefined;
@@ -299,7 +299,7 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
         `sessions/${session.id}`,
         config.timeouts.obsMs,
       );
-      if (!collected.ok) {
+      if (collected.kind === "failed") {
         return await fail(collected.error, operation);
       }
       master = collected.value;
@@ -326,7 +326,7 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
       );
     }
     const stored: Result<ReplayEnvelope> = await store.storeReplay(session.id, handoff, replayRequirements(connection.capabilities));
-    if (!stored.ok) {
+    if (stored.kind === "failed") {
       return await fail(stored.error, operation);
     }
     const saved: Session = await finish("completed", operation, { replay: stored.value });

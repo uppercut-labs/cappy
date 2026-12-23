@@ -71,7 +71,11 @@ async function runCli(launcher, commandArgs, cwd) {
 
 function parseJsonEnvelope(output, label) {
   const result = jsonResult(output.trim(), label);
-  assert(result && typeof result === "object" && typeof result.ok === "boolean", `${label} did not return a Cappy JSON result`);
+  assert(
+    result && typeof result === "object" && result.schemaVersion === 2 && (result.kind === "succeeded" || result.kind === "failed"),
+    `${label} did not return a Cappy JSON result`,
+  );
+  assert(!Object.hasOwn(result, "ok"), `${label} returned a result with the 1.x ok key`);
   return result;
 }
 
@@ -257,7 +261,7 @@ try {
   const missingConfig = await runCli(projectLauncher, ["doctor", "--json", "-C", empty], empty);
   const missing = parseJsonEnvelope(missingConfig.stdout, "doctor missing-config JSON");
   assert(
-    missingConfig.code === 3 && !missing.ok && missing.error.code === "CONFIG_NOT_FOUND",
+    missingConfig.code === 3 && missing.kind === "failed" && missing.error.code === "CONFIG_NOT_FOUND",
     "missing configuration must return CONFIG_NOT_FOUND (exit 3)",
   );
 
@@ -268,7 +272,7 @@ try {
   const installed = await runCli(projectLauncher, installArgs, installRoot);
   const addon = parseJsonEnvelope(installed.stdout, "installed package Godot addon JSON");
   assert(
-    installed.code === 0 && addon.ok && addon.data.version === installedPackage.version,
+    installed.code === 0 && addon.kind === "succeeded" && addon.data.version === installedPackage.version,
     "the installed Cappy tarball could not install its Godot addon",
   );
   const lock = JSON.parse(await readFile(path.join(godotProject, "addons/cappy.lock.json"), "utf8"));
@@ -284,7 +288,10 @@ try {
   }
   const repeated = await runCli(projectLauncher, installArgs, installRoot);
   const unchanged = parseJsonEnvelope(repeated.stdout, "installed package Godot addon no-op JSON");
-  assert(repeated.code === 0 && unchanged.ok && unchanged.data.changed.length === 0, "a repeated packaged addon install wrote files");
+  assert(
+    repeated.code === 0 && unchanged.kind === "succeeded" && unchanged.data.changed.length === 0,
+    "a repeated packaged addon install wrote files",
+  );
 
   const simulator = path.join(root, "fixtures/adapter-simulator/dist/bin.js");
   await access(simulator);
@@ -303,7 +310,7 @@ try {
   const doctor = await runCli(projectLauncher, ["doctor", "--json", "-C", project], project);
   const doctorResult = parseJsonEnvelope(doctor.stdout, "doctor controlled-project JSON");
   assert(
-    doctor.code === 4 && !doctorResult.ok && doctorResult.error.code === "DOCTOR_CHECKS_FAILED",
+    doctor.code === 4 && doctorResult.kind === "failed" && doctorResult.error.code === "DOCTOR_CHECKS_FAILED",
     `doctor with absent tools/OBS must return DOCTOR_CHECKS_FAILED (exit 4); got exit ${doctor.code}, ${JSON.stringify(doctorResult.error)}`,
   );
   assert(
@@ -314,20 +321,23 @@ try {
   const scenarios = await runCli(projectLauncher, ["scenarios", "--json", "-C", project], project);
   const scenarioResult = parseJsonEnvelope(scenarios.stdout, "fixture scenarios JSON");
   assert(
-    scenarios.code === 0 && scenarioResult.ok && Array.isArray(scenarioResult.data?.scenarios) && scenarioResult.data.scenarios.length > 0,
+    scenarios.code === 0 &&
+      scenarioResult.kind === "succeeded" &&
+      Array.isArray(scenarioResult.data?.scenarios) &&
+      scenarioResult.data.scenarios.length > 0,
     "installed CLI could not discover the fixture scenario",
   );
   const recorded = await runCli(projectLauncher, ["record", "--duration", "0.2", "--json", "-C", project], project);
   const recordResult = parseJsonEnvelope(recorded.stdout, "fixture record JSON");
   assert(
-    recorded.code === 0 && recordResult.ok && recordResult.data?.replayable === true,
+    recorded.code === 0 && recordResult.kind === "succeeded" && recordResult.data?.replayable === true,
     "installed CLI could not record a replayable fixture session",
   );
   const sessionId = recordResult.data.session.id;
   const replayed = await runCli(projectLauncher, ["replay", sessionId, "--no-capture", "--json", "-C", project], project);
   const replayResult = parseJsonEnvelope(replayed.stdout, "fixture no-capture replay JSON");
   assert(
-    replayed.code === 0 && replayResult.ok && replayResult.data?.captured === false,
+    replayed.code === 0 && replayResult.kind === "succeeded" && replayResult.data?.captured === false,
     "installed CLI could not replay a fixture session without capture",
   );
 
@@ -354,7 +364,7 @@ try {
     );
     const cancellation = parseJsonEnvelope(cancelProcess.stdout, "fixture cancellation JSON");
     assert(
-      !cancellation.ok && cancellation.error.code === "OPERATION_CANCELLED",
+      cancellation.kind === "failed" && cancellation.error.code === "OPERATION_CANCELLED",
       "cancelled fixture session did not report OPERATION_CANCELLED",
     );
     assert(cancellation.data?.session?.status === "cancelled", "cancelled fixture session was not persisted as cancelled");

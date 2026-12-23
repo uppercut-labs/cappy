@@ -22,7 +22,7 @@ const minimal = {
 
 function issuesOf(raw: unknown): ConfigIssue[] {
   const result = parseConfig(raw);
-  if (result.ok) {
+  if (result.kind === "succeeded") {
     throw new Error("expected configuration to be invalid");
   }
   expect(result.error.code).toBe("CONFIG_INVALID");
@@ -33,8 +33,8 @@ function issuesOf(raw: unknown): ConfigIssue[] {
 describe("parseConfig", () => {
   it("accepts a minimal configuration and applies defaults", () => {
     const result = parseConfig(minimal);
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    expect(result.kind).toBe("succeeded");
+    if (result.kind === "failed") return;
     expect(result.value.adapter.host).toBe("127.0.0.1");
     expect(result.value.game.args).toEqual([]);
     expect(result.value.presets).toEqual({});
@@ -59,8 +59,8 @@ describe("parseConfig", () => {
       },
       defaultPreset: "trailer",
     });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    expect(result.kind).toBe("succeeded");
+    if (result.kind === "failed") return;
     expect(result.value.obs?.switchScene).toBe(false);
     expect(result.value.presets["trailer"]?.derivatives[0]?.required).toBe(true);
   });
@@ -118,7 +118,7 @@ describe("parseConfig", () => {
 
 function valid(raw: unknown): CappyConfig {
   const result = parseConfig(raw);
-  if (!result.ok) {
+  if (result.kind === "failed") {
     throw new Error(JSON.stringify(result.error.details));
   }
   return result.value;
@@ -256,29 +256,32 @@ describe("game launch arguments", () => {
   it("puts the movie recorder's arguments before the game's first --, with tokens substituted", () => {
     const game = valid({ ...minimal, game: { command: "engine", args: ["--path", ".", "--", "--level={fps}fps"] } }).game;
     expect(gameArguments(game, movie)).toEqual({
-      ok: true,
+      kind: "succeeded",
       value: ["--path", ".", "--write-movie", "/tmp/cap/.movie/frame.png", "--fixed-fps", "30", "--", "--level=30fps"],
     });
     const plain = valid({ ...minimal, game: { command: "engine", args: ["--path", "."] } }).game;
     expect(gameArguments(plain, movie)).toMatchObject({
       value: ["--path", ".", "--write-movie", "/tmp/cap/.movie/frame.png", "--fixed-fps", "30"],
     });
-    expect(gameArguments(plain)).toEqual({ ok: true, value: ["--path", "."] });
+    expect(gameArguments(plain)).toEqual({ kind: "succeeded", value: ["--path", "."] });
   });
 
   it("accepts tokens in the game's own arguments", () => {
     const game = valid({ ...minimal, game: { command: "engine", args: ["--frames={movieDir}"] } }).game;
-    expect(gameArguments(game, { ...movie, launchArgs: [] })).toMatchObject({ ok: true, value: ["--frames=/tmp/cap/.movie"] });
+    expect(gameArguments(game, { ...movie, launchArgs: [] })).toMatchObject({ kind: "succeeded", value: ["--frames=/tmp/cap/.movie"] });
   });
 
   it("refuses a movie launch that never says where to write, and tokens outside one", () => {
     const game = valid(minimal).game;
     expect(gameArguments(game, { ...movie, launchArgs: ["--fixed-fps", "{fps}"] })).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "CONFIG_INVALID" },
     });
     const tokens = valid({ ...minimal, game: { command: "engine", args: ["--write-movie", "{movieFile}"] } }).game;
-    expect(gameArguments(tokens)).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID", details: { argument: "{movieFile}" } } });
+    expect(gameArguments(tokens)).toMatchObject({
+      kind: "failed",
+      error: { code: "CONFIG_INVALID", details: { argument: "{movieFile}" } },
+    });
   });
 });
 
@@ -290,11 +293,11 @@ describe("game environment", () => {
       builds: { n64: { env: { LOOK: "n64" } }, plain: { game: { args: ["--plain"] } } },
     });
     expect(selectBuild(config, "n64")).toMatchObject({
-      ok: true,
+      kind: "succeeded",
       value: { game: { command: "demo-game", env: { LEVEL: "1", LOOK: "n64" } } },
     });
     expect(selectBuild(config, "plain")).toMatchObject({
-      ok: true,
+      kind: "succeeded",
       value: { game: { args: ["--plain"], env: { LEVEL: "1", LOOK: "ps1" } } },
     });
   });
@@ -323,8 +326,8 @@ describe("loadConfig", () => {
   it("loads cappy.config.json from the project directory", async () => {
     await writeFile(path.join(dir, "cappy.config.json"), JSON.stringify(minimal));
     const result = await loadConfig({ projectDir: dir });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    expect(result.kind).toBe("succeeded");
+    if (result.kind === "failed") return;
     expect(result.value.projectDir).toBe(path.resolve(dir));
     expect(result.value.configPath).toBe(path.join(path.resolve(dir), "cappy.config.json"));
     expect(result.value.config.project.id).toBe("demo");
@@ -332,24 +335,24 @@ describe("loadConfig", () => {
 
   it("fails with CONFIG_NOT_FOUND when the file is missing", async () => {
     const result = await loadConfig({ projectDir: dir });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
+    expect(result.kind).toBe("failed");
+    if (result.kind === "succeeded") return;
     expect(result.error).toMatchObject({ code: "CONFIG_NOT_FOUND", operation: "config.load", retryable: false });
   });
 
   it("fails with CONFIG_PARSE_ERROR for malformed JSON", async () => {
     await writeFile(path.join(dir, "cappy.config.json"), "{ not json");
     const result = await loadConfig({ projectDir: dir });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
+    expect(result.kind).toBe("failed");
+    if (result.kind === "succeeded") return;
     expect(result.error.code).toBe("CONFIG_PARSE_ERROR");
   });
 
   it("fails with CONFIG_INVALID for schema-invalid content", async () => {
     await writeFile(path.join(dir, "custom.json"), JSON.stringify({ ...minimal, adapter: {} }));
     const result = await loadConfig({ projectDir: dir, configPath: "custom.json" });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
+    expect(result.kind).toBe("failed");
+    if (result.kind === "succeeded") return;
     expect(result.error.code).toBe("CONFIG_INVALID");
     expect(result.error.details?.["issues"]).toEqual([expect.objectContaining({ path: "adapter.port" })]);
   });
@@ -361,8 +364,8 @@ describe("cappy.config.example.json", () => {
     const { fileURLToPath } = await import("node:url");
     const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../cappy.config.example.json");
     const parsed = parseConfig(JSON.parse(await readFile(file, "utf8")), file);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
+    expect(parsed.kind).toBe("succeeded");
+    if (parsed.kind === "failed") return;
     expect(parsed.value.obs?.passwordEnv).toBe("CAPPY_OBS_PASSWORD");
     expect(Object.keys(parsed.value.presets)).toEqual(["trailer", "master-only", "background"]);
     expect(parsed.value.presets["background"]?.recorder).toMatchObject({ kind: "movie", fps: 30 });
@@ -372,12 +375,15 @@ describe("cappy.config.example.json", () => {
 describe("preset check", () => {
   const checkOf = (check: unknown) => {
     const result = parseConfig({ ...minimal, presets: { a: check === undefined ? {} : { check } } });
-    return result.ok ? result.value.presets["a"]?.check : result.error.code;
+    return result.kind === "succeeded" ? result.value.presets["a"]?.check : result.error.code;
   };
 
   it("stays absent when a preset has none, so older configurations keep their preset", () => {
     expect(checkOf(undefined)).toBeUndefined();
-    expect(parseConfig({ ...minimal, presets: { a: {} } })).toMatchObject({ ok: true, value: { presets: { a: { derivatives: [] } } } });
+    expect(parseConfig({ ...minimal, presets: { a: {} } })).toMatchObject({
+      kind: "succeeded",
+      value: { presets: { a: { derivatives: [] } } },
+    });
   });
 
   it("turns every check on unless it is false, with a 5 s frozen limit", () => {
