@@ -247,7 +247,7 @@ describe.skipIf(process.platform === "win32")("Ctrl+C", { timeout: 60_000 }, () 
     await reach(running, async () => (await savedSessions()).length === 1);
     cappy?.kill("SIGINT");
     await expectCancelled(running);
-    expect((await savedSessions()).map((session) => session["status"])).toEqual(["cancelled"]);
+    expect((await savedSessions()).map((session) => session["state"].kind)).toEqual(["cancelled"]);
     expect(harness.obs.requests.map((request) => request.requestType)).not.toContain("StartRecord");
   });
 
@@ -286,7 +286,7 @@ describe.skipIf(process.platform === "win32")("Ctrl+C", { timeout: 60_000 }, () 
     cappy?.kill("SIGINT");
     const { data } = await expectCancelled(running);
     const [session] = await savedSessions();
-    expect(session).toMatchObject({ status: "cancelled" });
+    expect(session).toMatchObject({ state: { kind: "cancelled" } });
     expect(data?.["master"]).toMatchObject({ role: "master", path: `sessions/${String(session?.["id"])}/master.mkv` });
     expect(await readdir(path.join(home, "recordings"))).toEqual([]);
   });
@@ -364,8 +364,8 @@ describe.skipIf(process.platform === "win32")("Ctrl+C that reaches the game firs
     if (data?.["manifest"] !== undefined) {
       expect((await readJson(String(data["manifest"])))["status"]).toBe("cancelled");
     }
-    const statuses: unknown[] = (await savedSessions()).map((session) => session["status"]);
-    expect(statuses).toEqual([sessionId === "" ? "cancelled" : "completed"]);
+    const states: unknown[] = (await savedSessions()).map((session) => session["state"].kind);
+    expect(states).toEqual([sessionId === "" ? "cancelled" : "completed"]);
   });
 
   it("is cancelled when the game quits before it connects", async () => {
