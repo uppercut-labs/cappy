@@ -2,6 +2,7 @@ import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { performance } from "node:perf_hooks";
 import { type Interface, createInterface } from "node:readline";
 import { type CappyError, type Result, err, ok } from "@uppercut-labs/cappy-internal-core";
+import { assertNever } from "./assert-never.js";
 import { type HelperCommand, screenRecordingDenied, windowError } from "./helper.js";
 import {
   type ClockMessage,
@@ -96,8 +97,12 @@ class HelperProcess {
     });
     let onStarted!: (message: StartedMessage) => void;
     let onEnded!: (ending: HelperEnding) => void;
-    this.started = new Promise((resolve) => (onStarted = resolve));
-    this.ended = new Promise((resolve) => (onEnded = resolve));
+    this.started = new Promise((resolve: (message: StartedMessage) => void): void => {
+      onStarted = resolve;
+    });
+    this.ended = new Promise((resolve: (ending: HelperEnding) => void): void => {
+      onEnded = resolve;
+    });
 
     // Writing to a helper that has just exited fails here; its ending says why.
     this.child.stdin.on("error", (): void => undefined);
@@ -114,12 +119,18 @@ class HelperProcess {
       const message: RecordingMessage | undefined = recordingMessageSchema.safeParse(value).data;
       if (message === undefined) {
         onEnded({ kind: "garbled", line: line.slice(0, 200) });
-      } else if (message.kind === "started") {
-        onStarted(message);
-      } else if (message.kind === "clock") {
-        this.clockWaiters.shift()?.(message);
-      } else {
-        onEnded(message);
+        return;
+      }
+      switch (message.kind) {
+        case "started":
+          return onStarted(message);
+        case "clock":
+          return this.clockWaiters.shift()?.(message);
+        case "stopped":
+        case "error":
+          return onEnded(message);
+        default:
+          return assertNever(message);
       }
     });
     this.child.once("error", (cause: Error): void => onEnded({ kind: "exited", exitCode: null, signal: null, spawnError: cause.message }));
@@ -220,7 +231,7 @@ export class WindowRecorder {
   /** Resolves when the recording ends without `stop`, such as when the application quits. */
   get interrupted(): Promise<CappyError> {
     return this.helper.ended.then((ending: HelperEnding): CappyError | Promise<never> =>
-      this.isStopping ? new Promise<never>(() => undefined) : endingError(ending, this.window.application, this.helper.stderr),
+      this.isStopping ? new Promise<never>((): void => undefined) : endingError(ending, this.window.application, this.helper.stderr),
     );
   }
 
@@ -291,6 +302,8 @@ function refusalError(refusal: ErrorMessage, application: string): CappyError {
       return screenRecordingDenied();
     case "failed":
       return windowError("TOOL_FAILED", `the window recorder failed: ${refusal.message}`);
+    default:
+      return assertNever(refusal.code);
   }
 }
 
@@ -311,5 +324,7 @@ function endingError(ending: HelperEnding, application: string, stderr: string):
         ...(ending.spawnError === undefined ? {} : { spawnError: ending.spawnError }),
         stderr,
       });
+    default:
+      return assertNever(ending);
   }
 }
