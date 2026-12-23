@@ -50,7 +50,7 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
     const { code, result } = await runCli(harness, ["scenarios"]);
     expect(code).toBe(0);
     expect(result["data"]["adapter"]).toMatchObject({
-      adapter: { name: "cappy-godot", version: "2.0.0" },
+      adapter: { name: "cappy-godot", version: "2.0.1" },
       game: { id: "cappy-godot-demo", name: "Cappy Godot Demo" },
       build: "0.1.0",
       capabilities: ["alternate_cameras", "deterministic_replay", "freeform_recording", "replay", "scenarios", "time_scale"],
@@ -234,7 +234,7 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
 /*
  * Godot Movie Maker under the movie recorder. Opt-in with CAPPY_REAL_TOOLS=1
  * and CAPPY_GODOT_MOVIE=1: Movie Maker needs a real renderer, so Godot opens
- * a window (placed off-screen), which headless hosts cannot do.
+ * a window, which headless hosts cannot do.
  */
 describe.runIf(godot !== undefined && process.env["CAPPY_GODOT_MOVIE"] === "1")("Godot Movie Maker", { timeout: 180_000 }, () => {
   let demo: string;
@@ -316,6 +316,47 @@ describe.runIf(godot !== undefined && process.env["CAPPY_GODOT_MOVIE"] === "1")(
       black: { verdict: "passed", blackMs: 0 },
       frozen: { verdict: "passed", maxMs: 5_000 },
       sound: { verdict: "off", tracks: 1 },
+    });
+  });
+
+  it("fails a movie with frames that Godot did not draw, which Movie Maker fills with the last picture", async () => {
+    // Stops the drawing for ten frames of the flight, as macOS does with a hidden window. Godot draws even then
+    // while a game uploads new data, which the demo's redraw does in every frame, so this copy doesn't redraw.
+    const hidden: string = path.join(harness.project, "hidden-demo");
+    await cp(demo, hidden, { recursive: true });
+    const gameFile: string = path.join(hidden, "main.gd");
+    const game: string = await readFile(gameFile, "utf8");
+    const still: string = game.replace("\tqueue_redraw()\n", "");
+    expect(still).not.toBe(game);
+    await writeFile(gameFile, still);
+    await writeFile(
+      path.join(hidden, "hide.gd"),
+      [
+        "extends Node",
+        "var _frames: int = 0",
+        "func _process(_delta: float) -> void:",
+        "\tvar game: Node = get_tree().current_scene",
+        '\tvar orb: RefCounted = game.get("_orb") if game != null else null',
+        '\tif orb != null and not orb.get_meta("waiting", true):',
+        "\t\t_frames += 1",
+        "\tRenderingServer.render_loop_enabled = _frames < 5 or _frames >= 15",
+        "",
+      ].join("\n"),
+    );
+    const projectFile: string = path.join(hidden, "project.godot");
+    const settings: string = await readFile(projectFile, "utf8");
+    await writeFile(projectFile, settings.replace("[autoload]\n", '[autoload]\n\nHide="*res://hide.gd"\n'));
+    const configPath: string = path.join(harness.project, "cappy.config.json");
+    const config: Record<string, any> = JSON.parse(await readFile(configPath, "utf8")) as Record<string, any>;
+    config["game"]["args"][1] = hidden;
+    await writeFile(configPath, JSON.stringify(config));
+
+    const { code, result } = await runCli(harness, ["run", "orb_launch", "-pa", "power=4", "-p", "movie"]);
+    expect(code).toBe(1);
+    expect(result["error"]).toMatchObject({
+      code: "ADAPTER_OPERATION_FAILED",
+      message: expect.stringMatching(/Godot skipped drawing 10 of the operation's \d+ frames/),
+      details: { adapterCode: "MOVIE_FRAMES_NOT_DRAWN" },
     });
   });
 

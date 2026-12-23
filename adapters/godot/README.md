@@ -112,7 +112,7 @@ Keep passing simulation time to `op.event()`. Cappy's timeline needs presented t
 With a capture preset whose recorder is `movie`, Godot renders offline with Movie Maker and Cappy builds the master from exactly the operation's frames. The preset's `launchArgs` start Movie Maker:
 
 ```json
-"game": { "command": "godot", "args": ["--path", "/absolute/path/to/my-game", "--position", "-10000,-10000"] },
+"game": { "command": "godot", "args": ["--path", "/absolute/path/to/my-game"] },
 "presets": {
   "background": {
     "recorder": { "kind": "movie", "fps": 30, "launchArgs": ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"] },
@@ -123,7 +123,7 @@ With a capture preset whose recorder is `movie`, Godot renders offline with Movi
 
 `"check": { "sound": false }` is for a scene without sound. Leave it out when the capture should have some: Cappy then fails a silent master.
 
-Movie Maker needs a real renderer, so do not pass `--headless`; a window position far off-screen keeps the window out of the way. Godot puts engine arguments before `--`, and Cappy inserts `launchArgs` there.
+Movie Maker needs a real renderer, so do not pass `--headless`. Keep the game's window on the screen and not minimized while it renders. Godot doesn't draw a window that the system hides, and Movie Maker then writes the last picture again. The addon notices this and fails the operation with `MOVIE_FRAMES_NOT_DRAWN`. On macOS a borderless window placed off-screen is hidden in this way, while one with a title bar always keeps an edge on the screen. Godot puts engine arguments before `--`, and Cappy inserts `launchArgs` there.
 
 When `Engine.get_write_movie_path()` is set, the addon is frame-exact. It advertises `frame_exact` and stamps `started`, every `op.event()`, and `op.complete()` with the current Movie Maker frame. The operation covers the frames from the one on which it started up to, but not including, the one on which it completed. `Cappy.frame_rate()` is the rate (`CAPPY_FRAME_RATE` from Cappy, otherwise the `editor/movie_writer/fps` setting), `Cappy.current_frame()` is the frame being produced, and `op.elapsed_frames()` counts frames since the start. `op.elapsed_msec()` counts rendered frames (frames x 1000 / rate) instead of wall-clock time, so games that time their events with it stay exact. Games that time events by their physics tick, like the demo, already are.
 

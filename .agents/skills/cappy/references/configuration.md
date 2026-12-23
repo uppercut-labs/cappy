@@ -98,7 +98,7 @@ A preset with `"recorder": { "kind": "movie", ... }` does not use OBS. The game 
 }
 ```
 
-- `launchArgs` go into the game launch before the first `--` of `game.args`. `{movieFile}`, `{movieDir}`, and `{fps}` are filled in; the example starts Godot's Movie Maker. Movie Maker needs a real renderer: no `--headless`, and an off-screen window position keeps it out of the way.
+- `launchArgs` go into the game launch before the first `--` of `game.args`. `{movieFile}`, `{movieDir}`, and `{fps}` are filled in; the example starts Godot's Movie Maker. Movie Maker needs a real renderer, so no `--headless`, and a window that stays on the screen and is not minimized. Otherwise Godot may skip frames, and the addon fails with `MOVIE_FRAMES_NOT_DRAWN`.
 - Options: `crf` (default 16) and `preset` for the master, `audio` (default true), and `lossless` (also keep `sequence.mkv`, lossless).
 - The game's adapter must advertise `frame_exact`; the Godot addon does whenever Movie Maker is on.
 - The manifest's `movie` section holds the frame rate, frame count, the game's frames, and a SHA-256 per frame. Two runs of a deterministic scenario give identical hashes.
