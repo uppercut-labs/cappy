@@ -184,6 +184,16 @@ export class ObsRecorder {
   private readonly mutedInputs: Set<string> = new Set();
   private switchedFrom: { readonly previous: string; readonly scene: string } | undefined;
   private readonly problems: string[] = [];
+  /** The window was open before recording and showed nothing yet, so the operation waits for its picture. */
+  private awaitsPicture: boolean = false;
+  private readonly reportShown: () => void;
+  /**
+   * Resolves once OBS records what the operation is about to show. That is at
+   * the confirmed start, except for a window that was open before it and is
+   * still black: then it is the first sample that is not black. It never
+   * resolves for a window that stays black; `failed` does.
+   */
+  readonly shown: Promise<void>;
   private readonly reportFailure: (error: CappyError) => void;
   /** Resolves when the recording can no longer succeed: OBS disconnected, the window never appeared, or the picture stayed black. */
   readonly failed: Promise<CappyError>;
@@ -200,6 +210,11 @@ export class ObsRecorder {
       report = resolve;
     });
     this.reportFailure = report;
+    let reportShown: () => void = (): void => undefined;
+    this.shown = new Promise<void>((resolve: () => void): void => {
+      reportShown = resolve;
+    });
+    this.reportShown = reportShown;
     // `disconnected` never rejects.
     void client.disconnected.then(report);
     client.onEvent((event: ObsEvent): void => {
@@ -387,6 +402,9 @@ export class ObsRecorder {
       return err(recordError("OBS_START_FAILED", `OBS did not confirm recording within ${timeoutMs} ms`, { cause: active.error.code }));
     }
     const confirmedAt: Date = new Date();
+    if (!this.awaitsPicture) {
+      this.reportShown();
+    }
     this.watching = true;
     this.watch = this.watchPicture();
     return ok({ requestedAt, confirmedAt });
@@ -491,8 +509,10 @@ export class ObsRecorder {
       if (looked.kind === "failed") {
         return looked;
       }
-      if (looked.value) {
-        await this.settlePicture(picture);
+      if (looked.value && picture.sampled !== undefined) {
+        const kind: PictureKind | undefined = await this.settlePicture(picture);
+        // One flat colour is a picture too: a game may open on one and stay there.
+        this.awaitsPicture = kind === "black" || kind === undefined;
       }
     }
     if (this.managedInputs !== undefined && picture !== undefined) {
@@ -503,13 +523,13 @@ export class ObsRecorder {
     return ok(undefined);
   }
 
-  /** Give a source that was just pointed at its window a moment to show it. */
-  private async settlePicture(picture: CapturePicture): Promise<void> {
+  /** Give a source that was just pointed at its window a moment to show it. Returns what it showed last. */
+  private async settlePicture(picture: CapturePicture): Promise<PictureKind | undefined> {
     const deadline: number = performance.now() + PICTURE_SETTLE_MS;
-    while (performance.now() < deadline) {
+    for (;;) {
       const kind: PictureKind | undefined = await this.samplePicture(picture);
-      if (kind === "content" || kind === undefined) {
-        return;
+      if (kind === "content" || kind === undefined || performance.now() >= deadline) {
+        return kind;
       }
       await delay(PICTURE_POLL_MS);
     }
@@ -582,7 +602,11 @@ export class ObsRecorder {
       failures = kind === undefined ? failures + 1 : 0;
       if (failures >= MAX_SAMPLE_FAILURES) {
         this.problems.push(`OBS gave no usable screenshot of scene "${scene}", so the live picture was not checked for black`);
+        this.reportShown();
         return;
+      }
+      if (kind === "content" || kind === "flat") {
+        this.reportShown();
       }
       if (kind === "content") {
         this.pictureCheck = { name: "obs.picture", passed: true };

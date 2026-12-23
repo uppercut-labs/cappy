@@ -43,6 +43,8 @@ export interface CaptureRecording {
   adapterProblem(connection: AdapterConnection): CappyError | undefined;
   /** Start recording a prepared operation. When that fails, the operation is cancelled. */
   start(operation: AdapterOperation, game: GameSession, interrupts: Interrupts): Promise<Result<void>>;
+  /** Resolves once the operation may start: the video then shows the game. Never, when the recording fails first. */
+  shown(): Promise<void>;
   /** The progress message that says a take is being recorded. */
   announcement(take: number): string;
   /** Resolves when the recording ends without being asked to; never, when it does not. */

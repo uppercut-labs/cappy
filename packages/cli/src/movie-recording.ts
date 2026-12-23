@@ -77,6 +77,10 @@ export class MovieCaptureRecording implements CaptureRecording {
     return ok(undefined);
   }
 
+  async shown(): Promise<void> {
+    // Every frame of this recorder is the game's own.
+  }
+
   announcement(take: number): string {
     return `Rendering ${this.capture.progress.captureId} (take ${take}) at ${this.config.fps} fps, offline. Ctrl+C cancels.\n`;
   }
