@@ -86,7 +86,7 @@ npx cappy scenarios -C <project-dir>
 
 `doctor` checks config, workspace, the game command, the Godot addon, FFmpeg/ffprobe, and OBS without launching the game. Fix every `FAIL`; `WARN` is advisory. `scenarios` launches the game, completes the handshake, lists registered scenarios with their parameters, and stops the game. If `scenarios` hangs until `ADAPTER_CONNECT_TIMEOUT`, the addon is not installed, not enabled, or the command launched something other than the game.
 
-Add `--json` (`-j`) whenever you need to read a result: stdout is then exactly one JSON envelope with `ok`, `data`, `warnings`, and, on failure, `error.code`. Decide from `error.code` and the exit code, not from human text.
+Add `--json` (`-j`) whenever you need to read a result: stdout is then exactly one JSON envelope with `kind` (`succeeded` or `failed`), `data`, `warnings`, and, on failure, `error.code`. The local MCP tools return the same envelope. Decide from `kind`, `error.code`, and the exit code, not from human text. Before 2.0 the envelope said `ok: true` or `ok: false` where it now says `kind`, so a script written for 1.x that tests `ok` needs [the change](https://docs.uppercut-labs.com/cappy/migrating-to-2.md).
 
 ### 5. Capture
 

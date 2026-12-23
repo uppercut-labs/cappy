@@ -400,7 +400,7 @@ Structured errors include at minimum:
 - relevant bounded details;
 - whether retry is plausibly useful when known.
 
-Every result, success or failure, is wrapped in one envelope carrying a result schema version, the command name, a correlation ID, `ok`, warnings, and either `data` or `error`.
+Every result, success or failure, is wrapped in one envelope carrying a result schema version (2), the command name, a correlation ID, `kind`, warnings, and either `data` or `error`. `kind` is `succeeded` or `failed`; a failure may also carry partial `data`, and a cancelled command is a failure with the code `OPERATION_CANCELLED` (ADR-039).
 
 Exit codes are stable:
 
@@ -1334,9 +1334,11 @@ The existing npm package exposes `cappy mcp -C <project> [-c <config>]` over
 stdio. Typed tools reuse existing commands and envelopes, including warnings,
 correlation IDs and errors. Tool discovery covers diagnostics, scenarios,
 inventory, capture, positive-duration recording, replay, comparisons, timelines,
-preview cleanup and separately confirmed deletion. Only one operation runs per
-server. No shell-command tool or arbitrary external filesystem reader is exposed.
-Protocol stdout is isolated from progress output and interactive line input.
+preview cleanup and separately confirmed deletion. An inventory item's `record`
+says whether Cappy read the item's own file: `kind` is `none`, `unreadable` or
+`read`. Only one operation runs per server. No shell-command tool or arbitrary
+external filesystem reader is exposed. Protocol stdout is isolated from progress
+output and interactive line input.
 
 Cancellation and disconnect reach recording interrupts and game startup, wait
 for cleanup and never report cancelled work as successful. Existing media jobs

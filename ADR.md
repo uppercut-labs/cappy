@@ -411,3 +411,13 @@ npm provenance. The trusted publisher must name `publish.yml` with no environmen
 **Rationale:** The names follow the file names. The autoload is `Cappy`, and Godot refuses a class with an autoload's name. The `Cappy` prefix keeps them apart from a game's classes, and games already gave these names to their preload constants. Parameter specs stay `Variant` values so a bad spec still reaches the addon's check and is reported by scenario and parameter name. A typed result would be refused by Godot before `complete` runs, and Cappy would wait on an operation that never ends, while a refused registration shows at once. Global class names resolve only after Godot has imported the project, which the addon cannot assume of its own scripts.
 
 **Consequences:** Game code passes typed dictionaries and arrays where it built plain ones, or passed literals through `call()` or an untyped variable. A project that treats `shadowed_global_identifier` as an error removes its preload constants. A game that names the classes without preloading them needs an import after the addon is installed.
+
+## ADR-039 - Results name their variant with `kind`
+
+**Status:** Accepted (2026-12-22, 2.0.0). Breaking for readers of results.
+
+**Decision:** The envelope of every `--json` command and MCP tool says `kind: "succeeded"` or `kind: "failed"` where it said `ok`, and its `schemaVersion` is 2. No `ok` key is kept beside it. A cancelled command stays a failure with the code `OPERATION_CANCELLED` and exit code 130. The record of an MCP inventory item says `kind: "none"`, `"unreadable"` or `"read"` where it said `state`. Cappy's internal results use `kind` as well. The adapter protocol, the config schema and the manifests keep their formats.
+
+**Rationale:** The manifests already say `succeeded` and `failed`, so a result now uses the same two words, and every union Cappy owns has the same discriminator. The schema version lets a script tell the two shapes apart. Keeping `ok` as well would leave two answers to one question in a format that is meant to have one.
+
+**Consequences:** `!result.ok` is true for every 2.0 result, so a script that is not updated treats a success as a failure. Exit codes and error codes did not change, and a script that reads only those needs no edit. `docs/migrating-to-2.md` shows both forms.
