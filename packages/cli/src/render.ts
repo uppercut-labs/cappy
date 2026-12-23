@@ -46,7 +46,7 @@ export function renderDoctor(result: CommandResult<DoctorReport>): string {
   for (const entry of report.checks) {
     lines.push(`  ${entry.status.toUpperCase().padEnd(4)}  ${entry.id.padEnd(width)}  ${entry.summary}`);
   }
-  if (result.ok) {
+  if (result.kind === "succeeded") {
     const warnings: number = report.checks.filter((entry: DoctorCheck): boolean => entry.status === "warn").length;
     lines.push(warnings === 0 ? "All checks passed." : `All checks passed with ${warnings} warning(s).`);
   }

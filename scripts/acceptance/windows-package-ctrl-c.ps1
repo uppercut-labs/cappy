@@ -62,6 +62,9 @@ try {
   if (-not $cappy.WaitForExit(15000)) { throw "Installed Cappy did not exit after Ctrl+C" }
   if ($cappy.ExitCode -ne 130) { throw "Exit $($cappy.ExitCode), expected 130; $($stderr.Result)" }
   $result = $stdout.Result | ConvertFrom-Json
+  if ($result.kind -ne "failed" -or $result.PSObject.Properties["ok"]) {
+    throw "Installed Cappy did not return a failed result of the current shape: $($stdout.Result)"
+  }
   if ($result.error.code -ne "OPERATION_CANCELLED" -or $result.data.session.status -ne "cancelled") {
     throw "Installed Cappy did not persist a cancelled session"
   }

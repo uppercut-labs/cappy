@@ -199,7 +199,7 @@ describe("cappy skill matches the CLI", () => {
     const block = /```json\n([\s\S]*?)```/.exec(skill)?.[1];
     expect(block).toBeDefined();
     const parsed = parseConfig(JSON.parse(block ?? ""));
-    expect(parsed.ok).toBe(true);
+    expect(parsed.kind).toBe("succeeded");
   });
 });
 
@@ -266,7 +266,7 @@ describe("cappy skill first steps", () => {
     const env = { [config["obs"]["passwordEnv"] as string]: "not-a-real-password" };
 
     const doctor = await runCli(harness, ["doctor"], { env });
-    expect(doctor.result["ok"]).toBe(true);
+    expect(doctor.result["kind"]).toBe("succeeded");
     expect(doctor.code).toBe(0);
 
     const scenarios = await runCli(harness, ["scenarios"], { env });
@@ -278,6 +278,6 @@ describe("cappy skill first steps", () => {
 
     const replayed = await runCli(harness, ["replay", sessionId, "--no-capture"], { env });
     expect(replayed.code).toBe(0);
-    expect(replayed.result["ok"]).toBe(true);
+    expect(replayed.result["kind"]).toBe("succeeded");
   });
 });

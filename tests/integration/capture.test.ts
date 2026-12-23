@@ -70,7 +70,7 @@ describe("replay capture", () => {
     const recorded = await runCli(harness, ["record", "--duration", "0.2"]);
     const sessionId = recorded.result["data"]["session"]["id"] as string;
     const { result } = await runCli(harness, ["replay", sessionId], { sim: { capabilities: ["freeform_recording", "replay"] } });
-    expect(result).toMatchObject({ ok: false, error: { code: "CAPABILITY_MISSING" }, data: { state: "failed", captured: true } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "CAPABILITY_MISSING" }, data: { state: "failed", captured: true } });
     expect(startRecordCount()).toBe(0);
   });
 
@@ -88,7 +88,7 @@ describe("replay capture", () => {
     const sessionId = recorded.result["data"]["session"]["id"] as string;
     const { code, result } = await runCli(harness, ["replay", sessionId]);
     expect(code).toBe(1);
-    expect(result).toMatchObject({ ok: false, error: { code: "OBS_START_FAILED" }, data: { state: "failed" } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "OBS_START_FAILED" }, data: { state: "failed" } });
     expect((await readJson(result["data"]["manifest"]))["status"]).toBe("failed");
   });
 });
@@ -102,7 +102,7 @@ describe("takes", () => {
 
     const second = await runCli(harness, ["run", "boss_intro", "--take", "1"]);
     expect(second.code).toBe(2);
-    expect(second.result).toMatchObject({ ok: false, error: { code: "TAKE_EXISTS" } });
+    expect(second.result).toMatchObject({ kind: "failed", error: { code: "TAKE_EXISTS" } });
     expect(startRecordCount()).toBe(1);
     expect(await hashFile(path.join(harness.project, ".cappy", master.path))).toEqual(before);
 
@@ -116,7 +116,7 @@ describe("takes", () => {
     await harness.obs.close();
     await configure(harness, { failRequests: { StopRecord: { code: 501, comment: "OutputNotRunning" } } });
     const failed = await runCli(harness, ["run", "boss_intro"]);
-    expect(failed.result).toMatchObject({ ok: false, data: { state: "failed", take: 1 } });
+    expect(failed.result).toMatchObject({ kind: "failed", data: { state: "failed", take: 1 } });
     await harness.obs.close();
     await configure(harness);
     const succeeded = await runCli(harness, ["run", "boss_intro"]);

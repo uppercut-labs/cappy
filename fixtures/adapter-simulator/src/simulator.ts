@@ -344,7 +344,7 @@ export class AdapterSimulator {
     };
     socket.send(JSON.stringify(hello));
     const parsed: ParseResult<ControllerMessage> = parseControllerMessage(await firstMessage);
-    if (!parsed.ok) {
+    if (parsed.kind === "invalid") {
       socket.close();
       throw new Error(`unexpected reply: ${parsed.reason}`);
     }
@@ -429,7 +429,7 @@ export class AdapterSimulator {
 
   private receive(text: string): void {
     const parsed: ParseResult<ControllerMessage> = parseControllerMessage(text);
-    if (!parsed.ok) {
+    if (parsed.kind === "invalid") {
       return;
     }
     const message: ControllerMessage = parsed.message;

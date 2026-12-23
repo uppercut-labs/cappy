@@ -50,7 +50,7 @@ export class MovieCaptureRecording implements CaptureRecording {
   async prepareLaunch(): Promise<Result<MovieLaunch>> {
     const { setup, progress }: RunningCapture = this.capture;
     const prepared: Result<MovieCapture> = await prepareMovieCapture(setup.workspace, progress.directory, this.config);
-    if (!prepared.ok) {
+    if (prepared.kind === "failed") {
       return prepared;
     }
     this.movie = prepared.value;
@@ -95,7 +95,7 @@ export class MovieCaptureRecording implements CaptureRecording {
       return err(missingRecording(command));
     }
     const frames: Result<OperationFrames> = operationFrames(operation.startedFrame, operation.completedFrame, command);
-    if (!frames.ok) {
+    if (frames.kind === "failed") {
       return frames;
     }
     // The game quits once Cappy disconnects; waiting lets it finish writing its frames and audio.
@@ -118,7 +118,7 @@ export class MovieCaptureRecording implements CaptureRecording {
       { ffmpeg: ffmpegOf(setup.tools), ffprobe: setup.tools.ffprobe },
       setup.config.timeouts.processMs,
     );
-    if (!produced.ok) {
+    if (produced.kind === "failed") {
       progress.checks.push({ name: "movie.master", passed: false, detail: produced.error.message });
       return produced;
     }

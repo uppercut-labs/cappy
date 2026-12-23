@@ -196,7 +196,7 @@ export async function timeline(context: CommandContext): Promise<CommandResult<T
   }
 
   const loaded: Result<LoadedConfig> = await loadProjectConfig(context);
-  if (!loaded.ok) {
+  if (loaded.kind === "failed") {
     return commandFailure(COMMAND, loaded.error, { correlationId });
   }
   const { config, projectDir }: LoadedConfig = loaded.value;
@@ -215,11 +215,11 @@ export async function timeline(context: CommandContext): Promise<CommandResult<T
     );
   }
   const opened: Result<ManagedWorkspace> = await ManagedWorkspace.open({ projectDir, config, readOnly: true });
-  if (!opened.ok) {
+  if (opened.kind === "failed") {
     return commandFailure(COMMAND, opened.error, { correlationId });
   }
   const read: Result<TimelineExport> = await readTimeline(opened.value, id);
-  if (!read.ok) {
+  if (read.kind === "failed") {
     return commandFailure(COMMAND, read.error, { correlationId });
   }
   const exported: TimelineExport = timelineExportSchema.parse(read.value);

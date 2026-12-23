@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Interrupts, main } from "@uppercut-labs/cappy-internal-cli";
 import { sessionSchema } from "@uppercut-labs/cappy-internal-core";
+import { parseEnvelope } from "./support.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const simulatorBin = path.join(repoRoot, "fixtures/adapter-simulator/dist/bin.js");
@@ -66,7 +67,7 @@ async function cli(
     },
     ...(options.interrupts === undefined ? {} : { listenForInterrupts: options.interrupts }),
   });
-  return { code, result: JSON.parse(stdout) as Record<string, any>, stderr };
+  return { code, result: parseEnvelope(stdout), stderr };
 }
 
 async function sessionFile(id: string): Promise<Record<string, any>> {
@@ -126,7 +127,7 @@ describe("cappy record", () => {
     const recorded = await cli(["record"], { interrupts: listen });
     expect(recorded.code).toBe(130);
     expect(recorded.result).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "OPERATION_CANCELLED" },
       data: { session: { status: "cancelled" } },
     });
@@ -155,7 +156,7 @@ describe("cappy record", () => {
 
   it("refuses to record when the adapter lacks freeform recording", async () => {
     const recorded = await cli(["record", "--duration", "0.2"], { sim: { capabilities: ["scenarios"] } });
-    expect(recorded.result).toMatchObject({ ok: false, error: { code: "CAPABILITY_MISSING" } });
+    expect(recorded.result).toMatchObject({ kind: "failed", error: { code: "CAPABILITY_MISSING" } });
     expect(existsSync(path.join(project, ".cappy/sessions")) ? await readdir(path.join(project, ".cappy/sessions")) : []).toEqual([]);
   });
 
@@ -285,8 +286,8 @@ describe("interactive binary", () => {
     child.kill("SIGINT");
     const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
     expect(code).toBe(130);
-    const result = JSON.parse(stdout) as Record<string, any>;
-    expect(result).toMatchObject({ ok: false, error: { code: "OPERATION_CANCELLED" }, data: { session: { status: "cancelled" } } });
+    const result = parseEnvelope(stdout);
+    expect(result).toMatchObject({ kind: "failed", error: { code: "OPERATION_CANCELLED" }, data: { session: { status: "cancelled" } } });
   });
 
   it.skipIf(process.platform === "win32")("stops when Enter is pressed", async () => {
@@ -307,6 +308,6 @@ describe("interactive binary", () => {
     child.stdin.write("\n");
     const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
     expect(code).toBe(0);
-    expect(JSON.parse(stdout)).toMatchObject({ ok: true, data: { replayable: true, session: { status: "completed" } } });
+    expect(parseEnvelope(stdout)).toMatchObject({ kind: "succeeded", data: { replayable: true, session: { status: "completed" } } });
   });
 });

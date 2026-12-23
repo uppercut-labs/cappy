@@ -39,7 +39,7 @@ export class ObsCaptureRecording implements CaptureRecording {
   async start(operation: AdapterOperation): Promise<Result<void>> {
     const { setup, progress }: RunningCapture = this.capture;
     const started: Result<RecordingStarted> = await this.obs.start(this.timeoutMs);
-    if (!started.ok) {
+    if (started.kind === "failed") {
       await operation.cancel("OBS did not start recording");
       return started;
     }
@@ -68,12 +68,12 @@ export class ObsCaptureRecording implements CaptureRecording {
   /** Fails a capture whose window never appeared. A recording with a wrong picture is kept to look at. */
   async judge(outcome: Result<OperationOutcome>): Promise<Result<OperationOutcome>> {
     const { setup, progress }: RunningCapture = this.capture;
-    const missingWindow: CappyError | undefined = outcome.ok ? this.obs.missingWindow() : undefined;
+    const missingWindow: CappyError | undefined = outcome.kind === "succeeded" ? this.obs.missingWindow() : undefined;
     const judged: Result<OperationOutcome> = missingWindow === undefined ? outcome : err(missingWindow);
     progress.checks.push(...this.obs.checks);
-    if (!judged.ok && this.started !== undefined && isPictureError(judged.error)) {
+    if (judged.kind === "failed" && this.started !== undefined && isPictureError(judged.error)) {
       const kept: Result<Artifact> = await collectMaster(this.obs, this.started, setup.workspace, progress.directory, this.timeoutMs);
-      if (kept.ok) {
+      if (kept.kind === "succeeded") {
         progress.artifacts.push(kept.value);
         setup.log.record("master.kept", { path: kept.value.path, code: judged.error.code });
       }
@@ -87,7 +87,7 @@ export class ObsCaptureRecording implements CaptureRecording {
       return err(missingRecording(command));
     }
     const stopped: Result<string> = await this.obs.stop(this.timeoutMs);
-    if (!stopped.ok) {
+    if (stopped.kind === "failed") {
       return stopped;
     }
     setup.warnings.push(...this.obs.takeWarnings());
@@ -120,7 +120,7 @@ export class ObsCaptureRecording implements CaptureRecording {
       setup.workspace,
       progress.directory,
     );
-    if (!published.ok) {
+    if (published.kind === "failed") {
       return published;
     }
     const { path, bytes, sha256 }: Artifact = published.value;
@@ -129,7 +129,7 @@ export class ObsCaptureRecording implements CaptureRecording {
 
     job.to("processing");
     const probed: Result<MediaInfo> = await probeMaster(this.capture, published.value);
-    if (!probed.ok) {
+    if (probed.kind === "failed") {
       return probed;
     }
     const { durationMs, width, height }: MediaInfo = probed.value;

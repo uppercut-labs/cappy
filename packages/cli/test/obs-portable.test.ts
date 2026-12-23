@@ -18,7 +18,7 @@ vi.mock("@uppercut-labs/cappy-internal-obs", async (original) => {
     // The download is tested in the obs package. Here the files are already in place, as after a new install.
     installPortableObs: (host: Obs.PortableObsHost): ReturnType<typeof Obs.installPortableObs> =>
       Promise.resolve({
-        ok: true,
+        kind: "succeeded",
         value: { version: host.release.version, directory: path.join(host.home, host.release.version), changed: isNewInstall },
       }),
   };
@@ -99,7 +99,7 @@ describe.skipIf(process.platform === "win32")("captures through the portable OBS
 
     const stuck = await runCli(harness, ["run", "boss_intro"], { env: { ...env, FAKE_OBS_LOCKUPS: "4" } });
     expect(stuck.result).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "OBS_UNREACHABLE", message: expect.stringContaining("again after Cappy restarted it") },
     });
     expect(await launches()).toBe(4);
@@ -109,7 +109,7 @@ describe.skipIf(process.platform === "win32")("captures through the portable OBS
   it("stops it when the capture fails", async () => {
     await install("serves");
     const { result } = await runCli(harness, ["run", "no_such_scenario"], { env });
-    expect(result).toMatchObject({ ok: false, error: { code: "SCENARIO_NOT_FOUND" } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "SCENARIO_NOT_FOUND" } });
     expect((await readdir(home)).sort()).toEqual([VERSION, "recordings"]);
   });
 
@@ -117,7 +117,7 @@ describe.skipIf(process.platform === "win32")("captures through the portable OBS
     await install("exits");
     const { code, result } = await runCli(harness, ["run", "boss_intro"], { env });
     expect(code).toBe(4);
-    expect(result).toMatchObject({ ok: false, error: { code: "OBS_UNREACHABLE" } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "OBS_UNREACHABLE" } });
   });
 
   it("starts a newly installed one once, and closes it again", async () => {
@@ -141,13 +141,16 @@ describe.skipIf(process.platform === "win32")("captures through the portable OBS
     isNewInstall = true;
     const { code, result } = await runCli(harness, ["obs", "install"], { env });
     expect(code).toBe(4);
-    expect(result).toMatchObject({ ok: false, error: { code: "OBS_UNREACHABLE", message: expect.stringContaining("but did not start") } });
+    expect(result).toMatchObject({
+      kind: "failed",
+      error: { code: "OBS_UNREACHABLE", message: expect.stringContaining("but did not start") },
+    });
   });
 
   it("points at cappy obs install when it is missing, in run and in doctor", async () => {
     const { code, result } = await runCli(harness, ["run", "boss_intro"], { env });
     expect(code).toBe(4);
-    expect(result).toMatchObject({ ok: false, error: { code: "OBS_PORTABLE_MISSING" } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "OBS_PORTABLE_MISSING" } });
     const doctor = await runCli(harness, ["doctor"], { env });
     expect(doctor.result["data"]["checks"]).toContainEqual(
       expect.objectContaining({ id: "obs", status: "fail", details: expect.objectContaining({ code: "OBS_PORTABLE_MISSING" }) }),

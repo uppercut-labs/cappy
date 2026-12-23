@@ -2,6 +2,7 @@ import {
   BASE_BUILD,
   type CappyConfig,
   type CommandResult,
+  type ComparisonGates,
   type LoadedConfig,
   type Result,
   cappyError,
@@ -12,7 +13,7 @@ import {
 } from "@uppercut-labs/cappy-internal-core";
 import type { CommandContext, CommandFlags } from "../context.js";
 import { loadProjectConfig, requestedBuild } from "../project.js";
-import { type CompareReport, type ParsedGates, compare, parseGates } from "./compare.js";
+import { type CompareReport, compare, parseGates } from "./compare.js";
 import { type ReplayReport, replay } from "./replay.js";
 import { type RunReport, run } from "./run.js";
 
@@ -67,20 +68,20 @@ export async function compareBuilds(context: CommandContext): Promise<CommandRes
   if (context.flags["no-capture"] === true) {
     return usage("compare-builds compares captures, so --no-capture does not apply", correlationId);
   }
-  const gates: ParsedGates = parseGates(context.flags);
-  if (!gates.ok) {
+  const gates: Result<ComparisonGates, string> = parseGates(context.flags);
+  if (gates.kind === "failed") {
     return usage(gates.error, correlationId);
   }
   const builds: BuildNames = { a: buildA, b: buildB };
 
   // Both builds must exist before anything launches.
   const loaded: Result<LoadedConfig> = await loadProjectConfig(context);
-  if (!loaded.ok) {
+  if (loaded.kind === "failed") {
     return commandFailure(COMMAND, loaded.error, { correlationId, data: { builds } });
   }
   for (const name of [buildA, buildB]) {
     const selected: Result<CappyConfig> = selectBuild(loaded.value.config, name);
-    if (!selected.ok) {
+    if (selected.kind === "failed") {
       return commandFailure(COMMAND, selected.error, { correlationId, data: { builds } });
     }
   }
@@ -102,7 +103,7 @@ export async function compareBuilds(context: CommandContext): Promise<CommandRes
   };
 
   const a: CommandResult<StepReport> = await captureWith(buildA);
-  if (!a.ok) {
+  if (a.kind === "failed") {
     return commandFailure(COMMAND, a.error, {
       correlationId,
       warnings: a.warnings,
@@ -110,7 +111,7 @@ export async function compareBuilds(context: CommandContext): Promise<CommandRes
     });
   }
   const b: CommandResult<StepReport> = await captureWith(buildB);
-  if (!b.ok) {
+  if (b.kind === "failed") {
     return commandFailure(COMMAND, b.error, {
       correlationId,
       warnings: [...a.warnings, ...b.warnings],
@@ -134,7 +135,7 @@ export async function compareBuilds(context: CommandContext): Promise<CommandRes
   });
   const data: CompareBuildsReport = { builds, a: a.data, b: b.data, ...(compared.data === undefined ? {} : { comparison: compared.data }) };
   const warnings: string[] = [...a.warnings, ...b.warnings, ...compared.warnings];
-  return compared.ok
+  return compared.kind === "succeeded"
     ? commandSuccess(COMMAND, data, { correlationId, warnings })
     : commandFailure(COMMAND, compared.error, { correlationId, warnings, data });
 }

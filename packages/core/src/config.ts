@@ -517,7 +517,7 @@ export async function loadConfig(options: LoadConfigOptions): Promise<Result<Loa
   }
 
   const parsed: Result<CappyConfig> = parseConfig(raw, configPath);
-  if (!parsed.ok) {
+  if (parsed.kind === "failed") {
     return parsed;
   }
   return ok({ config: parsed.value, configPath, projectDir });

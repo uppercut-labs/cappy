@@ -46,7 +46,7 @@ export function resolveObsPassword(obs: ObsAddress, env: NodeJS.ProcessEnv): Res
 /** Connect to OBS, read versions and scenes, and disconnect. Never mutates OBS. */
 export async function probeObs(obs: ObsAddress, options: { env: NodeJS.ProcessEnv; timeoutMs: number }): Promise<Result<ObsProbe>> {
   const password: Result<string | undefined> = resolveObsPassword(obs, options.env);
-  if (!password.ok) {
+  if (password.kind === "failed") {
     return password;
   }
   const connected: Result<ObsClient> = await ObsClient.connect({
@@ -55,17 +55,17 @@ export async function probeObs(obs: ObsAddress, options: { env: NodeJS.ProcessEn
     eventSubscriptions: 0,
     ...(password.value === undefined ? {} : { password: password.value }),
   });
-  if (!connected.ok) {
+  if (connected.kind === "failed") {
     return connected;
   }
   const client: ObsClient = connected.value;
   try {
     const version: Result<unknown> = await client.request("GetVersion", undefined, options.timeoutMs);
-    if (!version.ok) {
+    if (version.kind === "failed") {
       return version;
     }
     const scenes: Result<unknown> = await client.request("GetSceneList", undefined, options.timeoutMs);
-    if (!scenes.ok) {
+    if (scenes.kind === "failed") {
       return scenes;
     }
     const versions: z.output<typeof versionReplySchema> = versionReplySchema.parse(version.value);

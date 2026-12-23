@@ -241,7 +241,7 @@ export function resolveTiming(derivative: DerivativeSpec, context: TimingContext
     case "clip": {
       const options: Options<"clip"> = OPTION_SCHEMAS.clip.parse(derivative.options);
       const start: Result<ResolvedTime> = at(options.start, "start");
-      if (!start.ok) {
+      if (start.kind === "failed") {
         return start;
       }
       let end: Result<ResolvedTime>;
@@ -250,7 +250,7 @@ export function resolveTiming(derivative: DerivativeSpec, context: TimingContext
       } else {
         end = at(options.end, "end", start.value.anchorMs ?? start.value.ms);
       }
-      if (!end.ok) {
+      if (end.kind === "failed") {
         return end;
       }
       const anchored: boolean = typeof options.start !== "number" || (options.end !== undefined && typeof options.end !== "number");
@@ -294,7 +294,7 @@ export function resolveTiming(derivative: DerivativeSpec, context: TimingContext
     case "still": {
       const options: Options<"thumbnail"> | Options<"still"> = OPTION_SCHEMAS[derivative.kind].parse(derivative.options);
       const frame: Result<ResolvedTime> = at(options.at, "at");
-      if (!frame.ok) {
+      if (frame.kind === "failed") {
         return frame;
       }
       let ms: number = round(frame.value.ms);
@@ -372,7 +372,7 @@ export function ffmpegArguments(
 /** Timing for a derivative whose times are all given in seconds. */
 function numericTiming(derivative: DerivativeSpec): ResolvedTiming {
   const resolved: Result<ResolvedTiming> = resolveTiming(derivative, { timeline: [] });
-  if (!resolved.ok) {
+  if (resolved.kind === "failed") {
     throw new Error(`derivative "${derivative.role}" has event anchors; resolve its timing against the timeline first`);
   }
   return resolved.value;
@@ -406,12 +406,12 @@ export async function produceDerivative(
   options: DeriveOptions,
 ): Promise<Result<Artifact & { readonly media: MediaInfo; readonly warnings: readonly string[] }>> {
   const timing: Result<ResolvedTiming> = resolveTiming(derivative, options.timing ?? { timeline: [] });
-  if (!timing.ok) {
+  if (timing.kind === "failed") {
     return timing;
   }
   const extension: ".mp4" | ".jpg" | ".png" = EXTENSIONS[derivative.kind];
   const target: Result<{ path: string; hostPath: string }> = workspace.resolve(`${directory}/${derivative.role}${extension}`);
-  if (!target.ok) {
+  if (target.kind === "failed") {
     return target;
   }
   const temp: string = path.join(path.dirname(target.value.hostPath), `.${derivative.role}.${randomUUID()}.partial${extension}`);
@@ -443,12 +443,12 @@ export async function produceDerivative(
     );
   }
   const media: Result<MediaInfo> = await probeMedia(options.ffprobe, temp, { timeoutMs: options.timeoutMs });
-  if (!media.ok) {
+  if (media.kind === "failed") {
     await discard();
     return err(derivativeError(derivative, "the output is not valid media", { probe: media.error.message, ...resolved }));
   }
   const published: Result<ManagedFile> = await workspace.publishFile(temp, target.value.path, { move: true, role: derivative.role });
-  if (!published.ok) {
+  if (published.kind === "failed") {
     await discard();
     return published;
   }

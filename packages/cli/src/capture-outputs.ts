@@ -42,7 +42,7 @@ export async function checkFinishedVideo(capture: RunningCapture, master: Record
     masterFile(setup, master.artifact),
     setup.config.timeouts.processMs,
   );
-  if (!checked.ok) {
+  if (checked.kind === "failed") {
     const { code, message }: CappyError = checked.error;
     if (check !== undefined) {
       progress.checks.push({ name: "video.check", passed: false, detail: message });
@@ -92,9 +92,9 @@ export async function produceDerivatives(capture: RunningCapture, master: Record
   for (const planned of setup.preset.derivatives) {
     // `occurrence: "every"` turns one preset derivative into one output per matching event.
     const expanded: Result<ExpandedDerivative> = expandDerivative(planned, timing);
-    if (!expanded.ok) {
+    if (expanded.kind === "failed") {
       const skipped: Result<void> = skip(planned, expanded.error);
-      if (!skipped.ok) {
+      if (skipped.kind === "failed") {
         return skipped;
       }
       continue;
@@ -108,9 +108,9 @@ export async function produceDerivatives(capture: RunningCapture, master: Record
         progress.directory,
         options,
       );
-      if (!produced.ok) {
+      if (produced.kind === "failed") {
         const skipped: Result<void> = skip(derivative, produced.error);
-        if (!skipped.ok) {
+        if (skipped.kind === "failed") {
           return skipped;
         }
         continue;

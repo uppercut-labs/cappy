@@ -80,7 +80,7 @@ describe("finished-video check", () => {
     await capturing("VIDEOBLACK");
     const { code, result } = await run();
     expect(code).toBe(1);
-    expect(result).toMatchObject({ ok: false, error: { code: "VIDEO_BLACK", retryable: false }, data: { state: "failed" } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "VIDEO_BLACK", retryable: false }, data: { state: "failed" } });
     const manifest = await readJson(result["data"]["manifest"]);
     expect(manifest).toMatchObject({
       status: "failed",
@@ -169,7 +169,7 @@ describe("finished-video check", () => {
     const sessionId: string = recorded.result["data"]["session"]["id"] as string;
     const { code, result } = await runCli(harness, ["replay", sessionId]);
     expect(code).toBe(1);
-    expect(result).toMatchObject({ ok: false, error: { code: "VIDEO_BLACK" }, data: { captured: true, state: "failed" } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "VIDEO_BLACK" }, data: { captured: true, state: "failed" } });
     expect((await readJson(`sessions/${sessionId}/session.json`))["status"]).toBe("completed");
   });
 
@@ -177,7 +177,7 @@ describe("finished-video check", () => {
     await capturing("VIDEOBLACK");
     const { code, result } = await runCli(harness, ["compare-builds", "boss_intro", "base", "b"]);
     expect(code).toBe(1);
-    expect(result).toMatchObject({ ok: false, error: { code: "VIDEO_BLACK" }, data: { a: { state: "failed" } } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "VIDEO_BLACK" }, data: { a: { state: "failed" } } });
     expect(result["data"]["comparison"]).toBeUndefined();
   });
 
@@ -187,7 +187,7 @@ describe("finished-video check", () => {
     const { code, result } = await runCli(harness, ["batch", "batch.json"]);
     expect(code).toBe(1);
     expect(result).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "BATCH_INCOMPLETE" },
       data: { jobs: [{ status: "failed", exitCode: 1, error: { code: "VIDEO_BLACK" } }] },
     });
@@ -203,7 +203,7 @@ describe("finished-video check", () => {
       await client.connect(clientTransport);
       const result = CallToolResultSchema.parse(await client.callTool({ name: "cappy_run", arguments: { scenario: "boss_intro" } }));
       expect(result.isError).toBe(true);
-      expect(result.structuredContent).toMatchObject({ ok: false, error: { code: "VIDEO_BLACK" }, data: { state: "failed" } });
+      expect(result.structuredContent).toMatchObject({ kind: "failed", error: { code: "VIDEO_BLACK" }, data: { state: "failed" } });
     } finally {
       await local.close();
       await client.close();

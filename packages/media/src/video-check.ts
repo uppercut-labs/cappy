@@ -258,7 +258,7 @@ async function countAudioTracks(ffprobe: string, file: string, timeoutMs: number
 /** Decode a video once and measure its picture and every sound track. */
 export async function measureVideo(tools: VideoTools, file: string, timeoutMs: number): Promise<Result<VideoMeasurement>> {
   const counted: Result<number> = await countAudioTracks(tools.ffprobe, file, timeoutMs);
-  if (!counted.ok) {
+  if (counted.kind === "failed") {
     return counted;
   }
   const tracks: readonly number[] = Array.from({ length: counted.value }, (_: unknown, track: number): number => track);
@@ -447,5 +447,5 @@ export async function checkVideo(
     return ok(undefined);
   }
   const measured: Result<VideoMeasurement> = await measureVideo(tools, file, timeoutMs);
-  return measured.ok ? ok(judgeVideo(measured.value, check)) : measured;
+  return measured.kind === "succeeded" ? ok(judgeVideo(measured.value, check)) : measured;
 }

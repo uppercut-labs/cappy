@@ -30,7 +30,7 @@ export async function obs(context: CommandContext): Promise<CommandResult<Portab
   const installed: Result<PortableInstallReport> = await installPortableObs(host, {
     progress: (text: string): void => context.progress(text),
   });
-  if (!installed.ok) {
+  if (installed.kind === "failed") {
     return commandFailure("obs", installed.error, options);
   }
   const { changed, directory }: PortableInstallReport = installed.value;
@@ -39,7 +39,7 @@ export async function obs(context: CommandContext): Promise<CommandResult<Portab
       "Starting it once to check it. Windows Firewall may ask about OBS. You can refuse: Cappy connects from this computer only.\n",
     );
     const started: Result<PortableObs> = await startPortableObs(host, { env: context.env });
-    if (!started.ok) {
+    if (started.kind === "failed") {
       const { code, message, details }: CappyError = started.error;
       const failure: string = `OBS is installed in ${directory} but did not start: ${message}`;
       return commandFailure("obs", cappyError(code, failure, "obs", details === undefined ? {} : { details }), options);
@@ -50,7 +50,7 @@ export async function obs(context: CommandContext): Promise<CommandResult<Portab
 }
 
 export function renderObs(result: CommandResult<PortableInstallReport>): string {
-  if (!result.ok) {
+  if (result.kind === "failed") {
     return "";
   }
   const { version, directory, changed }: PortableInstallReport = result.data;

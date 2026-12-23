@@ -5,9 +5,37 @@ import { fileURLToPath } from "node:url";
 import { type Interrupts, main } from "@uppercut-labs/cappy-internal-cli";
 import { FakeObsServer, type FakeObsOptions } from "@uppercut-labs/cappy-fixture-fake-obs";
 import type { HelperCommand } from "@uppercut-labs/cappy-internal-window";
+import { z } from "zod";
 
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 export const simulatorBin = path.join(repoRoot, "fixtures/adapter-simulator/dist/bin.js");
+
+const envelopeBase = {
+  schemaVersion: z.literal(2),
+  command: z.string().min(1),
+  correlationId: z.string().regex(/^op_/),
+  warnings: z.array(z.string()),
+};
+const reportData = z.record(z.string(), z.unknown());
+
+/** The envelope of every `--json` command and MCP tool. Strict, so a key it doesn't have, such as `ok`, fails the test. */
+export const commandEnvelope = z.discriminatedUnion("kind", [
+  z.strictObject({ ...envelopeBase, kind: z.literal("succeeded"), data: reportData }),
+  z.strictObject({
+    ...envelopeBase,
+    kind: z.literal("failed"),
+    error: z.looseObject({ code: z.string(), message: z.string(), operation: z.string() }),
+    data: reportData.optional(),
+  }),
+]);
+export type CommandEnvelope = z.output<typeof commandEnvelope>;
+
+/** Read what a `--json` command printed: exactly one envelope. */
+export function parseEnvelope(stdout: string): Record<string, any> {
+  const result = JSON.parse(stdout) as Record<string, any>;
+  commandEnvelope.parse(result);
+  return result;
+}
 
 /**
  * The fake ffprobe's movie recorder support: the audio a game wrote beside its
@@ -251,5 +279,5 @@ export async function runCli(
     ...(options.interrupts === undefined ? {} : { listenForInterrupts: options.interrupts }),
     ...(options.windowHelper === undefined ? {} : { windowHelper: options.windowHelper }),
   });
-  return { code, result: JSON.parse(stdout) as Record<string, any> };
+  return { code, result: parseEnvelope(stdout) };
 }

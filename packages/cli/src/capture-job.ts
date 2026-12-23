@@ -140,7 +140,7 @@ async function runOperation(
 ): Promise<Result<CompletedOperation>> {
   const { setup, progress }: RunningCapture = capture;
   const started: Result<void> = await operation.start(setup.config.timeouts.readyMs);
-  if (!started.ok) {
+  if (started.kind === "failed") {
     return started;
   }
   const startedAt: number = performance.now();
@@ -152,7 +152,7 @@ async function runOperation(
   const endedAt: number = performance.now();
   progress.events = operation.events;
   const outcome: Result<OperationOutcome> = await recording.judge(ended);
-  if (!outcome.ok) {
+  if (outcome.kind === "failed") {
     return outcome;
   }
   const { completedFrame }: OperationOutcome = outcome.value;
@@ -183,7 +183,7 @@ async function failCapture(capture: RunningCapture, recording: CaptureRecording,
       captureManifest(capture, status, plan, negotiated, error),
       setup.secrets,
     );
-    if (written.ok) {
+    if (written.kind === "succeeded") {
       progress.manifestPath = `${progress.directory}/manifest.json`;
       log.record("manifest.written", { path: progress.manifestPath, status: written.value.status });
     }
@@ -225,12 +225,12 @@ export async function executeCapture(
 
   try {
     const requestedTake: Result<number | undefined> = parseTake(context.flags["take"]);
-    if (!requestedTake.ok) {
+    if (requestedTake.kind === "failed") {
       return await fail(requestedTake.error);
     }
     job.to("preparing_game");
     const movie: Result<MovieLaunch | undefined> = await recording.prepareLaunch();
-    if (!movie.ok) {
+    if (movie.kind === "failed") {
       return await fail(movie.error);
     }
     const launched: Result<GameSession> = await launchGame({
@@ -244,7 +244,7 @@ export async function executeCapture(
       },
       ...(movie.value === undefined ? {} : { movie: movie.value }),
     });
-    if (!launched.ok) {
+    if (launched.kind === "failed") {
       return await fail(launched.error);
     }
     game = launched.value;
@@ -263,13 +263,13 @@ export async function executeCapture(
       return await fail(problem);
     }
     const planned: Result<CapturePlan> = await planCapture(connection);
-    if (!planned.ok) {
+    if (planned.kind === "failed") {
       return await fail(planned.error);
     }
     const plan: CapturePlan = planned.value;
     progress.plan = plan;
     const allocated: Result<number> = await allocateTake(workspace, plan.source, requestedTake.value, command);
-    if (!allocated.ok) {
+    if (allocated.kind === "failed") {
       return await fail(allocated.error);
     }
     const take: number = allocated.value;
@@ -277,7 +277,7 @@ export async function executeCapture(
     log.record("take.allocated", { captureId: progress.captureId, take, source: plan.source, sessionId: plan.sessionId });
 
     const prepared: Result<AdapterOperation> = await plan.prepare();
-    if (!prepared.ok) {
+    if (prepared.kind === "failed") {
       return await fail(prepared.error);
     }
     const operation: AdapterOperation = prepared.value;
@@ -285,28 +285,28 @@ export async function executeCapture(
     log.record("operation.ready", { op: operation.id, kind: operation.kind });
 
     const recordingStarted: Result<void> = await recording.start(operation, game, interrupts);
-    if (!recordingStarted.ok) {
+    if (recordingStarted.kind === "failed") {
       return await fail(recordingStarted.error);
     }
     job.to("recording");
     context.progress(recording.announcement(take));
     const completed: Result<CompletedOperation> = await runOperation(capture, recording, operation, interrupts, plan.label);
-    if (!completed.ok) {
+    if (completed.kind === "failed") {
       return await fail(completed.error);
     }
 
     // Finishing the recording takes the job on to "processing" once the master exists.
     job.to("finalizing");
     const master: Result<RecordedMaster> = await recording.finish(completed.value, closeGame);
-    if (!master.ok) {
+    if (master.kind === "failed") {
       return await fail(master.error);
     }
     const checked: Result<void> = await checkFinishedVideo(capture, master.value);
-    if (!checked.ok) {
+    if (checked.kind === "failed") {
       return await fail(checked.error);
     }
     const derived: Result<void> = await produceDerivatives(capture, master.value);
-    if (!derived.ok) {
+    if (derived.kind === "failed") {
       return await fail(derived.error);
     }
 
@@ -317,7 +317,7 @@ export async function executeCapture(
       captureManifest(capture, "succeeded", plan, negotiated),
       setup.secrets,
     );
-    if (!written.ok) {
+    if (written.kind === "failed") {
       return await fail(written.error);
     }
     progress.manifestPath = `${progress.directory}/manifest.json`;

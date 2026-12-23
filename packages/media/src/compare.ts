@@ -295,11 +295,11 @@ export async function produceComparison(
   options: CompareOptions,
 ): Promise<Result<ComparisonOutput>> {
   const target: Result<{ path: string; hostPath: string }> = workspace.resolve(`${directory}/triptych.mp4`);
-  if (!target.ok) {
+  if (target.kind === "failed") {
     return target;
   }
   const created: Result<string> = await workspace.ensureDirectory(directory);
-  if (!created.ok) {
+  if (created.kind === "failed") {
     return created;
   }
   const hostDir: string = created.value;
@@ -320,7 +320,7 @@ export async function produceComparison(
       return err(comparisonError(produced === undefined ? `FFmpeg produced no ${what}` : `FFmpeg produced an empty ${what}`));
     }
     const media: Result<MediaInfo> = await probeMedia(options.ffprobe, file, { timeoutMs: options.timeoutMs });
-    return media.ok ? media : err(comparisonError(`the ${what} is not valid media`, { probe: media.error.message }));
+    return media.kind === "succeeded" ? media : err(comparisonError(`the ${what} is not valid media`, { probe: media.error.message }));
   };
   try {
     const run: RunResult = await runProcess(options.ffmpeg.path, comparisonArguments(a, b, spanMs, normalization, files), {
@@ -336,7 +336,7 @@ export async function produceComparison(
     }
     const triptychPath: string = path.join(hostDir, files.triptych);
     const media: Result<MediaInfo> = await validate(files.triptych, "triptych");
-    if (!media.ok) {
+    if (media.kind === "failed") {
       return media;
     }
     const [ssimLog, psnrLog]: readonly string[] = await Promise.all(
@@ -368,7 +368,7 @@ export async function produceComparison(
       }
       for (const name of Object.values(stills)) {
         const still: Result<MediaInfo> = await validate(name, `worst-frame ${frame.rank} still`);
-        if (!still.ok) {
+        if (still.kind === "failed") {
           return still;
         }
       }
@@ -376,7 +376,7 @@ export async function produceComparison(
     }
 
     const published: Result<ManagedFile> = await workspace.publishFile(triptychPath, target.value.path, { move: true, role: "triptych" });
-    if (!published.ok) {
+    if (published.kind === "failed") {
       return published;
     }
     const framesWritten: Result<ManagedFile> = await workspace.writeManaged(
@@ -386,7 +386,7 @@ export async function produceComparison(
         role: "frames",
       },
     );
-    if (!framesWritten.ok) {
+    if (framesWritten.kind === "failed") {
       return framesWritten;
     }
     const stills: Artifact[] = [];
@@ -399,7 +399,7 @@ export async function produceComparison(
           move: true,
           role,
         });
-        if (!still.ok) {
+        if (still.kind === "failed") {
           return still;
         }
         paths[column] = still.value.path;

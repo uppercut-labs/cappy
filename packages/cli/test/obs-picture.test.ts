@@ -74,7 +74,7 @@ describe("cappy run with an OBS window", () => {
     const { code, result } = await runCli(harness, ["run", "boss_intro"], SLOW);
     expect(code).toBe(1);
     expect(result).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "OBS_WINDOW_NOT_FOUND" },
       data: { state: "failed", artifacts: [{ role: "master" }] },
     });
@@ -89,7 +89,7 @@ describe("cappy run with an OBS window", () => {
   it("fails when the scenario ends before the window appeared, however long the wait", async () => {
     await configurePreset({ window: { title: "Demo Game", waitMs: 60_000 } }, { inputs: [source], currentScene: "Capture" });
     const { result } = await runCli(harness, ["run", "boss_intro"]);
-    expect(result).toMatchObject({ ok: false, error: { code: "OBS_WINDOW_NOT_FOUND" }, data: { artifacts: [{ role: "master" }] } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "OBS_WINDOW_NOT_FOUND" }, data: { artifacts: [{ role: "master" }] } });
   });
 
   it("fails with OBS_PICTURE_BLACK when the window shows nothing", async () => {
@@ -98,7 +98,7 @@ describe("cappy run with an OBS window", () => {
     const { code, result } = await runCli(harness, ["run", "boss_intro"], SLOW);
     expect(code).toBe(1);
     expect(result).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "OBS_PICTURE_BLACK" },
       data: { state: "failed", artifacts: [{ role: "master" }] },
     });
@@ -134,7 +134,7 @@ describe("cappy run with a managed scene", () => {
   it("reports a locked-up OBS of the user's without restarting it or asking again", async () => {
     await configurePreset({ window: { title: "Demo Game" }, managed: true }, { scenes: ["Gameplay"], lockedUp: true });
     const { result } = await runCli(harness, ["run", "boss_intro"]);
-    expect(result).toMatchObject({ ok: false, error: { code: "OBS_REQUEST_FAILED", details: { requestType: "CreateScene" } } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "OBS_REQUEST_FAILED", details: { requestType: "CreateScene" } } });
     expect(harness.obs.requests.filter((request) => request.requestType === "CreateScene")).toHaveLength(1);
   });
 
@@ -159,7 +159,7 @@ describe("cappy record --capture with an OBS window", () => {
     const failed = await runCli(harness, ["record", "--capture", "--duration", "5"], { sim: { timeScale: 20 } });
     expect(failed.code).toBe(1);
     expect(failed.result).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "OBS_WINDOW_NOT_FOUND" },
       data: { replayable: false, master: { role: "master" }, session: { status: "failed" } },
     });
@@ -175,7 +175,7 @@ describe("the portable OBS", () => {
     await mkdir(home);
     await configure(harness, {}, { obs: { portable: true } });
     const { result } = await runCli(harness, ["run", "boss_intro"], { env: { CAPPY_OBS_HOME: home } });
-    expect(result).toMatchObject({ ok: false, error: { code } });
+    expect(result).toMatchObject({ kind: "failed", error: { code } });
     expect(await readdir(home)).toEqual([]);
     expect(harness.obs.requests).toEqual([]);
   });
@@ -203,7 +203,7 @@ describe("the portable OBS", () => {
 
   it("has one subcommand", async () => {
     await configure(harness);
-    expect(await runCli(harness, ["obs"])).toMatchObject({ code: 2, result: { ok: false, error: { code: "USAGE_INVALID" } } });
+    expect(await runCli(harness, ["obs"])).toMatchObject({ code: 2, result: { kind: "failed", error: { code: "USAGE_INVALID" } } });
     expect((await runCli(harness, ["obs", "remove"])).code).toBe(2);
   });
 });

@@ -33,24 +33,27 @@ describe("flag shorthands", () => {
     for (const [name, spec] of entries) {
       const args = spec.type === "string" ? [`-${spec.short}`, "value"] : [`-${spec.short}`];
       const expected = spec.type === "string" ? [`--${name}`, "value"] : [`--${name}`];
-      expect(translateShorthands(["doctor", ...args])).toEqual({ ok: true, args: ["doctor", ...expected] });
+      expect(translateShorthands(["doctor", ...args])).toEqual({ kind: "translated", args: ["doctor", ...expected] });
     }
   });
 
   it("treats a multi-letter shorthand as one token, never grouped letters", () => {
-    expect(translateShorthands(["replay", "ses_1", "-nc"])).toEqual({ ok: true, args: ["replay", "ses_1", "--no-capture"] });
-    expect(translateShorthands(["doctor", "-jh"])).toEqual({ ok: false, token: "-jh" });
-    expect(translateShorthands(["doctor", "-zz"])).toEqual({ ok: false, token: "-zz" });
+    expect(translateShorthands(["replay", "ses_1", "-nc"])).toEqual({ kind: "translated", args: ["replay", "ses_1", "--no-capture"] });
+    expect(translateShorthands(["doctor", "-jh"])).toEqual({ kind: "unknown", token: "-jh" });
+    expect(translateShorthands(["doctor", "-zz"])).toEqual({ kind: "unknown", token: "-zz" });
   });
 
   it("never translates an option's value, even when it starts with a dash", () => {
     // A dash-leading value is joined to its flag so strict parsing takes it as the value.
     expect(translateShorthands(["run", "s", "-pa", "-d", "--param", "-nc", "--config", "-c", "-p", "x"])).toEqual({
-      ok: true,
+      kind: "translated",
       args: ["run", "s", "--param=-d", "--param=-nc", "--config=-c", "--preset", "x"],
     });
-    expect(translateShorthands(["run", "s", "--preset=-p", "-j"])).toEqual({ ok: true, args: ["run", "s", "--preset=-p", "--json"] });
-    expect(translateShorthands(["run", "--", "-j"])).toEqual({ ok: true, args: ["run", "--", "-j"] });
+    expect(translateShorthands(["run", "s", "--preset=-p", "-j"])).toEqual({
+      kind: "translated",
+      args: ["run", "s", "--preset=-p", "--json"],
+    });
+    expect(translateShorthands(["run", "--", "-j"])).toEqual({ kind: "translated", args: ["run", "--", "-j"] });
   });
 
   it("lists every shorthand in the help text", () => {

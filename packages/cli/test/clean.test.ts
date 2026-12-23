@@ -33,7 +33,7 @@ const root = (): string => path.join(harness.project, ".cappy");
 
 async function workspace(): Promise<ManagedWorkspace> {
   const opened = await ManagedWorkspace.open({ projectDir: harness.project });
-  if (!opened.ok) {
+  if (opened.kind === "failed") {
     throw new Error(opened.error.message);
   }
   return opened.value;
@@ -89,7 +89,7 @@ async function writeSession(status: Session["status"], correlationId: string): P
     status,
     correlationId,
   });
-  if (!saved.ok) {
+  if (saved.kind === "failed") {
     throw new Error(saved.error.message);
   }
   return id;
@@ -257,7 +257,7 @@ describe("cappy clean", { timeout: 30_000 }, () => {
     const external = path.join(root(), "captures", referenced["captureId"], "notes.txt");
     await writeFile(external, "mine");
     const ws = await workspace();
-    expect((await ws.referenceFile(external, "external")).ok).toBe(true);
+    expect((await ws.referenceFile(external, "external")).kind).toBe("succeeded");
 
     const { code, result } = await clean([
       edited["captureId"],

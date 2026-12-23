@@ -110,7 +110,7 @@ function rendered<T>(run: (context: CommandContext) => Promise<CommandResult<T>>
 }
 
 function renderTimeline(result: CommandResult<TimelineExportReport>): string {
-  if (!result.ok) {
+  if (result.kind === "failed") {
     return "";
   }
   const { content, events, path: file }: TimelineExportReport = result.data;
@@ -121,10 +121,12 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   addon: rendered(addon, renderAddon),
   obs: rendered(obs, renderObs),
   doctor: rendered(doctor, renderDoctor),
-  scenarios: rendered(scenarios, (result: CommandResult<ScenariosReport>): string => (result.ok ? renderScenarios(result.data) : "")),
+  scenarios: rendered(scenarios, (result: CommandResult<ScenariosReport>): string =>
+    result.kind === "succeeded" ? renderScenarios(result.data) : "",
+  ),
   run: rendered(run, renderRun),
   record: rendered(record, renderRecord),
-  replay: rendered(replay, (result: CommandResult<ReplayReport>): string => (result.ok ? renderReplay(result.data) : "")),
+  replay: rendered(replay, (result: CommandResult<ReplayReport>): string => (result.kind === "succeeded" ? renderReplay(result.data) : "")),
   clean: rendered(clean, renderClean),
   compare: rendered(compare, renderCompare),
   timeline: rendered(timeline, renderTimeline),
@@ -149,15 +151,16 @@ const TAKES_ARGUMENTS: ReadonlySet<string> = new Set([
 export async function main(argv: readonly string[], io: CliIO): Promise<number> {
   const translated: Translation = translateShorthands(argv);
   // Judged after translation, so a value such as `--config -j` is not mistaken for the flag.
-  const json: boolean = translated.ok ? translated.args.includes("--json") : argv.includes("--json") || argv.includes("-j");
+  const json: boolean =
+    translated.kind === "translated" ? translated.args.includes("--json") : argv.includes("--json") || argv.includes("-j");
   const emit = (result: CommandResult<unknown>, human: string): number => {
     if (json) {
       io.write(`${serializeCommandResult(result)}\n`);
     } else {
       if (human !== "") {
-        (result.ok ? io.write : io.writeError)(human);
+        (result.kind === "succeeded" ? io.write : io.writeError)(human);
       }
-      if (!result.ok) {
+      if (result.kind === "failed") {
         io.writeError(renderError(result.error));
       }
       for (const warning of result.warnings) {
@@ -167,7 +170,7 @@ export async function main(argv: readonly string[], io: CliIO): Promise<number> 
     return exitCodeFor(result);
   };
 
-  if (!translated.ok) {
+  if (translated.kind === "unknown") {
     const error: CappyError = cappyError("USAGE_INVALID", `unknown option "${translated.token}"`, "cli", {
       details: { hint: "run cappy --help" },
     });

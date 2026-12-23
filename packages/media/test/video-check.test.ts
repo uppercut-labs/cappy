@@ -29,7 +29,7 @@ function presetCheck(check: unknown) {
     adapter: { port: 0 },
     presets: { a: check === undefined ? {} : { check } },
   });
-  if (!parsed.ok) {
+  if (parsed.kind === "failed") {
     throw new Error(JSON.stringify(parsed.error.details));
   }
   return parsed.value.presets["a"]?.check;
@@ -139,7 +139,7 @@ function log(parts: {
 }
 
 function measured(result: Result<VideoMeasurement>): VideoMeasurement {
-  if (!result.ok) {
+  if (result.kind === "failed") {
     throw new Error(`${result.error.message}: ${JSON.stringify(result.error.details)}`);
   }
   return result.value;
@@ -261,7 +261,7 @@ describe("reading the check's FFmpeg log", () => {
     ["a missing sound track", log({ peaks: [-6] }), 2, "volumedetect"],
   ])("fails the check, never passes it, on %s", (_name, text, tracks, part) => {
     const result = parseVideoLog(text, tracks);
-    expect(result).toMatchObject({ ok: false, error: { code: "VIDEO_CHECK_FAILED", details: { part } } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "VIDEO_CHECK_FAILED", details: { part } } });
   });
 });
 
@@ -303,7 +303,7 @@ describe.runIf(ffmpeg !== undefined && ffprobe !== undefined)("checking generate
   const measure = async (file: string): Promise<VideoMeasurement> => measured(await measureVideo(tools, file, 60_000));
   const judge = async (file: string, check: unknown): Promise<VideoJudgement> => {
     const result = await checkVideo(presetCheck(check), tools, file, 60_000);
-    if (!result.ok || result.value === undefined) {
+    if (result.kind === "failed" || result.value === undefined) {
       throw new Error(JSON.stringify(result));
     }
     return result.value;
@@ -487,6 +487,6 @@ describe.runIf(ffmpeg !== undefined && ffprobe !== undefined)("checking generate
 
   it("fails, never passes, a file FFmpeg cannot read", async () => {
     const result = await measureVideo(tools, path.join(directory, "missing.mkv"), 60_000);
-    expect(result).toMatchObject({ ok: false, error: { code: "VIDEO_CHECK_FAILED" } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "VIDEO_CHECK_FAILED" } });
   });
 });

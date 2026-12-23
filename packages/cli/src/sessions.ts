@@ -55,7 +55,7 @@ export class SessionStore {
       role: "session",
       replace: this.workspace.managed(target) !== undefined,
     });
-    return written.ok ? ok(validated.data) : written;
+    return written.kind === "succeeded" ? ok(validated.data) : written;
   }
 
   async saveTimeline(id: string, events: readonly TimelineEvent[]): Promise<Result<string>> {
@@ -63,7 +63,7 @@ export class SessionStore {
     const written: Result<ManagedFile> = await this.workspace.writeManaged(target, `${JSON.stringify(events, null, 2)}\n`, {
       role: "timeline",
     });
-    return written.ok ? ok(written.value.path) : written;
+    return written.kind === "succeeded" ? ok(written.value.path) : written;
   }
 
   async load(id: string): Promise<Result<Session>> {
@@ -113,7 +113,7 @@ export class SessionStore {
       }
       stored = await this.workspace.publishFile(source, target, { role: "replay" });
     }
-    if (!stored.ok) {
+    if (stored.kind === "failed") {
       return stored;
     }
     if (stored.value.entry.sha256 !== handoff.sha256) {
@@ -173,11 +173,11 @@ export async function reconcileOrphanedSessions(
   for (const file of workspace.listManaged("sessions/").filter((entry: ManagedFile): boolean => entry.path.endsWith("/session.json"))) {
     const id: string = file.path.split("/")[1] ?? "";
     const loaded: Result<Session> = await store.load(id);
-    if (!loaded.ok || loaded.value.status !== "active" || live.has(loaded.value.correlationId)) {
+    if (loaded.kind === "failed" || loaded.value.status !== "active" || live.has(loaded.value.correlationId)) {
       continue;
     }
     const saved: Result<Session> = await store.save({ ...loaded.value, status: "failed", endedAt: new Date().toISOString() });
-    if (saved.ok) {
+    if (saved.kind === "succeeded") {
       reconciled.push(id);
     }
   }

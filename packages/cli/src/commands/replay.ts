@@ -63,7 +63,7 @@ type Replayable = {
  */
 async function loadReplayable(store: SessionStore, sessionId: string, config: CappyConfig): Promise<Result<Replayable>> {
   const loaded: Result<Session> = await store.load(sessionId);
-  if (!loaded.ok) {
+  if (loaded.kind === "failed") {
     return loaded;
   }
   const session: Session = loaded.value;
@@ -84,7 +84,7 @@ async function loadReplayable(store: SessionStore, sessionId: string, config: Ca
     );
   }
   const handoff: Result<ReplayHandoff> = await store.replayHandoff(session);
-  return handoff.ok ? ok({ sessionId, session, handoff: handoff.value }) : handoff;
+  return handoff.kind === "succeeded" ? ok({ sessionId, session, handoff: handoff.value }) : handoff;
 }
 
 /** Check the connected adapter can replay the session; returns warnings. */
@@ -144,7 +144,7 @@ function planReplay(
 ): Result<CapturePlan> {
   const { sessionId, session, handoff }: Replayable = replayable;
   const compatible: Result<string[]> = checkCompatibility(session, connection);
-  if (!compatible.ok) {
+  if (compatible.kind === "failed") {
     return compatible;
   }
   // The preset's own requirements, including those its presentation implies, apply to replays too.
@@ -184,13 +184,13 @@ async function capture(context: CommandContext, sessionId: string): Promise<Comm
     sessions: SessionStore,
   ): Promise<Result<Replayable>> => {
     const loaded: Result<Replayable> = await loadReplayable(sessions, sessionId, config);
-    if (loaded.ok) {
+    if (loaded.kind === "succeeded") {
       replayable = loaded.value;
     }
     return loaded;
   };
   const setup: Result<CaptureSetup> = await preflightCapture(context, "replay", job, loadSession);
-  if (!setup.ok) {
+  if (setup.kind === "failed") {
     return commandFailure("replay", setup.error, { correlationId: context.correlationId });
   }
   if (replayable === undefined) {
@@ -211,7 +211,7 @@ async function capture(context: CommandContext, sessionId: string): Promise<Comm
     correlationId: result.correlationId,
     warnings: result.warnings,
   };
-  if (result.ok) {
+  if (result.kind === "succeeded") {
     return commandSuccess("replay", { ...result.data, captured: true }, options);
   }
   return commandFailure("replay", result.error, {
@@ -224,16 +224,16 @@ async function playback(context: CommandContext, sessionId: string): Promise<Com
   const warnings: string[] = [];
   const options: { correlationId: string; warnings: string[] } = { correlationId: context.correlationId, warnings };
   const loaded: Result<LoadedConfig> = await loadCommandConfig(context);
-  if (!loaded.ok) {
+  if (loaded.kind === "failed") {
     return commandFailure("replay", loaded.error, options);
   }
   const { config, projectDir }: LoadedConfig = loaded.value;
   const workspace: Result<ManagedWorkspace> = await ManagedWorkspace.open({ projectDir, config });
-  if (!workspace.ok) {
+  if (workspace.kind === "failed") {
     return commandFailure("replay", workspace.error, options);
   }
   const replayable: Result<Replayable> = await loadReplayable(new SessionStore(workspace.value), sessionId, config);
-  if (!replayable.ok) {
+  if (replayable.kind === "failed") {
     return commandFailure("replay", replayable.error, options);
   }
   const log: CommandLog = new CommandLog(context.correlationId);
@@ -249,14 +249,14 @@ async function playback(context: CommandContext, sessionId: string): Promise<Com
       log.record("addon.stale", { warning });
     },
   });
-  if (!game.ok) {
+  if (game.kind === "failed") {
     return commandFailure("replay", game.error, options);
   }
   const { connection }: GameSession = game.value;
   const interrupts: Interrupts = context.listenForInterrupts();
   try {
     const compatible: Result<string[]> = checkCompatibility(replayable.value.session, connection);
-    if (!compatible.ok) {
+    if (compatible.kind === "failed") {
       return commandFailure("replay", compatible.error, options);
     }
     warnings.push(...compatible.value);
@@ -264,12 +264,12 @@ async function playback(context: CommandContext, sessionId: string): Promise<Com
       correlationId: context.correlationId,
       readyTimeoutMs: config.timeouts.readyMs,
     });
-    if (!prepared.ok) {
+    if (prepared.kind === "failed") {
       return commandFailure("replay", prepared.error, { ...options, warnings });
     }
     const operation: AdapterOperation = prepared.value;
     const started: Result<void> = await operation.start(config.timeouts.readyMs);
-    if (!started.ok) {
+    if (started.kind === "failed") {
       return commandFailure("replay", started.error, { ...options, warnings });
     }
     context.progress(`Replaying session ${sessionId}. Press Enter to stop, Ctrl+C to cancel.\n`);
@@ -283,10 +283,10 @@ async function playback(context: CommandContext, sessionId: string): Promise<Com
       }),
     ]);
     log.record(
-      outcome.ok ? "replay.completed" : "replay.failed",
-      outcome.ok ? { events: outcome.value.events.length } : { code: outcome.error.code },
+      outcome.kind === "succeeded" ? "replay.completed" : "replay.failed",
+      outcome.kind === "succeeded" ? { events: outcome.value.events.length } : { code: outcome.error.code },
     );
-    if (!outcome.ok) {
+    if (outcome.kind === "failed") {
       return commandFailure("replay", outcome.error, { ...options, warnings });
     }
     return commandSuccess(

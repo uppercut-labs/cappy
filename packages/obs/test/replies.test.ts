@@ -58,16 +58,16 @@ describe("replies from OBS", () => {
   it("lists the scenes it can read and passes over the rest", async (): Promise<void> => {
     const url: string = await obs({ replies: { GetSceneList: { scenes: [null, { sceneName: 4 }, { sceneName: "Capture" }] } } });
     const probed: Result<ObsProbe> = await probeObs({ url }, TIMEOUT);
-    expect(probed).toEqual({ ok: true, value: { obsVersion: "unknown", obsWebSocketVersion: "5.5.0", scenes: ["Capture"] } });
+    expect(probed).toEqual({ kind: "succeeded", value: { obsVersion: "unknown", obsWebSocketVersion: "5.5.0", scenes: ["Capture"] } });
   });
 
   it("reports a missing scene when the list is not a list", async (): Promise<void> => {
     const url: string = await obs({ replies: { GetSceneList: { scenes: "none" } } });
     const connected: Result<ObsRecorder> = await ObsRecorder.connect({ url }, TIMEOUT);
-    if (!connected.ok) throw new Error(connected.error.message);
+    if (connected.kind === "failed") throw new Error(connected.error.message);
     const prepared = await connected.value.prepare("Capture", { switchScene: false, timeoutMs: 2_000 });
     await connected.value.close();
-    expect(!prepared.ok && prepared.error).toMatchObject({ code: "OBS_SCENE_MISSING", details: { available: [] } });
+    expect(prepared.kind === "failed" && prepared.error).toMatchObject({ code: "OBS_SCENE_MISSING", details: { available: [] } });
   });
 });
 
@@ -75,20 +75,20 @@ describe("the handshake", () => {
   it("does not take a message without data for Hello", async (): Promise<void> => {
     const url: string = await obs({ hello: { op: 0 } });
     const connected: Result<ObsClient> = await ObsClient.connect({ url, timeoutMs: 300 });
-    expect(!connected.ok && connected.error.code).toBe("OBS_UNREACHABLE");
+    expect(connected.kind === "failed" && connected.error.code).toBe("OBS_UNREACHABLE");
   });
 
   it("still requires a password for a challenge it cannot read", async (): Promise<void> => {
     const url: string = await obs({ hello: { op: 0, d: { authentication: {} } } });
     const connected: Result<ObsClient> = await ObsClient.connect({ url, timeoutMs: 2_000 });
-    expect(!connected.ok && connected.error.code).toBe("OBS_AUTH_FAILED");
+    expect(connected.kind === "failed" && connected.error.code).toBe("OBS_AUTH_FAILED");
   });
 
   it("answers a null challenge with an authentication string instead of crashing", async (): Promise<void> => {
     const identified: Readonly<Record<string, unknown>>[] = [];
     const url: string = await obs({ hello: { op: 0, d: { authentication: null } } }, identified);
     const connected: Result<ObsClient> = await ObsClient.connect({ url, password: "pw", timeoutMs: 2_000 });
-    if (connected.ok) connected.value.close();
+    if (connected.kind === "succeeded") connected.value.close();
     expect(identified[0]?.["authentication"]).toEqual(expect.any(String));
   });
 });

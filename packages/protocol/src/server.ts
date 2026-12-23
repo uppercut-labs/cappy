@@ -125,7 +125,7 @@ export class AdapterServer {
         );
       });
     });
-    if (!listening.ok) {
+    if (listening.kind === "failed") {
       server.close();
       return listening;
     }
@@ -161,7 +161,7 @@ export class AdapterServer {
   }
 
   async close(): Promise<void> {
-    if (this.outcome?.ok === true) {
+    if (this.outcome?.kind === "succeeded") {
       this.outcome.value.close();
     }
     for (const client of this.server.clients) {
