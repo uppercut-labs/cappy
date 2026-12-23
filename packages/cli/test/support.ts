@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Interrupts, main } from "@uppercut-labs/cappy-internal-cli";
 import { FakeObsServer, type FakeObsOptions } from "@uppercut-labs/cappy-fixture-fake-obs";
+import type { HelperCommand } from "@uppercut-labs/cappy-internal-window";
 
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 export const simulatorBin = path.join(repoRoot, "fixtures/adapter-simulator/dist/bin.js");
@@ -237,7 +238,7 @@ export async function configure(harness: Harness, obsOptions: FakeObsOptions = {
 export async function runCli(
   harness: Harness,
   args: string[],
-  options: { sim?: Record<string, unknown>; interrupts?: () => Interrupts; env?: NodeJS.ProcessEnv } = {},
+  options: { sim?: Record<string, unknown>; interrupts?: () => Interrupts; env?: NodeJS.ProcessEnv; windowHelper?: HelperCommand } = {},
 ): Promise<{ code: number; result: Record<string, any> }> {
   let stdout = "";
   const code = await main([...args, "--json", "-C", harness.project], {
@@ -248,6 +249,7 @@ export async function runCli(
     },
     writeError: () => undefined,
     ...(options.interrupts === undefined ? {} : { listenForInterrupts: options.interrupts }),
+    ...(options.windowHelper === undefined ? {} : { windowHelper: options.windowHelper }),
   });
   return { code, result: JSON.parse(stdout) as Record<string, any> };
 }

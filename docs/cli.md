@@ -59,11 +59,11 @@ On failure, `ok` is `false` and `error` carries `code`, `message`, `operation`, 
 
 ## `cappy doctor`
 
-Checks configuration, the managed workspace, the game command, FFmpeg/ffprobe, and OBS without launching the game or recording. Each check reports `pass`, `warn`, `fail`, or `skip`:
+Checks configuration, the managed workspace, the game command, FFmpeg/ffprobe, OBS, and the window recorder without launching the game or recording. Each check reports `pass`, `warn`, `fail`, or `skip`:
 
-`config`, `workspace.root`, `workspace`, `workspace.gitignore`, `game`, `ffmpeg`, `ffprobe`, `obs`, `obs.scenes`
+`config`, `workspace.root`, `workspace`, `workspace.gitignore`, `game`, `ffmpeg`, `ffprobe`, `obs`, `obs.scenes`, `recorder.window`
 
-Warnings such as an un-ignored `.cappy/`, an older Godot addon, or addon files that differ from the lock do not fail doctor. OBS is only read (`GetVersion`, `GetSceneList`). The scenes of managed presets are not expected to exist, because Cappy creates them. With `obs.portable`, the `obs` check reports whether Cappy's portable OBS is installed and whole, and whether a capture is using it; doctor does not start it.
+Warnings such as an un-ignored `.cappy/`, an older Godot addon, or addon files that differ from the lock do not fail doctor. OBS is only read (`GetVersion`, `GetSceneList`). The scenes of managed presets are not expected to exist, because Cappy creates them. With `obs.portable`, the `obs` check reports whether Cappy's portable OBS is installed and whole, and whether a capture is using it; doctor does not start it. The `recorder.window` check appears when a preset uses the [window recorder](presets.md#window-one-macos-window-without-obs) and says what is missing; it looks the Screen Recording permission up and never opens the macOS prompt. On a platform without that recorder it is a warning, unless the default preset needs it.
 
 ## `cappy addon install [path]`
 
@@ -98,6 +98,8 @@ Pipeline: preflight (config, preset options, FFmpeg/ffprobe, workspace, OBS scen
 
 With a preset whose recorder is `movie` ([presets.md](presets.md#recorders)), there is no OBS: the game renders every frame offline, and after the scenario Cappy keeps exactly its frames, hashes them, and encodes the master itself. `data.recorder` is `movie`, and `data.movie` reports the frame rate, frame count, size, and the game's frames the master holds.
 
+With the recorder `window`, on Apple silicon macOS, there is no OBS either: once the adapter is ready, Cappy records the application's window and sound itself. `data.recorder` is `window`, and `data.window` names the window and gives the master's size. A capture that fails or is cancelled in the middle keeps what was recorded until then.
+
 With `--no-capture`, `data` is `{ captured: false, sessionId, scenario, status, events, timeline, log }`, and `--take` is refused. The preset's presentation and required capabilities still apply; its recorder and derivatives do not.
 
 ## `cappy record`
@@ -108,7 +110,7 @@ Records a freeform, replayable session while you play.
 | --- | --- |
 | `-d, --duration <seconds>` | Stop automatically. |
 | `-ca, --capture` | Also record an OBS master into the session. |
-| `-p, --preset <name>` | Preset whose scene `--capture` uses. An OBS preset only: a movie preset fails with `USAGE_INVALID`. |
+| `-p, --preset <name>` | Preset whose scene `--capture` uses. An OBS preset only: a movie or window preset fails with `USAGE_INVALID`. |
 
 Press Enter to stop and keep the session; Ctrl+C cancels it (status `cancelled`, exit 130). The adapter's replay payload is stored byte-for-byte in `sessions/<session-id>/replay.bin`.
 

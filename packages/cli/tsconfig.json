@@ -11,6 +11,7 @@
     { "path": "../media" },
     { "path": "../obs" },
     { "path": "../protocol" },
+    { "path": "../window" },
     { "path": "../workspace" }
   ]
 }

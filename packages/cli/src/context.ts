@@ -1,3 +1,5 @@
+import type { HelperCommand } from "@uppercut-labs/cappy-internal-window";
+
 /** Operator requests that end a long-running command. */
 export interface Interrupts {
   /** Finish normally, such as stopping a freeform recording. */
@@ -19,6 +21,8 @@ export interface CommandContext {
   readonly flags: Readonly<Record<string, string | boolean | readonly string[] | undefined>>;
   /** MCP request cancellation, including transport disconnect and server shutdown. */
   readonly signal?: AbortSignal;
+  /** Replaces the shipped window recorder program, for tests. */
+  readonly windowHelper?: HelperCommand;
   /** Human progress messages; silent in JSON mode. */
   progress(text: string): void;
   /** Start listening for stop/cancel requests. */
@@ -32,6 +36,7 @@ export interface CliIO {
   write(text: string): void;
   writeError(text: string): void;
   listenForInterrupts?(): Interrupts;
+  readonly windowHelper?: HelperCommand;
 }
 
 /** Interrupts that never fire, for non-interactive use. */

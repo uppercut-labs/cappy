@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/cappy",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": false,
   "description": "Reproducible game capture with scenarios, replayable sessions, OBS recording, and FFmpeg derivatives.",
   "type": "module",
@@ -11,6 +11,7 @@
     "dist/cappy.js",
     ".agents/skills/cappy/",
     "addons/cappy/",
+    "native/window-recorder/",
     "README.md",
     "LICENSE"
   ],

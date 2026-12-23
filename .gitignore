@@ -21,3 +21,4 @@ packages/cappy/*.sha256
 packages/cappy/release-manifest.json
 packages/cappy/.agents/
 packages/cappy/addons/
+packages/cappy/native/

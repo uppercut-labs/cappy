@@ -78,10 +78,11 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
     if (!selected.ok) {
       return commandFailure("record", selected.error, options);
     }
-    if (recorderOf(selected.value.preset).kind !== "obs") {
+    const recorderKind = recorderOf(selected.value.preset).kind;
+    if (recorderKind !== "obs") {
       return commandFailure(
         "record",
-        cappyError("USAGE_INVALID", `record --capture records live play with OBS; preset "${selected.value.name}" uses the movie recorder, which captures run and replay`, "record", {
+        cappyError("USAGE_INVALID", `record --capture records live play with OBS; preset "${selected.value.name}" uses the ${recorderKind} recorder, which captures run and replay`, "record", {
           retryable: false,
         }),
         options,

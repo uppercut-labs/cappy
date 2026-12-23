@@ -7,7 +7,7 @@ produce validated media derivatives with FFmpeg.
 ## Requirements
 
 - Node.js 24 or newer
-- OBS Studio with OBS WebSocket for recording
+- OBS Studio with OBS WebSocket for recording, or Apple silicon macOS 14 or later for the window recorder, which needs no OBS
 - FFmpeg and ffprobe 5.1 or newer for media validation and derivatives
 - A configured game and Cappy adapter
 

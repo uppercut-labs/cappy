@@ -72,6 +72,8 @@ A third batch, frame-exact capture, followed on 2026-10-03 (ADR-029 to ADR-031),
 
 A preset can also have Cappy find the game's window, refuse a black picture, and make the OBS scene itself, and on Windows a project can record with a portable OBS of Cappy's own (2026-12-22, ADR-035 and ADR-036).
 
+On Apple silicon macOS a preset can record one application window and its sound without OBS (`"recorder": { "kind": "window", ... }`, 2026-12-22, ADR-037).
+
 ## Working System Model
 
 The editable living model is stored in `docs/system-model.dot` and is maintained as Graphviz DOT. SVG/PNG renders are derived artifacts.
