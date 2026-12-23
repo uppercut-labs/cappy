@@ -1,5 +1,6 @@
 import {
   type CommandResult,
+  type LoadedConfig,
   type Result,
   type Scenario,
   cappyError,
@@ -9,25 +10,27 @@ import {
 } from "@uppercut-labs/cappy-internal-core";
 import type { NegotiatedAdapter } from "@uppercut-labs/cappy-internal-protocol";
 import type { CommandContext } from "../context.js";
-import { launchGame } from "../game.js";
+import { type GameSession, launchGame } from "../game.js";
 import { loadCommandConfig } from "../project.js";
 
-export interface ScenariosReport {
+export type ScenariosReport = {
   readonly adapter: NegotiatedAdapter;
   readonly scenarios: readonly Scenario[];
-}
+};
+
+type ScenarioList = Result<readonly Scenario[]>;
 
 /** Launch the game, negotiate with its adapter, and list registered scenarios. Records nothing. */
 export async function scenarios(context: CommandContext): Promise<CommandResult<ScenariosReport>> {
   const warnings: string[] = [];
   const options: { correlationId: string; warnings: string[] } = { correlationId: context.correlationId, warnings };
-  const loaded = await loadCommandConfig(context);
+  const loaded: Result<LoadedConfig> = await loadCommandConfig(context);
   if (!loaded.ok) {
     return commandFailure("scenarios", loaded.error, options);
   }
-  const { config, projectDir } = loaded.value;
+  const { config, projectDir }: LoadedConfig = loaded.value;
 
-  const session = await launchGame({
+  const session: Result<GameSession> = await launchGame({
     config,
     projectDir,
     env: context.env,
@@ -39,16 +42,16 @@ export async function scenarios(context: CommandContext): Promise<CommandResult<
   if (!session.ok) {
     return commandFailure("scenarios", session.error, options);
   }
-  let onAbort!: () => void;
-  const aborted = new Promise<Result<readonly Scenario[]>>(
-    (resolve) => (onAbort = () => resolve(err(cappyError("OPERATION_CANCELLED", "scenario discovery cancelled", "scenarios")))),
-  );
+  let onAbort: () => void = (): void => undefined;
+  const aborted: Promise<ScenarioList> = new Promise<ScenarioList>((resolve: (list: ScenarioList) => void): void => {
+    onAbort = (): void => resolve(err(cappyError("OPERATION_CANCELLED", "scenario discovery cancelled", "scenarios")));
+  });
   context.signal?.addEventListener("abort", onAbort, { once: true });
   if (context.signal?.aborted === true) {
     onAbort();
   }
   try {
-    const listed = await Promise.race([session.value.connection.listScenarios(config.timeouts.readyMs), aborted]);
+    const listed: ScenarioList = await Promise.race([session.value.connection.listScenarios(config.timeouts.readyMs), aborted]);
     if (!listed.ok) {
       return commandFailure("scenarios", listed.error, options);
     }

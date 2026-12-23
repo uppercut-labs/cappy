@@ -1,4 +1,11 @@
-import { type CommandResult, type Result, cappyError, commandFailure, commandSuccess } from "@uppercut-labs/cappy-internal-core";
+import {
+  type CappyError,
+  type CommandResult,
+  type Result,
+  cappyError,
+  commandFailure,
+  commandSuccess,
+} from "@uppercut-labs/cappy-internal-core";
 import {
   type PortableInstallReport,
   type PortableObs,
@@ -15,7 +22,7 @@ import type { CommandContext } from "../context.js";
  * Windows Firewall's question now, not in the middle of a first capture.
  */
 export async function obs(context: CommandContext): Promise<CommandResult<PortableInstallReport>> {
-  const options: { correlationId: string } = { correlationId: context.correlationId };
+  const options: { readonly correlationId: string } = { correlationId: context.correlationId };
   if (context.positionals[0] !== "install" || context.positionals.length > 1) {
     return commandFailure("obs", cappyError("USAGE_INVALID", "usage: cappy obs install", "obs"), options);
   }
@@ -33,7 +40,7 @@ export async function obs(context: CommandContext): Promise<CommandResult<Portab
     );
     const started: Result<PortableObs> = await startPortableObs(host, { env: context.env });
     if (!started.ok) {
-      const { code, message, details } = started.error;
+      const { code, message, details }: CappyError = started.error;
       const failure: string = `OBS is installed in ${directory} but did not start: ${message}`;
       return commandFailure("obs", cappyError(code, failure, "obs", details === undefined ? {} : { details }), options);
     }
