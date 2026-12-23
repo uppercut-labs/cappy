@@ -1,7 +1,9 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  type ArtifactManifest,
   type CommandResult,
+  type LoadedConfig,
   type Result,
   TIMELINE_EXPORT_VERSION,
   type TimelineEvent,
@@ -10,21 +12,27 @@ import {
   commandFailure,
   commandSuccess,
   err,
-  loadConfig,
   manifestSchema,
   ok,
   timelineEventSchema,
   timelineExportSchema,
 } from "@uppercut-labs/cappy-internal-core";
-import { ManagedWorkspace, resolveWorkspaceRoot } from "@uppercut-labs/cappy-internal-workspace";
+import { type ManagedFile, ManagedWorkspace, resolveWorkspaceRoot } from "@uppercut-labs/cappy-internal-workspace";
 import { z } from "zod";
-import type { CommandContext } from "../context.js";
+import { assertNever } from "../assert-never.js";
+import { type CommandContext, type CommandFlags, textFlag } from "../context.js";
+import { loadProjectConfig } from "../project.js";
+import { errorCode } from "../thrown.js";
 
-const COMMAND = "timeline";
-const FORMATS = ["json", "csv", "vtt"] as const;
-type Format = (typeof FORMATS)[number];
+const COMMAND = "timeline" as const;
+type Format = "json" | "csv" | "vtt";
+const FORMATS: readonly Format[] = ["json", "csv", "vtt"];
 
-export interface TimelineExportReport {
+function isFormat(value: unknown): value is Format {
+  return FORMATS.some((format: Format): boolean => format === value);
+}
+
+export type TimelineExportReport = {
   readonly format: Format;
   readonly source: TimelineExport["source"];
   readonly events: number;
@@ -32,7 +40,7 @@ export interface TimelineExportReport {
   readonly content?: string;
   /** Where the export was written with `--out`. */
   readonly path?: string;
-}
+};
 
 function usage(message: string, correlationId: string): CommandResult<TimelineExportReport> {
   return commandFailure(
@@ -51,20 +59,23 @@ function unavailable(id: string, reason: string): Result<never> {
   );
 }
 
+function exists(file: string): Promise<boolean> {
+  return stat(file).then(
+    (): boolean => true,
+    (): boolean => false,
+  );
+}
+
 /** Read the timeline a capture's manifest or a session's timeline.json holds. */
 async function readTimeline(workspace: ManagedWorkspace, id: string): Promise<Result<TimelineExport>> {
-  const capture = id.startsWith("cap_");
-  const file = workspace.managed(capture ? `captures/${id}/manifest.json` : `sessions/${id}/timeline.json`);
+  const isCapture: boolean = id.startsWith("cap_");
+  const file: ManagedFile | undefined = workspace.managed(isCapture ? `captures/${id}/manifest.json` : `sessions/${id}/timeline.json`);
   if (file === undefined) {
-    const exists = await stat(path.join(workspace.root, capture ? "captures" : "sessions", id)).then(
-      () => true,
-      () => false,
-    );
-    if (!exists) {
+    if (!(await exists(path.join(workspace.root, isCapture ? "captures" : "sessions", id)))) {
       return err(
         cappyError(
-          capture ? "CAPTURE_NOT_FOUND" : "SESSION_NOT_FOUND",
-          `no ${capture ? "capture" : "session"} ${id} in ${workspace.root}`,
+          isCapture ? "CAPTURE_NOT_FOUND" : "SESSION_NOT_FOUND",
+          `no ${isCapture ? "capture" : "session"} ${id} in ${workspace.root}`,
           COMMAND,
           {
             details: { id },
@@ -73,7 +84,7 @@ async function readTimeline(workspace: ManagedWorkspace, id: string): Promise<Re
         ),
       );
     }
-    return unavailable(id, capture ? "it has no manifest" : "it has no timeline.json");
+    return unavailable(id, isCapture ? "it has no manifest" : "it has no timeline.json");
   }
   let raw: unknown;
   try {
@@ -81,12 +92,12 @@ async function readTimeline(workspace: ManagedWorkspace, id: string): Promise<Re
   } catch (cause) {
     return unavailable(id, String(cause));
   }
-  if (capture) {
-    const manifest = manifestSchema.safeParse(raw);
+  if (isCapture) {
+    const manifest: z.ZodSafeParseResult<ArtifactManifest> = manifestSchema.safeParse(raw);
     if (!manifest.success) {
       return unavailable(id, "its manifest is invalid");
     }
-    const { timeline, sync } = manifest.data.timing;
+    const { timeline, sync }: ArtifactManifest["timing"] = manifest.data.timing;
     if (!Array.isArray(timeline)) {
       return unavailable(id, "its manifest references an external timeline");
     }
@@ -98,7 +109,7 @@ async function readTimeline(workspace: ManagedWorkspace, id: string): Promise<Re
       events: timeline,
     });
   }
-  const events = z.array(timelineEventSchema).safeParse(raw);
+  const events: z.ZodSafeParseResult<TimelineEvent[]> = z.array(timelineEventSchema).safeParse(raw);
   return events.success
     ? ok({ timelineExportVersion: TIMELINE_EXPORT_VERSION, source: { kind: "session", id }, clock: "session", events: events.data })
     : unavailable(id, "its timeline.json is invalid");
@@ -110,7 +121,7 @@ function csvField(value: string): string {
 }
 
 export function toCsv(events: readonly TimelineEvent[]): string {
-  const rows = [["seq", "t_ms", "type", "source", "duration_ms", "id", "payload"]];
+  const rows: string[][] = [["seq", "t_ms", "type", "source", "duration_ms", "id", "payload"]];
   for (const event of events) {
     rows.push([
       String(event.seq),
@@ -122,21 +133,23 @@ export function toCsv(events: readonly TimelineEvent[]): string {
       event.payload === undefined ? "" : JSON.stringify(event.payload),
     ]);
   }
-  return `${rows.map((row) => row.map(csvField).join(",")).join("\r\n")}\r\n`;
+  return `${rows.map((row: string[]): string => row.map(csvField).join(",")).join("\r\n")}\r\n`;
 }
 
 /** WebVTT timestamp `HH:MM:SS.mmm`. */
 function vttTime(ms: number): string {
-  const total = Math.max(0, Math.round(ms));
-  const pad = (value: number, width = 2): string => String(value).padStart(width, "0");
+  const total: number = Math.max(0, Math.round(ms));
+  const pad = (value: number, width: number = 2): string => String(value).padStart(width, "0");
   return `${pad(Math.floor(total / 3_600_000))}:${pad(Math.floor(total / 60_000) % 60)}:${pad(Math.floor(total / 1000) % 60)}.${pad(total % 1000, 3)}`;
 }
 
 /** Cue text must not contain "-->" or markup; payload values are shown as `key=value`. */
 function vttText(event: TimelineEvent): string {
-  const payload =
+  const payload: string[] =
     event.payload !== null && typeof event.payload === "object" && !Array.isArray(event.payload)
-      ? Object.entries(event.payload).map(([key, value]) => `${key}=${typeof value === "string" ? value : JSON.stringify(value)}`)
+      ? Object.entries(event.payload).map(
+          ([key, value]: [string, unknown]): string => `${key}=${typeof value === "string" ? value : JSON.stringify(value)}`,
+        )
       : event.payload === undefined
         ? []
         : [JSON.stringify(event.payload)];
@@ -144,10 +157,24 @@ function vttText(event: TimelineEvent): string {
 }
 
 export function toVtt(events: readonly TimelineEvent[]): string {
-  const cues = events.map(
-    (event) => `${event.id}\n${vttTime(event.t)} --> ${vttTime(event.t + Math.max(event.durationMs ?? 0, 1000))}\n${vttText(event)}\n`,
+  const cues: string[] = events.map(
+    (event: TimelineEvent): string =>
+      `${event.id}\n${vttTime(event.t)} --> ${vttTime(event.t + Math.max(event.durationMs ?? 0, 1000))}\n${vttText(event)}\n`,
   );
   return `WEBVTT\n\n${cues.join("\n")}`;
+}
+
+function formatTimeline(exported: TimelineExport, format: Format): string {
+  switch (format) {
+    case "json":
+      return `${JSON.stringify(exported, null, 2)}\n`;
+    case "csv":
+      return toCsv(exported.events);
+    case "vtt":
+      return toVtt(exported.events);
+    default:
+      return assertNever(format);
+  }
 }
 
 /**
@@ -155,35 +182,27 @@ export function toVtt(events: readonly TimelineEvent[]): string {
  * 11.10), to standard output or to a new file that Cappy never manages.
  */
 export async function timeline(context: CommandContext): Promise<CommandResult<TimelineExportReport>> {
-  const { correlationId } = context;
-  const [action, id, ...extra] = context.positionals;
+  const { correlationId }: CommandContext = context;
+  const [action, id, ...extra]: readonly string[] = context.positionals;
   if (action !== "export" || id === undefined || extra.length > 0) {
     return usage("usage: cappy timeline export <capture-id | session-id>", correlationId);
   }
   if (!id.startsWith("cap_") && !id.startsWith("ses_")) {
     return usage(`"${id}" is not a capture (cap_…) or session (ses_…) ID`, correlationId);
   }
-  const formatFlag = context.flags["format"] ?? "json";
-  if (typeof formatFlag !== "string" || !(FORMATS as readonly string[]).includes(formatFlag)) {
+  const format: CommandFlags[string] = context.flags["format"] ?? "json";
+  if (!isFormat(format)) {
     return usage(`--format must be one of ${FORMATS.join(", ")}`, correlationId);
   }
-  const format = formatFlag as Format;
 
-  const loaded = await loadConfig({
-    projectDir: context.projectDir,
-    ...(context.configPath === undefined ? {} : { configPath: context.configPath }),
-  });
+  const loaded: Result<LoadedConfig> = await loadProjectConfig(context);
   if (!loaded.ok) {
     return commandFailure(COMMAND, loaded.error, { correlationId });
   }
-  const { root } = resolveWorkspaceRoot(loaded.value.projectDir, loaded.value.config);
-  const kind = id.startsWith("cap_") ? "capture" : "session";
-  if (
-    !(await stat(root).then(
-      () => true,
-      () => false,
-    ))
-  ) {
+  const { config, projectDir }: LoadedConfig = loaded.value;
+  const root: string = resolveWorkspaceRoot(projectDir, config).root;
+  const kind: "capture" | "session" = id.startsWith("cap_") ? "capture" : "session";
+  if (!(await exists(root))) {
     return commandFailure(
       COMMAND,
       cappyError(
@@ -195,29 +214,32 @@ export async function timeline(context: CommandContext): Promise<CommandResult<T
       { correlationId },
     );
   }
-  const opened = await ManagedWorkspace.open({ projectDir: loaded.value.projectDir, config: loaded.value.config, readOnly: true });
+  const opened: Result<ManagedWorkspace> = await ManagedWorkspace.open({ projectDir, config, readOnly: true });
   if (!opened.ok) {
     return commandFailure(COMMAND, opened.error, { correlationId });
   }
-  const read = await readTimeline(opened.value, id);
+  const read: Result<TimelineExport> = await readTimeline(opened.value, id);
   if (!read.ok) {
     return commandFailure(COMMAND, read.error, { correlationId });
   }
-  const exported = timelineExportSchema.parse(read.value);
-  const content =
-    format === "json" ? `${JSON.stringify(exported, null, 2)}\n` : format === "csv" ? toCsv(exported.events) : toVtt(exported.events);
-  const base = { format, source: exported.source, events: exported.events.length };
+  const exported: TimelineExport = timelineExportSchema.parse(read.value);
+  const content: string = formatTimeline(exported, format);
+  const base: Pick<TimelineExportReport, "format" | "source" | "events"> = {
+    format,
+    source: exported.source,
+    events: exported.events.length,
+  };
 
-  const out = context.flags["out"];
-  if (typeof out !== "string") {
+  const out: string | undefined = textFlag(context, "out");
+  if (out === undefined) {
     return commandSuccess(COMMAND, { ...base, content }, { correlationId });
   }
-  const target = path.resolve(loaded.value.projectDir, out);
+  const target: string = path.resolve(projectDir, out);
   try {
     // A new file that belongs to the user: never overwritten, never registered as managed.
     await writeFile(target, content, { flag: "wx" });
   } catch (cause) {
-    const code = (cause as NodeJS.ErrnoException).code;
+    const code: string | undefined = errorCode(cause);
     return commandFailure(
       COMMAND,
       code === "EEXIST"
