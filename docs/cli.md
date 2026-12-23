@@ -114,7 +114,9 @@ Records a freeform, replayable session while you play.
 | `-ca, --capture` | Also record an OBS master into the session. |
 | `-p, --preset <name>` | Preset whose scene `--capture` uses. An OBS preset only: a movie or window preset fails with `USAGE_INVALID`. |
 
-Press Enter to stop and keep the session; Ctrl+C cancels it (status `cancelled`, exit 130). The adapter's replay payload is stored byte-for-byte in `sessions/<session-id>/replay.bin`.
+Press Enter to stop and keep the session; Ctrl+C cancels it (state `cancelled`, exit 130). The adapter's replay payload is stored byte-for-byte in `sessions/<session-id>/replay.bin`.
+
+`data` is `{ session, replayable, events, log }`, plus `master` with `--capture`. `session` is the [session file](storage.md#session-files): `session.state.kind` says how the recording ended.
 
 ## `cappy replay <session-id>`
 
@@ -124,7 +126,7 @@ Captures a stored session's replay through the same pipeline as `run`, with a ma
 | --- | --- |
 | `-nc, --no-capture` | Play the session back without OBS or FFmpeg, to verify it. |
 
-Before anything launches, the stored payload must still match its SHA-256 and the session must belong to this project. After the handshake, the adapter must match the recording adapter and advertise the capabilities the replay needs (`replay`, plus `deterministic_replay` when the recording had it). A different game build only warns.
+Before anything launches, the stored payload must still match its SHA-256 and the session must belong to this project. After the handshake, the adapter must match the recording adapter and advertise the capabilities the replay needs (`replay`, plus `deterministic_replay` when the recording had it). A different game build only warns. Sessions recorded by Cappy 1.x replay too.
 
 ## `cappy compare <capture-a> <capture-b>`
 

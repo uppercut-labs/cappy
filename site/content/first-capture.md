@@ -52,7 +52,7 @@ npx cappy replay <session-id> --json
 
 The last command records through OBS. A successful capture reports `data.state: succeeded` and leaves a master plus `manifest.json` under `.cappy/captures/<capture-id>/`. Repeating a capture allocates the next take; existing takes are never overwritten. Ctrl+C cancels and stops a recording Cappy started.
 
-Only freeform sessions made by `record` can be replayed. A scenario session from `run` has no replay payload.
+The ID is `data.session.id` in the result of `record`, and `data.session.state.kind` is `completed` when the recording finished. Only freeform sessions made by `record` can be replayed. A scenario session from `run` has no replay payload.
 
 ## Without OBS
 

@@ -421,3 +421,13 @@ npm provenance. The trusted publisher must name `publish.yml` with no environmen
 **Rationale:** The manifests already say `succeeded` and `failed`, so a result now uses the same two words, and every union Cappy owns has the same discriminator. The schema version lets a script tell the two shapes apart. Keeping `ok` as well would leave two answers to one question in a format that is meant to have one.
 
 **Consequences:** `!result.ok` is true for every 2.0 result, so a script that is not updated treats a success as a failure. Exit codes and error codes did not change, and a script that reads only those needs no edit. `docs/migrating-to-2.md` shows both forms.
+
+## ADR-040 - A session's origin and state are named variants
+
+**Status:** Accepted (2026-12-22, 2.0.0). Breaking for readers of `session.json` and of `data.session` in the result of `cappy record`.
+
+**Decision:** `session.json` is schema version 2. `origin` is `{ kind: "scenario", id, parameters }` or `{ kind: "freeform" }`. `state` is `active`, `completed`, `failed` or `cancelled` by `kind`; the end time is inside the three finished states, and the stored replay inside `completed`. Cappy reads version 1 files, converts them in memory, and writes only version 2. Reading never rewrites a file. A file with a higher version is refused with `SESSION_INVALID` and a message that says a newer Cappy wrote it. The error details, the text output, `run --no-capture` and the MCP inventory keep `status` and `origin` as strings.
+
+**Rationale:** Version 1 kept the scenario, the end time and the replay beside the fields that decide whether they apply, so a session could contradict itself, and Cappy had to check for that whenever it read one. Now the types and the schema can't hold those combinations. Recorded sessions are a developer's own material and often can't be made again, so all of them must still replay. Converting on read leaves the originals, and the hashes the ownership registry holds for them, untouched.
+
+**Consequences:** Cappy 1.x refuses a version 2 session with `SESSION_INVALID`. A project can go back to 1.x and still replay what 1.x recorded, but not what 2.0 recorded. The version 1 schema stays in the source, in a file of its own. Workspaces recorded by the released packages are test fixtures.

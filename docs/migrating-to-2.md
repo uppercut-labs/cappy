@@ -144,6 +144,182 @@ In 2.0:
 
 The item's own `kind` and the record's other fields stay as they were.
 
+## Session files name their origin and state
+
+**Who is affected:** anything that reads `data.session` from `cappy record` or the `cappy_record` tool, or opens `.cappy/sessions/<session-id>/session.json` itself. Adapters and games need no change, and neither does a script that only takes `data.session.id`.
+
+You don't have to convert anything. Cappy 2.0 reads the sessions that every 1.x version recorded, and replays, cleans and lists them as before.
+
+`session.json` is now version 2. The origin and the state are objects with a `kind`, and what belongs to one of them is inside it:
+
+| 1.x | 2.0 |
+| --- | --- |
+| `"schemaVersion": 1` | `"schemaVersion": 2` |
+| `"origin": "scenario"` and `"scenario": { "id", "parameters" }` | `"origin": { "kind": "scenario", "id", "parameters" }` |
+| `"origin": "freeform"` | `"origin": { "kind": "freeform" }` |
+| `"status": "active"` | `"state": { "kind": "active" }` |
+| `"status": "completed"`, `"endedAt"`, `"replay"` | `"state": { "kind": "completed", "endedAt", "replay" }` |
+| `"status": "failed"`, `"endedAt"` | `"state": { "kind": "failed", "endedAt" }` |
+| `"status": "cancelled"`, `"endedAt"` | `"state": { "kind": "cancelled", "endedAt" }` |
+
+Every other field stays where it was. `replay` is there only when the session has a stored replay, as in 1.x.
+
+A recording that completed, in 1.x:
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "ses_…",
+  "projectId": "my-game",
+  "origin": "freeform",
+  "startedAt": "2026-12-22T18:00:00.000Z",
+  "endedAt": "2026-12-22T18:00:10.000Z",
+  "adapter": { "name": "my-adapter", "version": "1.0.0" },
+  "gameBuild": "build-1",
+  "capabilities": ["freeform_recording", "replay"],
+  "replay": {
+    "path": "sessions/ses_…/replay.bin",
+    "bytes": 147,
+    "sha256": "…",
+    "format": "my-replay-v1",
+    "requiredCapabilities": ["replay"]
+  },
+  "status": "completed",
+  "correlationId": "op_…"
+}
+```
+
+In 2.0:
+
+```json
+{
+  "schemaVersion": 2,
+  "id": "ses_…",
+  "projectId": "my-game",
+  "origin": { "kind": "freeform" },
+  "startedAt": "2026-12-22T18:00:00.000Z",
+  "state": {
+    "kind": "completed",
+    "endedAt": "2026-12-22T18:00:10.000Z",
+    "replay": {
+      "path": "sessions/ses_…/replay.bin",
+      "bytes": 147,
+      "sha256": "…",
+      "format": "my-replay-v1",
+      "requiredCapabilities": ["replay"]
+    }
+  },
+  "adapter": { "name": "my-adapter", "version": "1.0.0" },
+  "gameBuild": "build-1",
+  "capabilities": ["freeform_recording", "replay"],
+  "correlationId": "op_…"
+}
+```
+
+The session of a scenario that failed, in 1.x (the fields that differ):
+
+```json
+{
+  "schemaVersion": 1,
+  "origin": "scenario",
+  "scenario": { "id": "boss_intro", "parameters": { "difficulty": 2 } },
+  "endedAt": "2026-12-22T18:00:10.000Z",
+  "status": "failed"
+}
+```
+
+In 2.0:
+
+```json
+{
+  "schemaVersion": 2,
+  "origin": { "kind": "scenario", "id": "boss_intro", "parameters": { "difficulty": 2 } },
+  "state": { "kind": "failed", "endedAt": "2026-12-22T18:00:10.000Z" }
+}
+```
+
+### `cappy record`
+
+`cappy record` is the only command whose `data` holds a whole session. `data.session` is the version 2 session, in a result that succeeded and in one that failed or was cancelled. `replayable`, `events`, `log` and `master` stay.
+
+A cancelled recording, in 1.x:
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "record",
+  "correlationId": "op_…",
+  "ok": false,
+  "error": { "code": "OPERATION_CANCELLED", "message": "…", "operation": "…" },
+  "warnings": [],
+  "data": {
+    "session": {
+      "schemaVersion": 1,
+      "id": "ses_…",
+      "projectId": "my-game",
+      "origin": "freeform",
+      "startedAt": "2026-12-22T18:00:00.000Z",
+      "endedAt": "2026-12-22T18:00:10.000Z",
+      "adapter": { "name": "my-adapter", "version": "1.0.0" },
+      "capabilities": ["freeform_recording", "replay"],
+      "status": "cancelled",
+      "correlationId": "op_…"
+    },
+    "replayable": false,
+    "events": 3,
+    "log": "logs/op_….jsonl"
+  }
+}
+```
+
+In 2.0:
+
+```json
+{
+  "schemaVersion": 2,
+  "command": "record",
+  "correlationId": "op_…",
+  "kind": "failed",
+  "error": { "code": "OPERATION_CANCELLED", "message": "…", "operation": "…" },
+  "warnings": [],
+  "data": {
+    "session": {
+      "schemaVersion": 2,
+      "id": "ses_…",
+      "projectId": "my-game",
+      "origin": { "kind": "freeform" },
+      "startedAt": "2026-12-22T18:00:00.000Z",
+      "state": { "kind": "cancelled", "endedAt": "2026-12-22T18:00:10.000Z" },
+      "adapter": { "name": "my-adapter", "version": "1.0.0" },
+      "capabilities": ["freeform_recording", "replay"],
+      "correlationId": "op_…"
+    },
+    "replayable": false,
+    "events": 3,
+    "log": "logs/op_….jsonl"
+  }
+}
+```
+
+In JavaScript:
+
+```js
+// 1.x
+const replay = session.status === "completed" ? session.replay : undefined;
+
+// 2.0
+const replay = session.state.kind === "completed" ? session.state.replay : undefined;
+```
+
+`run --no-capture` still reports `data.status`, `replay` still names the state in `error.details.status`, and the records of `cappy_inventory` still hold a session's `status` and `origin` as text, whichever version wrote the file.
+
+### Sessions recorded by 1.x
+
+- Reading an old session never changes its file. Cappy writes one only when it marks a session left active by an interrupted command as failed, and then it writes version 2.
+- An old session still needs the adapter it was recorded with, and a different game build still gives a warning.
+- Cappy 1.x can't read a version 2 session, and refuses to replay it with `SESSION_INVALID`. If you go back to 1.x, the sessions it recorded still replay; those recorded with 2.0 don't.
+- From 2.0 on, a session file written by a later version of Cappy fails with `SESSION_INVALID` and a message that says so.
+
 ## The Godot addon has typed methods
 
 **Who is affected:** Godot games that use the addon and pass it dictionaries or arrays built in a variable, or call it through `call()` or an untyped variable.
