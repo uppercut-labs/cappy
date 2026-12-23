@@ -92,8 +92,9 @@ function publicMarkdown(text) {
       if (linkMap[href]) return `](${linkMap[href]})`;
       if (href.startsWith("https:") || href.startsWith("#") || href.startsWith("/cappy/")) return all;
       if (href === "skill/SKILL.md") return "](/cappy/skill/SKILL.md)";
-      const matching = pages.find(([slug]) => href === `${slug}.md`);
-      if (matching) return `](/cappy/${matching[0]}.md)`;
+      const [file, anchor] = href.split("#");
+      const matching = pages.find(([slug]) => file === `${slug}.md`);
+      if (matching) return `](/cappy/${matching[0]}.md${anchor === undefined ? "" : `#${anchor}`})`;
       return `](https://github.com/uppercut-labs/cappy/blob/main/${href.replace(/^(\.\.\/)+/, "")})`;
     })
     .replace("The tag has not been published yet; with the current checkout, copy", "For a source checkout, copy");
