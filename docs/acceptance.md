@@ -422,6 +422,31 @@ On Windows 11 x64, the tarball's `cappy` made these captures:
 
 Closing a real terminal window on Windows has not been tried.
 
+## 2.0.3 release candidate (2026-12-23)
+
+The npm tarball packed from this tree has SHA-256 `09264415c76ed179b3396ffddb10e8db09ef861ff1b3bf087898c8b9ce743410`, on macOS and on Linux.
+
+| Host | Suite | Result |
+| --- | --- | --- |
+| Apple silicon macOS (Node.js 24.22.3, FFmpeg 9.1, Godot 4.7.2) | `CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 npx vitest run`, as two shards, and the package check | 790 passed, 14 skipped |
+| Linux x64 (Debian 13, Node.js 24.22.3, FFmpeg 7.1.5, Godot 4.7.2) | `CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 xvfb-run -a npx vitest run`, and the package check | 787 passed, 17 skipped |
+| Windows 11 x64 (Node.js 24.22.2, FFmpeg 8.1.2) | `CAPPY_REAL_TOOLS=1 npx vitest run` | 720 passed, 82 skipped |
+
+The finished-video check's tests also pass with FFmpeg 5.1.1 and 6.0.1 on Linux x64.
+
+On Windows 11 x64, the tarball's `cappy` made these captures. OBS is Cappy's portable OBS 33.0.3 unless the row says otherwise.
+
+| Capture | Result |
+| --- | --- |
+| The Melee clip of 2.0.2, through the movie recorder | `succeeded`, 10 frames at 3840x2160 with the same pixels as 2.0.2 |
+| Lossless recordings (`RecQuality=Lossless`), five finished and five cancelled with Ctrl+C in a row | 10 of 10 kept. 2.0.2 kept 9 of 10, and failed a finished one with `MASTER_INVALID` |
+| A window that is open before the recording and black for 6 seconds | The scenario started 0.19 seconds after the picture came, and none of it is black. 2.0.2 lost 3.07 seconds and reported a success |
+| The same window, black for good | `OBS_PICTURE_BLACK` after 5 seconds; the adapter was never told to start. 2.0.2 reported a success |
+| A window that opens three seconds into the recording, twice, and once in a separate OBS | `succeeded`, with a warning that the first 3.93 and 4.6 seconds of the scenario are black |
+| Ctrl+C, Ctrl+Break, and closing the console window, each while OBS starts, while the game launches, and during the recording | exit 130 and `OPERATION_CANCELLED` nine times, the three recordings kept, no game and no OBS left |
+| Closing the console window: how long Cappy took | 0.5 to 1.9 seconds of the 5 that Windows allows |
+| A game that never quits, whose launcher (PowerShell or `cmd`) ended first, three ways | Gone each time. 2.0.2 left it running each time, and one of the three never returned |
+
 ## Remaining limitations
 
 - The window recorder leaves its scratch folder, `captures/<capture-id>/.window/`, behind when Cappy itself is killed. `cappy clean` does not remove it, because its files were never registered. A kill before the first picture leaves no video there.
