@@ -105,7 +105,76 @@ export type RunResult = {
   readonly spawnError?: string;
 };
 
-/** Run a command to completion and capture bounded output. */
+/** Signal the process group a child leads, or the child alone when it leads none. */
+function signalGroup(child: ChildProcess, pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    child.kill(signal);
+  }
+}
+
+/** Children that have not ended yet. */
+const unfinished: Set<ChildProcess> = new Set<ChildProcess>();
+
+function endUnfinished(): void {
+  for (const child of unfinished) {
+    if (isWindows || child.pid === undefined) {
+      child.kill();
+    } else {
+      signalGroup(child, child.pid, "SIGKILL");
+    }
+  }
+}
+
+/** A command that listens for the signal itself decides what happens to its children. Otherwise they end with Cappy. */
+function onStopSignal(signal: NodeJS.Signals): void {
+  if (process.listenerCount(signal) > 1) {
+    return;
+  }
+  endUnfinished();
+  unfinished.clear();
+  stopWatchingExit();
+  process.kill(process.pid, signal);
+}
+
+function watchExit(): void {
+  process.on("exit", endUnfinished);
+  if (!isWindows) {
+    process.on("SIGINT", onStopSignal);
+    process.on("SIGTERM", onStopSignal);
+  }
+}
+
+function stopWatchingExit(): void {
+  process.off("exit", endUnfinished);
+  process.off("SIGINT", onStopSignal);
+  process.off("SIGTERM", onStopSignal);
+}
+
+/**
+ * End a child if Cappy ends before it does. A child in its own process group
+ * hears nothing of a Ctrl+C in the terminal, so it would go on alone.
+ */
+function endWithCappy(child: ChildProcess): void {
+  if (child.pid === undefined) {
+    return;
+  }
+  if (unfinished.size === 0) {
+    watchExit();
+  }
+  unfinished.add(child);
+  child.once("close", (): void => {
+    if (unfinished.delete(child) && unfinished.size === 0) {
+      stopWatchingExit();
+    }
+  });
+}
+
+/**
+ * Run a command to completion and capture bounded output. On macOS and Linux
+ * the command leads its own process group, and a timeout ends the whole group.
+ */
 export function runProcess(executable: string, args: readonly string[], options: RunOptions = {}): Promise<RunResult> {
   const limit: number = options.maxOutputBytes ?? 1024 * 1024;
   return new Promise<RunResult>((resolve: (result: RunResult) => void): void => {
@@ -116,6 +185,7 @@ export function runProcess(executable: string, args: readonly string[], options:
         cwd: options.cwd,
         env: options.env ?? process.env,
         stdio: ["ignore", "pipe", "pipe"],
+        detached: !isWindows,
         windowsHide: true,
         windowsVerbatimArguments: target.verbatim,
       });
@@ -123,6 +193,7 @@ export function runProcess(executable: string, args: readonly string[], options:
       resolve({ exitCode: null, signal: null, stdout: "", stderr: "", timedOut: false, spawnError: String(cause) });
       return;
     }
+    endWithCappy(child);
     const out: Buffer[] = [];
     const errOut: Buffer[] = [];
     let outBytes: number = 0;
@@ -145,7 +216,12 @@ export function runProcess(executable: string, args: readonly string[], options:
         ? undefined
         : setTimeout((): void => {
             timedOut = true;
-            terminateTree(child, 0);
+            if (isWindows || child.pid === undefined) {
+              terminateTree(child, 0);
+            } else {
+              // Also when the command itself has exited: what it started still holds its output open.
+              signalGroup(child, child.pid, "SIGKILL");
+            }
           }, options.timeoutMs);
     let spawnError: string | undefined;
     child.on("error", (cause: Error): void => {
@@ -165,15 +241,6 @@ export function runProcess(executable: string, args: readonly string[], options:
       });
     });
   });
-}
-
-/** Signal the process group a child leads, or the child alone when it leads none. */
-function signalGroup(child: ChildProcess, pid: number, signal: NodeJS.Signals): void {
-  try {
-    process.kill(-pid, signal);
-  } catch {
-    child.kill(signal);
-  }
 }
 
 /**
@@ -251,6 +318,7 @@ export class ManagedProcess {
       windowsHide: true,
       windowsVerbatimArguments: target.verbatim,
     });
+    endWithCappy(child);
     return new ManagedProcess(child);
   }
 
