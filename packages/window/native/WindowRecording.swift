@@ -356,17 +356,46 @@ private func frameStatus(_ sample: CMSampleBuffer) -> SCFrameStatus? {
     return (attachments?.first?[.status] as? Int).flatMap { (value: Int) -> SCFrameStatus? in SCFrameStatus(rawValue: value) }
 }
 
+/// The application a window belongs to. ScreenCaptureKit leaves both names empty for some applications, seen
+/// with one that has no Dock icon. The window list and the program's bundle still know them.
+struct WindowOwner {
+    let name: String
+    let bundleIdentifier: String
+
+    init(_ window: SCWindow) {
+        let listed: String = window.owningApplication?.applicationName ?? ""
+        guard listed.isEmpty, let pid: pid_t = window.owningApplication?.processID else {
+            name = listed
+            bundleIdentifier = window.owningApplication?.bundleIdentifier ?? ""
+            return
+        }
+        name = windowInfo(window.windowID)?[kCGWindowOwnerName] as? String ?? ""
+        bundleIdentifier = appBundle(of: pid)?.bundleIdentifier ?? ""
+    }
+}
+
+/// The application bundle a process runs from: `Name.app` for `Name.app/Contents/MacOS/program`.
+private func appBundle(of pid: pid_t) -> Bundle? {
+    var buffer: [CChar] = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+    guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+    let program: URL = URL(fileURLWithPath: String(cString: buffer))
+    let bundle: URL = program.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    return bundle.pathExtension == "app" ? Bundle(url: bundle) : nil
+}
+
 private func recordedWindow(_ window: SCWindow) -> RecordedWindow {
-    RecordedWindow(
-        application: window.owningApplication?.applicationName ?? "",
-        bundleIdentifier: window.owningApplication?.bundleIdentifier ?? "",
-        title: window.title ?? "")
+    let owner: WindowOwner = WindowOwner(window)
+    return RecordedWindow(application: owner.name, bundleIdentifier: owner.bundleIdentifier, title: window.title ?? "")
+}
+
+/// What the window server knows about a window, or nil once it is gone.
+private func windowInfo(_ id: CGWindowID) -> [CFString: Any]? {
+    (CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[CFString: Any]])?.first
 }
 
 /// Where a window is now, in global coordinates, or nil once it is gone.
 private func currentFrame(_ id: CGWindowID) -> CGRect? {
-    let found: [[CFString: Any]]? = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[CFString: Any]]
-    guard let bounds: NSDictionary = found?.first?[kCGWindowBounds] as? NSDictionary else { return nil }
+    guard let bounds: NSDictionary = windowInfo(id)?[kCGWindowBounds] as? NSDictionary else { return nil }
     return CGRect(dictionaryRepresentation: bounds)
 }
 
