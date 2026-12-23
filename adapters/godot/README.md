@@ -169,6 +169,18 @@ Typing the variable as `CappyAdapter` or `CappyOperation` and calling the method
 
 **Type values you assign to an operation.** Reading `op.parameters` and `op.presentation` is unchanged, including into a plain `Dictionary`. Code that assigns them, such as a game's own test that builds an operation, needs a `Dictionary[String, Variant]`.
 
+**In a test that builds an operation itself, listen to its signal.** Since 1.1.0 an operation no longer gets the adapter. It takes an id and a kind, and reports every message through `message_ready`:
+
+```gdscript
+# 1.0
+var op := CappyOperation.new(stub_adapter, "op_1", "scenario")
+
+# 2.0
+var messages: Array[Dictionary] = []
+var op := CappyOperation.new("op_1", "scenario")
+op.message_ready.connect(func(message: Dictionary) -> void: messages.append(message))
+```
+
 **Replace the preloads if you like.** These lines keep working, and are still the way to name the types in a project that must run before Godot has imported it:
 
 ```gdscript
