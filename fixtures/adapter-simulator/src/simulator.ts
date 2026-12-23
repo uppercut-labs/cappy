@@ -203,7 +203,10 @@ function invalidParameter(
     if (!typeOk) {
       return `parameter "${name}" must be ${spec.type}`;
     }
-    if (typeof value === "number" && ((spec.minimum !== undefined && value < spec.minimum) || (spec.maximum !== undefined && value > spec.maximum))) {
+    if (
+      typeof value === "number" &&
+      ((spec.minimum !== undefined && value < spec.minimum) || (spec.maximum !== undefined && value > spec.maximum))
+    ) {
       return `parameter "${name}" is out of range`;
     }
   }
@@ -374,7 +377,12 @@ export class AdapterSimulator {
       case "prepare_scenario": {
         const scenario = this.scenarios.find((candidate) => candidate.id === message.scenario);
         if (scenario === undefined) {
-          return this.send({ type: "failed", op: message.op, code: "SCENARIO_NOT_FOUND", message: `unknown scenario "${message.scenario}"` });
+          return this.send({
+            type: "failed",
+            op: message.op,
+            code: "SCENARIO_NOT_FOUND",
+            message: `unknown scenario "${message.scenario}"`,
+          });
         }
         const problem = invalidParameter(scenario, message.parameters);
         if (problem !== undefined) {
@@ -414,7 +422,12 @@ export class AdapterSimulator {
                 ? (this.options.freeformScript ?? DEFAULT_FREEFORM_SCRIPT)
                 : undefined;
         if (events === undefined) {
-          return this.send({ type: "failed", op: message.op, code: "REPLAY_UNSUPPORTED", message: "replay payload is not a simulator replay" });
+          return this.send({
+            type: "failed",
+            op: message.op,
+            code: "REPLAY_UNSUPPORTED",
+            message: "replay payload is not a simulator replay",
+          });
         }
         const presentation = presentationOf(message.presentation);
         if ("error" in presentation) {
@@ -470,7 +483,10 @@ export class AdapterSimulator {
       const payload =
         presented === 1
           ? event.payload
-          : { ...(typeof event.payload === "object" && event.payload !== null ? (event.payload as Record<string, unknown>) : {}), simT: event.t };
+          : {
+              ...(typeof event.payload === "object" && event.payload !== null ? (event.payload as Record<string, unknown>) : {}),
+              simT: event.t,
+            };
       this.send({
         type: "event",
         op: operation.op,
@@ -520,7 +536,12 @@ export class AdapterSimulator {
         const payload =
           presented === 1
             ? due.event.payload
-            : { ...(typeof due.event.payload === "object" && due.event.payload !== null ? (due.event.payload as Record<string, unknown>) : {}), simT: due.event.t };
+            : {
+                ...(typeof due.event.payload === "object" && due.event.payload !== null
+                  ? (due.event.payload as Record<string, unknown>)
+                  : {}),
+                simT: due.event.t,
+              };
         this.send({
           type: "event",
           op: operation.op,
@@ -550,7 +571,13 @@ export class AdapterSimulator {
         this.send({ type: "completed", op: operation.op, result, ...frame });
         return;
       }
-      this.send({ type: "completed", op: operation.op, result, replay: this.handoff(this.options.replayPayload ?? encodeEvents(this.recorded)), ...frame });
+      this.send({
+        type: "completed",
+        op: operation.op,
+        result,
+        replay: this.handoff(this.options.replayPayload ?? encodeEvents(this.recorded)),
+        ...frame,
+      });
       return;
     }
     this.send({ type: "completed", op: operation.op, result: { events: operation.script.length }, ...frame });

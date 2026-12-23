@@ -3,11 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import WebSocket from "ws";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  AdapterSimulator,
-  type SimulatorOptions,
-  SimulatorRejectedError,
-} from "@uppercut-labs/cappy-fixture-adapter-simulator";
+import { AdapterSimulator, type SimulatorOptions, SimulatorRejectedError } from "@uppercut-labs/cappy-fixture-adapter-simulator";
 import {
   type AdapterConnection,
   AdapterServer,
@@ -143,7 +139,9 @@ describe("handshake", () => {
   it("rejects an adapter that is not the one the project expects", async () => {
     const server: AdapterServer = await listen({ expectedAdapter: "my-game-capture" });
     const accepted = server.accept(2_000);
-    await expect(AdapterSimulator.connect({ endpoint: server.endpoint, token: server.token })).rejects.toBeInstanceOf(SimulatorRejectedError);
+    await expect(AdapterSimulator.connect({ endpoint: server.endpoint, token: server.token })).rejects.toBeInstanceOf(
+      SimulatorRejectedError,
+    );
     const result = await accepted;
     expect(!result.ok && result.error).toMatchObject({
       code: "ADAPTER_UNEXPECTED",
@@ -231,7 +229,10 @@ describe("scenario flow", () => {
     const server = await listen();
     const { connection } = await connect(server);
     const unknown = await connection.prepareScenario("missing", {}, timing);
-    expect(!unknown.ok && unknown.error).toMatchObject({ code: "ADAPTER_OPERATION_FAILED", details: { adapterCode: "SCENARIO_NOT_FOUND" } });
+    expect(!unknown.ok && unknown.error).toMatchObject({
+      code: "ADAPTER_OPERATION_FAILED",
+      details: { adapterCode: "SCENARIO_NOT_FOUND" },
+    });
     const invalid = await connection.prepareScenario("boss_intro", { difficulty: 9 }, timing);
     expect(!invalid.ok && invalid.error).toMatchObject({ details: { adapterCode: "INVALID_PARAMETERS" } });
   });
@@ -378,7 +379,9 @@ describe("protocol violations", () => {
     const socket: WebSocket = new WebSocket(server.endpoint);
     socket.on("message", (data) => {
       if ((JSON.parse(data.toString()) as { type: string }).type === "list_scenarios") {
-        socket.send(JSON.stringify({ type: "scenarios", scenarios: [{ id: "boss_intro", name: "Boss intro", description: "not a scenario field" }] }));
+        socket.send(
+          JSON.stringify({ type: "scenarios", scenarios: [{ id: "boss_intro", name: "Boss intro", description: "not a scenario field" }] }),
+        );
       }
     });
     await new Promise((resolve) => socket.once("open", resolve));
@@ -399,7 +402,10 @@ describe("protocol violations", () => {
     const started: number = Date.now();
     const listed = await accepted.value.listScenarios(10_000);
     expect(Date.now() - started).toBeLessThan(5_000);
-    expect(listed).toMatchObject({ ok: false, error: { code: "PROTOCOL_INVALID_MESSAGE", message: expect.stringContaining("description") } });
+    expect(listed).toMatchObject({
+      ok: false,
+      error: { code: "PROTOCOL_INVALID_MESSAGE", message: expect.stringContaining("description") },
+    });
     socket.close();
   });
 
@@ -416,10 +422,9 @@ describe("protocol violations", () => {
     const { simulator, connection } = await connect(server);
     simulator.send({ type: "ready", op: "op_stray" });
     simulator.sendRaw("[]");
-    await expect.poll(() => connection.protocolIssues.map((issue) => issue.code)).toEqual([
-      "PROTOCOL_OUT_OF_STATE",
-      "PROTOCOL_INVALID_MESSAGE",
-    ]);
+    await expect
+      .poll(() => connection.protocolIssues.map((issue) => issue.code))
+      .toEqual(["PROTOCOL_OUT_OF_STATE", "PROTOCOL_INVALID_MESSAGE"]);
   });
 });
 

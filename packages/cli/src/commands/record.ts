@@ -40,7 +40,8 @@ function parseDuration(value: string | boolean | readonly string[] | undefined):
   return { ok: true, value: Math.round(seconds * 1000) };
 }
 
-type Ending = { kind: "stop" } | { kind: "cancel" } | { kind: "obs"; error: CappyError } | { kind: "settled"; result: Result<OperationOutcome> };
+type Ending =
+  { kind: "stop" } | { kind: "cancel" } | { kind: "obs"; error: CappyError } | { kind: "settled"; result: Result<OperationOutcome> };
 
 /**
  * Record a freeform session: the developer plays normally while the adapter
@@ -82,9 +83,14 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
     if (recorderKind !== "obs") {
       return commandFailure(
         "record",
-        cappyError("USAGE_INVALID", `record --capture records live play with OBS; preset "${selected.value.name}" uses the ${recorderKind} recorder, which captures run and replay`, "record", {
-          retryable: false,
-        }),
+        cappyError(
+          "USAGE_INVALID",
+          `record --capture records live play with OBS; preset "${selected.value.name}" uses the ${recorderKind} recorder, which captures run and replay`,
+          "record",
+          {
+            retryable: false,
+          },
+        ),
         options,
       );
     }
@@ -96,7 +102,10 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
   }
 
   const game = await launchGame({
-    config, projectDir, env: context.env, signal: context.signal,
+    config,
+    projectDir,
+    env: context.env,
+    signal: context.signal,
     onAddonWarning: (warning: string): void => {
       warnings.push(warning);
       log.record("addon.stale", { warning });
@@ -141,7 +150,11 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
     }
     log.record("session.started", { session: session.id });
 
-    const finish = async (status: "completed" | "failed" | "cancelled", operation?: AdapterOperation, extra: Partial<Session> = {}): Promise<Session> => {
+    const finish = async (
+      status: "completed" | "failed" | "cancelled",
+      operation?: AdapterOperation,
+      extra: Partial<Session> = {},
+    ): Promise<Session> => {
       if (operation !== undefined && operation.events.length > 0) {
         await store.saveTimeline(session.id, operation.events);
       }
@@ -158,7 +171,13 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
       return commandFailure("record", error, {
         ...options,
         warnings,
-        data: { session: saved, replayable: false, events: operation?.events.length ?? 0, log: log.path, ...(kept === undefined ? {} : { master: kept }) },
+        data: {
+          session: saved,
+          replayable: false,
+          events: operation?.events.length ?? 0,
+          log: log.path,
+          ...(kept === undefined ? {} : { master: kept }),
+        },
       });
     };
 
@@ -245,7 +264,9 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
     if (handoff === undefined) {
       if (advertisesReplay) {
         return await fail(
-          cappyError("REPLAY_PAYLOAD_MISSING", "the adapter advertises replay but returned no replay payload", "record", { retryable: false }),
+          cappyError("REPLAY_PAYLOAD_MISSING", "the adapter advertises replay but returned no replay payload", "record", {
+            retryable: false,
+          }),
           operation,
         );
       }
@@ -262,7 +283,11 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
     }
     const saved = await finish("completed", operation, { replay: stored.value });
     log.record("session.completed", { session: saved.id, replay: stored.value.path });
-    return commandSuccess("record", { session: saved, replayable: true, events: operation.events.length, log: log.path, ...withMaster }, { ...options, warnings });
+    return commandSuccess(
+      "record",
+      { session: saved, replayable: true, events: operation.events.length, log: log.path, ...withMaster },
+      { ...options, warnings },
+    );
   } finally {
     await game.value.close();
     await recorder?.close();

@@ -17,7 +17,10 @@ vi.mock("@uppercut-labs/cappy-internal-obs", async (original) => {
     portableObsHost: (env: NodeJS.ProcessEnv): Obs.PortableObsHost => actual.portableObsHost(env, "win32", "x64"),
     // The download is tested in the obs package. Here the files are already in place, as after a new install.
     installPortableObs: (host: Obs.PortableObsHost): ReturnType<typeof Obs.installPortableObs> =>
-      Promise.resolve({ ok: true, value: { version: host.release.version, directory: path.join(host.home, host.release.version), changed: isNewInstall } }),
+      Promise.resolve({
+        ok: true,
+        value: { version: host.release.version, directory: path.join(host.home, host.release.version), changed: isNewInstall },
+      }),
   };
 });
 
@@ -34,11 +37,15 @@ beforeEach(async () => {
   harness = await createHarness("cappy-portable-");
   home = path.join(harness.project, "portable");
   env = { CAPPY_OBS_HOME: home, FAKE_OBS_WINDOWS: JSON.stringify([GAME]) };
-  await configure(harness, {}, {
-    obs: { portable: true },
-    presets: { trailer: { recorder: { kind: "obs", window: { title: "Demo Game" }, managed: true } } },
-    defaultPreset: "trailer",
-  });
+  await configure(
+    harness,
+    {},
+    {
+      obs: { portable: true },
+      presets: { trailer: { recorder: { kind: "obs", window: { title: "Demo Game" }, managed: true } } },
+      defaultPreset: "trailer",
+    },
+  );
 });
 
 afterEach(async () => {
@@ -66,14 +73,20 @@ describe.skipIf(process.platform === "win32")("captures through the portable OBS
     expect(await readdir(path.join(home, "recordings"))).toEqual([]);
     expect((await readdir(home)).sort()).toEqual([VERSION, "recordings"]);
 
-    const settings = JSON.parse(await readFile(path.join(home, VERSION, "config/obs-studio/plugin_config/obs-websocket/config.json"), "utf8")) as { server_password: string };
+    const settings = JSON.parse(
+      await readFile(path.join(home, VERSION, "config/obs-studio/plugin_config/obs-websocket/config.json"), "utf8"),
+    ) as { server_password: string };
     const written: string[] = await Promise.all(
-      [result["data"]["manifest"], result["data"]["log"]].map((file: string) => readFile(path.join(harness.project, ".cappy", file), "utf8")),
+      [result["data"]["manifest"], result["data"]["log"]].map((file: string) =>
+        readFile(path.join(harness.project, ".cappy", file), "utf8"),
+      ),
     );
     expect([...written, JSON.stringify(result)].some((text: string) => text.includes(settings.server_password))).toBe(false);
 
     const doctor = await runCli(harness, ["doctor"], { env });
-    expect(doctor.result["data"]["checks"]).toContainEqual(expect.objectContaining({ id: "obs", status: "pass", summary: expect.stringContaining("starts it for each capture") }));
+    expect(doctor.result["data"]["checks"]).toContainEqual(
+      expect.objectContaining({ id: "obs", status: "pass", summary: expect.stringContaining("starts it for each capture") }),
+    );
   });
 
   it("replaces an OBS that locks up on its first change, once", async () => {
@@ -85,7 +98,10 @@ describe.skipIf(process.platform === "win32")("captures through the portable OBS
     expect(await launches()).toBe(2);
 
     const stuck = await runCli(harness, ["run", "boss_intro"], { env: { ...env, FAKE_OBS_LOCKUPS: "4" } });
-    expect(stuck.result).toMatchObject({ ok: false, error: { code: "OBS_UNREACHABLE", message: expect.stringContaining("again after Cappy restarted it") } });
+    expect(stuck.result).toMatchObject({
+      ok: false,
+      error: { code: "OBS_UNREACHABLE", message: expect.stringContaining("again after Cappy restarted it") },
+    });
     expect(await launches()).toBe(4);
     expect((await readdir(home)).sort()).toEqual([VERSION, "recordings"]);
   }, 60_000);
@@ -133,6 +149,8 @@ describe.skipIf(process.platform === "win32")("captures through the portable OBS
     expect(code).toBe(4);
     expect(result).toMatchObject({ ok: false, error: { code: "OBS_PORTABLE_MISSING" } });
     const doctor = await runCli(harness, ["doctor"], { env });
-    expect(doctor.result["data"]["checks"]).toContainEqual(expect.objectContaining({ id: "obs", status: "fail", details: expect.objectContaining({ code: "OBS_PORTABLE_MISSING" }) }));
+    expect(doctor.result["data"]["checks"]).toContainEqual(
+      expect.objectContaining({ id: "obs", status: "fail", details: expect.objectContaining({ code: "OBS_PORTABLE_MISSING" }) }),
+    );
   });
 });

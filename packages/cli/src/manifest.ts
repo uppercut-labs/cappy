@@ -73,7 +73,9 @@ export async function writeManifest(
 ): Promise<Result<ArtifactManifest>> {
   const parsed = manifestSchema.safeParse(manifest);
   if (!parsed.success) {
-    return err(cappyError("MANIFEST_INVALID", "capture manifest failed validation", "manifest", { details: { reason: parsed.error.message } }));
+    return err(
+      cappyError("MANIFEST_INVALID", "capture manifest failed validation", "manifest", { details: { reason: parsed.error.message } }),
+    );
   }
   const text = `${JSON.stringify(parsed.data, null, 2)}\n`;
   if (secrets.some((secret) => secret.length > 0 && text.includes(secret))) {

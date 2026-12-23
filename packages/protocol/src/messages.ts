@@ -9,20 +9,22 @@ import { z } from "zod";
 /** Protocol major versions this controller implements. */
 export const SUPPORTED_PROTOCOL = { min: 1, max: 1 } as const;
 
+type VersionRange = { min: number; max: number };
+
 /** Largest accepted WebSocket message, in bytes. */
-export const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
+export const MAX_MESSAGE_BYTES: number = 4 * 1024 * 1024;
 
 /** Largest decoded inline replay payload. Larger payloads use file handoff. */
-export const MAX_INLINE_REPLAY_BYTES = 1024 * 1024;
+export const MAX_INLINE_REPLAY_BYTES: number = 1024 * 1024;
 
-const opId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
-const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
-const version = z.int().min(1).max(1000);
+const opId: z.ZodString = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const sha256: z.ZodString = z.string().regex(/^[a-f0-9]{64}$/);
+const version: z.ZodInt = z.int().min(1).max(1000);
 /**
  * A frame index from an adapter with the `frame_exact` capability: the
  * number of the movie frame that shows the message's moment (SPEC 12.1).
  */
-const frame = z.int().nonnegative();
+const frame: z.ZodInt = z.int().nonnegative();
 
 /** How a replay payload travels between Cappy and an adapter. */
 export const replayHandoffSchema = z.discriminatedUnion("kind", [
@@ -56,7 +58,9 @@ export type ReplayHandoff = z.output<typeof replayHandoffSchema>;
  */
 export const helloSchema = z.object({
   type: z.literal("hello"),
-  protocol: z.strictObject({ min: version, max: version }).refine((range) => range.min <= range.max, "min must not exceed max"),
+  protocol: z
+    .strictObject({ min: version, max: version })
+    .refine((range: VersionRange): boolean => range.min <= range.max, "min must not exceed max"),
   /** The per-launch session token Cappy supplied through CAPPY_SESSION_TOKEN. */
   token: z.string().min(16).max(256),
   adapter: adapterIdentitySchema,
@@ -143,12 +147,12 @@ function parseWith<T>(schema: z.ZodType<T>, text: string): ParseResult<T> {
   } catch {
     return { ok: false, reason: "message is not valid JSON" };
   }
-  const parsed = schema.safeParse(raw);
+  const parsed: z.ZodSafeParseResult<T> = schema.safeParse(raw);
   if (parsed.success) {
     return { ok: true, message: parsed.data };
   }
-  const issue = parsed.error.issues[0];
-  const where = issue === undefined || issue.path.length === 0 ? "" : ` at ${issue.path.join(".")}`;
+  const issue: z.core.$ZodIssue | undefined = parsed.error.issues[0];
+  const where: string = issue === undefined || issue.path.length === 0 ? "" : ` at ${issue.path.join(".")}`;
   return { ok: false, reason: `schema violation${where}: ${issue?.message ?? "invalid message"}` };
 }
 
@@ -161,11 +165,8 @@ export function parseControllerMessage(text: string): ParseResult<ControllerMess
 }
 
 /** Highest protocol version both sides support, or undefined if none. */
-export function negotiateVersion(
-  adapter: { min: number; max: number },
-  controller: { min: number; max: number } = SUPPORTED_PROTOCOL,
-): number | undefined {
-  const high = Math.min(adapter.max, controller.max);
-  const low = Math.max(adapter.min, controller.min);
+export function negotiateVersion(adapter: VersionRange, controller: VersionRange = SUPPORTED_PROTOCOL): number | undefined {
+  const high: number = Math.min(adapter.max, controller.max);
+  const low: number = Math.max(adapter.min, controller.min);
   return high >= low ? high : undefined;
 }

@@ -28,7 +28,9 @@ export async function obs(context: CommandContext): Promise<CommandResult<Portab
   }
   const { changed, directory }: PortableInstallReport = installed.value;
   if (changed) {
-    context.progress("Starting it once to check it. Windows Firewall may ask about OBS. You can refuse: Cappy connects from this computer only.\n");
+    context.progress(
+      "Starting it once to check it. Windows Firewall may ask about OBS. You can refuse: Cappy connects from this computer only.\n",
+    );
     const started: Result<PortableObs> = await startPortableObs(host, { env: context.env });
     if (!started.ok) {
       const { code, message, details } = started.error;

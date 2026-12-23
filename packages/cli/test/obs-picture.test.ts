@@ -29,7 +29,11 @@ afterEach(async () => {
   await disposeHarness(harness);
 });
 
-async function configurePreset(recorder: Record<string, unknown>, obs: FakeObsOptions = {}, preset: Record<string, unknown> = {}): Promise<void> {
+async function configurePreset(
+  recorder: Record<string, unknown>,
+  obs: FakeObsOptions = {},
+  preset: Record<string, unknown> = {},
+): Promise<void> {
   await configure(harness, obs, {
     presets: { trailer: { ...preset, recorder: { kind: "obs", ...recorder } } },
     defaultPreset: "trailer",
@@ -37,7 +41,10 @@ async function configurePreset(recorder: Record<string, unknown>, obs: FakeObsOp
 }
 
 async function readManifest(result: Record<string, any>): Promise<Record<string, any>> {
-  const manifest = JSON.parse(await readFile(path.join(harness.project, ".cappy", result["data"]["manifest"]), "utf8")) as Record<string, any>;
+  const manifest = JSON.parse(await readFile(path.join(harness.project, ".cappy", result["data"]["manifest"]), "utf8")) as Record<
+    string,
+    any
+  >;
   expect(manifestSchema.safeParse(manifest).success).toBe(true);
   return manifest;
 }
@@ -66,7 +73,11 @@ describe("cappy run with an OBS window", () => {
     await configurePreset({ window: { executable: "demo.exe", waitMs: 400 } }, { inputs: [source], currentScene: "Capture" });
     const { code, result } = await runCli(harness, ["run", "boss_intro"], SLOW);
     expect(code).toBe(1);
-    expect(result).toMatchObject({ ok: false, error: { code: "OBS_WINDOW_NOT_FOUND" }, data: { state: "failed", artifacts: [{ role: "master" }] } });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "OBS_WINDOW_NOT_FOUND" },
+      data: { state: "failed", artifacts: [{ role: "master" }] },
+    });
     const manifest = await readManifest(result);
     expect(manifest).toMatchObject({ status: "failed", result: { error: { code: "OBS_WINDOW_NOT_FOUND" } } });
     expect(manifest["result"]["checks"]).toContainEqual({ name: "obs.window", passed: false, detail: 'executable "demo.exe"' });
@@ -86,14 +97,20 @@ describe("cappy run with an OBS window", () => {
     harness.obs.openWindow(GAME, "black");
     const { code, result } = await runCli(harness, ["run", "boss_intro"], SLOW);
     expect(code).toBe(1);
-    expect(result).toMatchObject({ ok: false, error: { code: "OBS_PICTURE_BLACK" }, data: { state: "failed", artifacts: [{ role: "master" }] } });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "OBS_PICTURE_BLACK" },
+      data: { state: "failed", artifacts: [{ role: "master" }] },
+    });
   });
 
   it("sends an ordinary preset's OBS nothing new", async () => {
     await configure(harness, { inputs: [source] });
     const { code, result } = await runCli(harness, ["run", "boss_intro"]);
     expect(code).toBe(0);
-    expect(new Set(harness.obs.requests.map((request) => request.requestType))).toEqual(new Set(["GetVersion", "GetSceneList", "GetRecordStatus", "StartRecord", "StopRecord"]));
+    expect(new Set(harness.obs.requests.map((request) => request.requestType))).toEqual(
+      new Set(["GetVersion", "GetSceneList", "GetRecordStatus", "StartRecord", "StopRecord"]),
+    );
     expect((await readManifest(result))["result"]["checks"].map((check: { name: string }) => check.name)).not.toContain("obs.picture");
   });
 });
@@ -141,7 +158,11 @@ describe("cappy record --capture with an OBS window", () => {
     harness.obs.closeWindow(GAME);
     const failed = await runCli(harness, ["record", "--capture", "--duration", "5"], { sim: { timeScale: 20 } });
     expect(failed.code).toBe(1);
-    expect(failed.result).toMatchObject({ ok: false, error: { code: "OBS_WINDOW_NOT_FOUND" }, data: { replayable: false, master: { role: "master" }, session: { status: "failed" } } });
+    expect(failed.result).toMatchObject({
+      ok: false,
+      error: { code: "OBS_WINDOW_NOT_FOUND" },
+      data: { replayable: false, master: { role: "master" }, session: { status: "failed" } },
+    });
   });
 });
 
@@ -162,7 +183,9 @@ describe("the portable OBS", () => {
   it("is reported by doctor instead of the user's OBS", async () => {
     await configure(harness, {}, { obs: { portable: true } });
     const { result } = await runCli(harness, ["doctor"], { env: { CAPPY_OBS_HOME: path.join(harness.project, "portable") } });
-    expect(result["data"]["checks"]).toContainEqual(expect.objectContaining({ id: "obs", status: "fail", details: expect.objectContaining({ code }) }));
+    expect(result["data"]["checks"]).toContainEqual(
+      expect.objectContaining({ id: "obs", status: "fail", details: expect.objectContaining({ code }) }),
+    );
     expect(harness.obs.requests).toEqual([]);
   });
 

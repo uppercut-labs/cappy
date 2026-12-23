@@ -40,7 +40,11 @@ export class SessionStore {
   async save(session: Session): Promise<Result<Session>> {
     const validated = sessionSchema.safeParse(session);
     if (!validated.success) {
-      return err(cappyError("SESSION_INVALID", `session ${session.id} failed validation`, OPERATION, { details: { reason: validated.error.message } }));
+      return err(
+        cappyError("SESSION_INVALID", `session ${session.id} failed validation`, OPERATION, {
+          details: { reason: validated.error.message },
+        }),
+      );
     }
     const target = `${sessionDir(session.id)}/session.json`;
     const written = await this.workspace.writeManaged(target, `${JSON.stringify(validated.data, null, 2)}\n`, {
@@ -154,7 +158,11 @@ function invalidPayload(message: string, details?: Record<string, unknown>) {
  * after a crash) are marked `failed`. Nothing is ever promoted to success.
  * Returns the IDs that were reconciled.
  */
-export async function reconcileOrphanedSessions(store: SessionStore, workspace: ManagedWorkspace, live: ReadonlySet<string>): Promise<string[]> {
+export async function reconcileOrphanedSessions(
+  store: SessionStore,
+  workspace: ManagedWorkspace,
+  live: ReadonlySet<string>,
+): Promise<string[]> {
   const reconciled: string[] = [];
   for (const file of workspace.listManaged("sessions/").filter((entry) => entry.path.endsWith("/session.json"))) {
     const id = file.path.split("/")[1] ?? "";

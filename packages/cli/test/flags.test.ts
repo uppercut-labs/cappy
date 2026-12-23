@@ -17,12 +17,14 @@ describe("flag shorthands", () => {
         continue;
       }
       const words = name.split("-");
-      const allowed =
-        words.length > 1 ? [words.map((word) => word[0]).join("")] : [name.slice(0, 1), name.slice(0, 2)];
+      const allowed = words.length > 1 ? [words.map((word) => word[0]).join("")] : [name.slice(0, 1), name.slice(0, 2)];
       expect(allowed, `--${name}`).toContain(spec.short);
       if (words.length === 1 && spec.short.length === 2) {
         // Two letters are only earned by a collision on the first letter.
-        expect(entries.some(([other, otherSpec]) => other !== name && otherSpec.short === name[0]), `--${name}`).toBe(true);
+        expect(
+          entries.some(([other, otherSpec]) => other !== name && otherSpec.short === name[0]),
+          `--${name}`,
+        ).toBe(true);
       }
     }
   });

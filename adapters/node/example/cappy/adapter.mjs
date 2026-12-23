@@ -24,7 +24,15 @@ import { clearInterval, setInterval } from "node:timers";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
-import { CappyAdapterError, fileSha256, frameTimeMs, inlineReplay, movieFramePath, readMovieLaunch, runAdapter } from "@uppercut-labs/cappy-adapter";
+import {
+  CappyAdapterError,
+  fileSha256,
+  frameTimeMs,
+  inlineReplay,
+  movieFramePath,
+  readMovieLaunch,
+  runAdapter,
+} from "@uppercut-labs/cappy-adapter";
 
 /** @import { MovieLaunch, OperationContext, Operation, ReplayRequest, ScenarioDefinition, ScenarioRequest } from "@uppercut-labs/cappy-adapter" */
 /** @typedef {{ readonly kind: "drop", readonly height: number, readonly bounciness: number }} Drop */
@@ -129,8 +137,6 @@ function simulate(spec) {
     },
   };
 }
-
-
 
 // ---------------------------------------------------------------------------
 // Offline frames: 8-bit RGB PNGs, written as fast as they render.
@@ -272,7 +278,13 @@ const scenarios = [
     name: "Ball drop",
     parameters: {
       height: { type: "integer", minimum: 1, maximum: 5, default: 3, description: "Drop height, in steps of 14 pixels." },
-      bounciness: { type: "number", minimum: 0.3, maximum: 0.85, default: 0.6, description: "Share of its speed the ball keeps on a bounce." },
+      bounciness: {
+        type: "number",
+        minimum: 0.3,
+        maximum: 0.85,
+        default: 0.6,
+        description: "Share of its speed the ball keeps on a bounce.",
+      },
     },
     requiredCapabilities: ["scenarios"],
   },
@@ -318,9 +330,17 @@ function prepareReplay({ bytes, handoff }) {
   } catch {
     throw new CappyAdapterError("REPLAY_CORRUPT", "the replay payload is not JSON");
   }
-  if (typeof recorded !== "object" || recorded === null || !("seed" in recorded) || !("ticks" in recorded) ||
-      typeof recorded.seed !== "number" || typeof recorded.ticks !== "number" ||
-      !Number.isInteger(recorded.seed) || !Number.isInteger(recorded.ticks) || recorded.ticks < 0) {
+  if (
+    typeof recorded !== "object" ||
+    recorded === null ||
+    !("seed" in recorded) ||
+    !("ticks" in recorded) ||
+    typeof recorded.seed !== "number" ||
+    typeof recorded.ticks !== "number" ||
+    !Number.isInteger(recorded.seed) ||
+    !Number.isInteger(recorded.ticks) ||
+    recorded.ticks < 0
+  ) {
     throw new CappyAdapterError("REPLAY_CORRUPT", "the replay payload needs a whole-number seed and ticks");
   }
   const { ticks, seed } = recorded;

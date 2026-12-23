@@ -86,7 +86,11 @@ describe("cappy run", () => {
 
   it("fails a missing OBS scene before launching the game", async () => {
     const marker = path.join(harness.project, "launched");
-    await configure(harness, {}, { game: { command: process.execPath, args: ["-e", `require("fs").writeFileSync(${JSON.stringify(marker)}, "x")`] } });
+    await configure(
+      harness,
+      {},
+      { game: { command: process.execPath, args: ["-e", `require("fs").writeFileSync(${JSON.stringify(marker)}, "x")`] } },
+    );
     const config = JSON.parse(await readFile(path.join(harness.project, "cappy.config.json"), "utf8")) as Record<string, any>;
     config["obs"]["scene"] = "Missing";
     await writeFile(path.join(harness.project, "cappy.config.json"), JSON.stringify(config));

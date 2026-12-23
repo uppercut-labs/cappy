@@ -72,11 +72,24 @@ type ScenarioContext = {
   readonly sessions: SessionStore;
 };
 
-async function planScenario(context: CommandContext, setup: ScenarioContext, connection: AdapterConnection, scenarioId: string): Promise<Result<CapturePlan>> {
+async function planScenario(
+  context: CommandContext,
+  setup: ScenarioContext,
+  connection: AdapterConnection,
+  scenarioId: string,
+): Promise<Result<CapturePlan>> {
   const { config, preset, sessions } = setup;
-  const missing = missingCapabilities(connection.capabilities, ["scenarios", ...preset.requiredCapabilities, ...presentationCapabilities(preset.presentation)]);
+  const missing = missingCapabilities(connection.capabilities, [
+    "scenarios",
+    ...preset.requiredCapabilities,
+    ...presentationCapabilities(preset.presentation),
+  ]);
   if (missing.length > 0) {
-    return err(cappyError("CAPABILITY_MISSING", `the adapter lacks ${missing.join(", ")}`, "run", { details: { missing, advertised: connection.capabilities } }));
+    return err(
+      cappyError("CAPABILITY_MISSING", `the adapter lacks ${missing.join(", ")}`, "run", {
+        details: { missing, advertised: connection.capabilities },
+      }),
+    );
   }
   const listed = await connection.listScenarios(config.timeouts.readyMs);
   if (!listed.ok) {
@@ -93,7 +106,11 @@ async function planScenario(context: CommandContext, setup: ScenarioContext, con
   }
   const scenarioMissing = missingCapabilities(connection.capabilities, scenario.requiredCapabilities);
   if (scenarioMissing.length > 0) {
-    return err(cappyError("CAPABILITY_MISSING", `scenario "${scenarioId}" needs ${scenarioMissing.join(", ")}`, "run", { details: { missing: scenarioMissing } }));
+    return err(
+      cappyError("CAPABILITY_MISSING", `scenario "${scenarioId}" needs ${scenarioMissing.join(", ")}`, "run", {
+        details: { missing: scenarioMissing },
+      }),
+    );
   }
   const assignments = context.flags["param"];
   const parameters = resolveScenarioParameters(scenario, Array.isArray(assignments) ? assignments : []);
@@ -145,7 +162,11 @@ async function planScenario(context: CommandContext, setup: ScenarioContext, con
 async function playScenario(context: CommandContext, scenarioId: string): Promise<CommandResult<RunReport>> {
   const options = { correlationId: context.correlationId };
   if (context.flags["take"] !== undefined) {
-    return commandFailure("run", cappyError("USAGE_INVALID", "--take numbers captures; --no-capture records none", "run", { retryable: false }), options);
+    return commandFailure(
+      "run",
+      cappyError("USAGE_INVALID", "--take numbers captures; --no-capture records none", "run", { retryable: false }),
+      options,
+    );
   }
   const loaded = await loadCommandConfig(context);
   if (!loaded.ok) {
@@ -165,10 +186,14 @@ async function playScenario(context: CommandContext, scenarioId: string): Promis
   log.record("command.started", { command: "run", scenario: scenarioId, capture: false });
   const reconciled: string[] = await reconcileOrphanedSessions(sessions, workspace.value, await liveCorrelationIds(workspace.value));
   const warnings: string[] =
-    reconciled.length === 0 ? [] : [`marked ${reconciled.length} session(s) left active by an interrupted command as failed: ${reconciled.join(", ")}`];
+    reconciled.length === 0
+      ? []
+      : [`marked ${reconciled.length} session(s) left active by an interrupted command as failed: ${reconciled.join(", ")}`];
 
   const game = await launchGame({
-    config, projectDir, env: context.env,
+    config,
+    projectDir,
+    env: context.env,
     onAddonWarning: (warning: string): void => {
       warnings.push(warning);
       log.record("addon.stale", { warning });
@@ -209,7 +234,12 @@ async function playScenario(context: CommandContext, scenarioId: string): Promis
     await plan?.finish?.(ending);
   };
   try {
-    const planned: Result<CapturePlan> = await planScenario(context, { config, preset: selected.value.preset, sessions }, connection, scenarioId);
+    const planned: Result<CapturePlan> = await planScenario(
+      context,
+      { config, preset: selected.value.preset, sessions },
+      connection,
+      scenarioId,
+    );
     if (!planned.ok) {
       return commandFailure("run", planned.error, { ...options, warnings });
     }

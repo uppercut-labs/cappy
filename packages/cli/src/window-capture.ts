@@ -1,5 +1,12 @@
 import path from "node:path";
-import { type Artifact, CAPPY_VERSION, type Result, type TimelineEvent, type WindowRecorderConfig, ok } from "@uppercut-labs/cappy-internal-core";
+import {
+  type Artifact,
+  CAPPY_VERSION,
+  type Result,
+  type TimelineEvent,
+  type WindowRecorderConfig,
+  ok,
+} from "@uppercut-labs/cappy-internal-core";
 import { type HelperCommand, WindowRecorder, ownCopy } from "@uppercut-labs/cappy-internal-window";
 import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
 import { mediaTypeFor } from "./capture.js";
@@ -45,7 +52,11 @@ export async function startWindowRecording(
  * that ended early leaves a complete file too, so a failed capture keeps what
  * was recorded.
  */
-export async function collectWindowMaster(recorder: WindowRecorder, workspace: ManagedWorkspace, directory: string): Promise<Result<Artifact>> {
+export async function collectWindowMaster(
+  recorder: WindowRecorder,
+  workspace: ManagedWorkspace,
+  directory: string,
+): Promise<Result<Artifact>> {
   const stopped: Result<string> = await recorder.stop();
   if (!stopped.ok) {
     return stopped;

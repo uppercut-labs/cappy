@@ -121,7 +121,10 @@ describe("CLI shell", () => {
   it("fails with a configuration exit code when config is missing or invalid", async () => {
     const missing = await cli(["doctor", "--json"]);
     expect(missing.code).toBe(3);
-    expect(json(missing.stdout)).toMatchObject({ error: { code: "CONFIG_NOT_FOUND" }, data: { checks: [{ id: "config", status: "fail" }] } });
+    expect(json(missing.stdout)).toMatchObject({
+      error: { code: "CONFIG_NOT_FOUND" },
+      data: { checks: [{ id: "config", status: "fail" }] },
+    });
 
     await writeFile(path.join(project, "cappy.config.json"), JSON.stringify({ schemaVersion: 1, adapter: { port: "x" } }));
     const invalid = await cli(["doctor"]);
@@ -154,7 +157,10 @@ describe("cappy doctor", () => {
   });
 
   it("reports each failing check and an overall dependency failure", async () => {
-    await writeConfig({ tools: { ffmpeg: "./missing-ffmpeg", ffprobe: await fakeTool("ffprobe") }, game: { command: "not-a-real-game-binary" } });
+    await writeConfig({
+      tools: { ffmpeg: "./missing-ffmpeg", ffprobe: await fakeTool("ffprobe") },
+      game: { command: "not-a-real-game-binary" },
+    });
     const result = await cli(["doctor", "--json"]);
     expect(result.code).toBe(4);
     const parsed = json(result.stdout);
@@ -281,7 +287,10 @@ describe("cappy scenarios", () => {
   it("times out a game that never connects and stops its process", async () => {
     const pidFile = path.join(project, "game.pid");
     await writeConfig({
-      game: { command: process.execPath, args: ["-e", `require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`] },
+      game: {
+        command: process.execPath,
+        args: ["-e", `require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`],
+      },
       timeouts: { connectMs: 500 },
     });
     const result = await cli(["scenarios", "--json"]);

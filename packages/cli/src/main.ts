@@ -25,7 +25,18 @@ import { type RunReport, run } from "./commands/run.js";
 import { type ScenariosReport, scenarios } from "./commands/scenarios.js";
 import { type CliIO, type CommandContext, noInterrupts } from "./context.js";
 import { parseOptions, translateShorthands } from "./flags.js";
-import { renderBatch, renderClean, renderCompare, renderCompareBuilds, renderDoctor, renderError, renderRecord, renderReplay, renderRun, renderScenarios } from "./render.js";
+import {
+  renderBatch,
+  renderClean,
+  renderCompare,
+  renderCompareBuilds,
+  renderDoctor,
+  renderError,
+  renderRecord,
+  renderReplay,
+  renderRun,
+  renderScenarios,
+} from "./render.js";
 
 export const HELP = `Usage: cappy <command> [options]
 
@@ -123,7 +134,11 @@ const COMMANDS: Record<string, Command<unknown>> = {
   } as Command<unknown>,
   timeline: {
     run: timeline,
-    render: (result) => (result.ok ? ((result.data as TimelineExportReport).content ?? `Wrote ${(result.data as TimelineExportReport).events} event(s) to ${(result.data as TimelineExportReport).path ?? ""}\n`) : ""),
+    render: (result) =>
+      result.ok
+        ? ((result.data as TimelineExportReport).content ??
+          `Wrote ${(result.data as TimelineExportReport).events} event(s) to ${(result.data as TimelineExportReport).path ?? ""}\n`)
+        : "",
   } as Command<unknown>,
   batch: {
     run: batch,

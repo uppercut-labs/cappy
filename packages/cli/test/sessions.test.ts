@@ -93,7 +93,11 @@ describe("cappy record", () => {
       status: "completed",
       projectId: "sim",
       adapter: { name: "cappy-adapter-simulator" },
-      replay: { path: `sessions/${session.id}/replay.bin`, format: "cappy-sim-replay-v1", requiredCapabilities: ["deterministic_replay", "replay"] },
+      replay: {
+        path: `sessions/${session.id}/replay.bin`,
+        format: "cappy-sim-replay-v1",
+        requiredCapabilities: ["deterministic_replay", "replay"],
+      },
     });
 
     const stored = await sessionFile(session.id);
@@ -102,7 +106,9 @@ describe("cappy record", () => {
     const payload = await readFile(path.join(project, ".cappy", session.replay.path));
     expect(sha256(payload)).toBe(session.replay.sha256);
     expect(payload.byteLength).toBe(session.replay.bytes);
-    const timeline = JSON.parse(await readFile(path.join(project, ".cappy/sessions", session.id, "timeline.json"), "utf8")) as { type: string }[];
+    const timeline = JSON.parse(await readFile(path.join(project, ".cappy/sessions", session.id, "timeline.json"), "utf8")) as {
+      type: string;
+    }[];
     expect(timeline.map((event) => event.type)).toEqual(["PLAYER_SPAWN", "JUMP", "COIN"]);
   });
 
@@ -119,7 +125,11 @@ describe("cappy record", () => {
     setTimeout(() => controls.cancel(), 300);
     const recorded = await cli(["record"], { interrupts: listen });
     expect(recorded.code).toBe(130);
-    expect(recorded.result).toMatchObject({ ok: false, error: { code: "OPERATION_CANCELLED" }, data: { session: { status: "cancelled" } } });
+    expect(recorded.result).toMatchObject({
+      ok: false,
+      error: { code: "OPERATION_CANCELLED" },
+      data: { session: { status: "cancelled" } },
+    });
     const id = recorded.result["data"]["session"]["id"] as string;
     const stored = await sessionFile(id);
     expect(stored["status"]).toBe("cancelled");
@@ -164,7 +174,9 @@ describe("opaque replay payloads", () => {
     const stored = await readFile(path.join(project, ".cappy/sessions", id, "replay.bin"));
     expect(Buffer.compare(stored, opaque)).toBe(0);
 
-    const replayed = await cli(["replay", id, "--no-capture"], { sim: { replayPayloadBase64: opaque.toString("base64"), receivedReplayDir: received } });
+    const replayed = await cli(["replay", id, "--no-capture"], {
+      sim: { replayPayloadBase64: opaque.toString("base64"), receivedReplayDir: received },
+    });
     expect(replayed.code).toBe(0);
     await expect.poll(async () => (await readdir(received)).length).toBe(1);
     expect(Buffer.compare(await readFile(path.join(received, "received-0.bin")), opaque)).toBe(0);
@@ -259,9 +271,16 @@ describe("interactive binary", () => {
     const child = spawn(process.execPath, [cliBin, "record", "--json", "-C", project], { stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
-    await expect.poll(() => existsSync(path.join(project, ".cappy/sessions")) && readdir(path.join(project, ".cappy/sessions")).then((entries) => entries.length), {
-      timeout: 5_000,
-    }).toBe(1);
+    await expect
+      .poll(
+        () =>
+          existsSync(path.join(project, ".cappy/sessions")) &&
+          readdir(path.join(project, ".cappy/sessions")).then((entries) => entries.length),
+        {
+          timeout: 5_000,
+        },
+      )
+      .toBe(1);
     await new Promise((resolve) => setTimeout(resolve, 300));
     child.kill("SIGINT");
     const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
@@ -274,9 +293,16 @@ describe("interactive binary", () => {
     const child = spawn(process.execPath, [cliBin, "record", "--json", "-C", project], { stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
-    await expect.poll(() => existsSync(path.join(project, ".cappy/sessions")) && readdir(path.join(project, ".cappy/sessions")).then((entries) => entries.length), {
-      timeout: 5_000,
-    }).toBe(1);
+    await expect
+      .poll(
+        () =>
+          existsSync(path.join(project, ".cappy/sessions")) &&
+          readdir(path.join(project, ".cappy/sessions")).then((entries) => entries.length),
+        {
+          timeout: 5_000,
+        },
+      )
+      .toBe(1);
     await new Promise((resolve) => setTimeout(resolve, 300));
     child.stdin.write("\n");
     const code = await new Promise<number | null>((resolve) => child.on("close", resolve));

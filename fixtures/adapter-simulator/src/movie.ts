@@ -23,7 +23,12 @@ function chunk(type: string, data: Buffer): Buffer {
 }
 
 /** Encode an 8-bit RGB PNG, with an optional tEXt comment. */
-export function encodePng(width: number, height: number, pixel: (x: number, y: number) => readonly [number, number, number], comment?: string): Buffer {
+export function encodePng(
+  width: number,
+  height: number,
+  pixel: (x: number, y: number) => readonly [number, number, number],
+  comment?: string,
+): Buffer {
   const header: Buffer<ArrayBuffer> = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
@@ -50,7 +55,9 @@ export function operationFrame(offset: number, blank: boolean): Buffer {
     return encodePng(FRAME_WIDTH, FRAME_HEIGHT, () => [0, 0, 0], "BLANK");
   }
   const bar: number = offset % FRAME_WIDTH;
-  return encodePng(FRAME_WIDTH, FRAME_HEIGHT, (x: number, y: number) => (x === bar ? [255, 255, 255] : [(offset * 7) % 256, (y * 6) % 256, (x * 4) % 256]));
+  return encodePng(FRAME_WIDTH, FRAME_HEIGHT, (x: number, y: number) =>
+    x === bar ? [255, 255, 255] : [(offset * 7) % 256, (y * 6) % 256, (x * 4) % 256],
+  );
 }
 
 /** A frame shown outside any operation; it differs from run to run, so it must never reach a master. */
@@ -141,7 +148,11 @@ export class MovieClock {
     clearInterval(this.timer);
     if (this.options.audio === true) {
       const sampleRate = 48_000 as const;
-      writeWav(path.join(path.dirname(this.options.file), "frame.wav"), sampleRate, Math.round((this.next * sampleRate) / this.options.fps));
+      writeWav(
+        path.join(path.dirname(this.options.file), "frame.wav"),
+        sampleRate,
+        Math.round((this.next * sampleRate) / this.options.fps),
+      );
     }
   }
 
@@ -150,9 +161,13 @@ export class MovieClock {
     for (const callback of [...this.callbacks]) {
       callback(frame);
     }
-    const image: Buffer<ArrayBufferLike> = this.operationStart === undefined ? idleFrame(frame) : operationFrame(frame - this.operationStart, this.options.blank === true);
+    const image: Buffer<ArrayBufferLike> =
+      this.operationStart === undefined ? idleFrame(frame) : operationFrame(frame - this.operationStart, this.options.blank === true);
     const stem: string = path.basename(this.options.file, path.extname(this.options.file));
-    writeFileSync(path.join(path.dirname(this.options.file), `${stem}${String(frame).padStart(8, "0")}${path.extname(this.options.file)}`), image);
+    writeFileSync(
+      path.join(path.dirname(this.options.file), `${stem}${String(frame).padStart(8, "0")}${path.extname(this.options.file)}`),
+      image,
+    );
     this.next = frame + 1;
   }
 }

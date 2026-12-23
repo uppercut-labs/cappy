@@ -223,7 +223,11 @@ export async function preflightCapture(
       return prepared;
     }
     portableSecrets = prepared.value.secrets;
-    recorder = { kind: "obs", obs: prepared.value.recorder, ...(prepared.value.scene === undefined ? {} : { scene: prepared.value.scene }) };
+    recorder = {
+      kind: "obs",
+      obs: prepared.value.recorder,
+      ...(prepared.value.scene === undefined ? {} : { scene: prepared.value.scene }),
+    };
   }
   const release = await acquireRunLock(workspace.value, context.correlationId);
   log.record("preflight.passed", {
@@ -317,11 +321,15 @@ export async function executeCapture(
     captureId,
     state: job.state,
     ...(captured === undefined ? {} : { source: captured.source, sessionId: captured.sessionId }),
-    ...(captured?.source.kind === "scenario" ? { scenario: { id: captured.source.scenarioId, parameters: captured.source.parameters } } : {}),
+    ...(captured?.source.kind === "scenario"
+      ? { scenario: { id: captured.source.scenarioId, parameters: captured.source.parameters } }
+      : {}),
     ...(take === undefined ? {} : { take }),
     preset: setup.presetName,
     recorder: recorder.kind,
-    ...(recorder.kind === "obs" ? { obs: { version: recorder.obs.obsVersion, ...(recorder.scene === undefined ? {} : { scene: recorder.scene }) } } : {}),
+    ...(recorder.kind === "obs"
+      ? { obs: { version: recorder.obs.obsVersion, ...(recorder.scene === undefined ? {} : { scene: recorder.scene }) } }
+      : {}),
     ...(movie === undefined ? {} : { movie: movieSummary(movie) }),
     ...(recordedWindow === undefined ? {} : { window: recordedWindow }),
     artifacts,
@@ -332,7 +340,12 @@ export async function executeCapture(
     ...(sync === undefined ? {} : { sync }),
   });
 
-  const manifest = (status: ArtifactManifest["status"], plan: CapturePlan, adapter: NonNullable<typeof negotiated>, error?: CappyError): ArtifactManifest => ({
+  const manifest = (
+    status: ArtifactManifest["status"],
+    plan: CapturePlan,
+    adapter: NonNullable<typeof negotiated>,
+    error?: CappyError,
+  ): ArtifactManifest => ({
     manifestVersion: 1,
     status,
     identity: {
@@ -398,7 +411,12 @@ export async function executeCapture(
     log.record(`job.${job.state}`, { code: error.code, message: error.message });
     if (captured !== undefined && negotiated !== undefined) {
       await captured.finish?.(cancelled ? "cancelled" : "failed");
-      const written = await writeManifest(workspace, directory, manifest(cancelled ? "cancelled" : "failed", captured, negotiated, error), setup.secrets);
+      const written = await writeManifest(
+        workspace,
+        directory,
+        manifest(cancelled ? "cancelled" : "failed", captured, negotiated, error),
+        setup.secrets,
+      );
       if (written.ok) {
         manifestPath = `${directory}/manifest.json`;
         log.record("manifest.written", { path: manifestPath, status: written.value.status });
@@ -446,16 +464,25 @@ export async function executeCapture(
     game = launched.value;
     const { connection } = game;
     negotiated = connection.negotiated;
-    log.record("game.connected", { adapter: negotiated.adapter, protocol: negotiated.protocolVersion, capabilities: negotiated.capabilities });
+    log.record("game.connected", {
+      adapter: negotiated.adapter,
+      protocol: negotiated.protocolVersion,
+      capabilities: negotiated.capabilities,
+    });
     interrupts = context.listenForInterrupts();
 
     // The movie recorder trims to the frames the adapter reports, so it needs a frame_exact adapter.
     if (recorder.kind === "movie" && missingCapabilities(connection.capabilities, ["frame_exact"]).length > 0) {
       return await fail(
-        cappyError("CAPABILITY_MISSING", "the movie recorder needs an adapter that reports frames (frame_exact); is the game rendering offline?", command, {
-          details: { missing: ["frame_exact"], advertised: connection.capabilities },
-          retryable: false,
-        }),
+        cappyError(
+          "CAPABILITY_MISSING",
+          "the movie recorder needs an adapter that reports frames (frame_exact); is the game rendering offline?",
+          command,
+          {
+            details: { missing: ["frame_exact"], advertised: connection.capabilities },
+            retryable: false,
+          },
+        ),
       );
     }
 
@@ -503,7 +530,10 @@ export async function executeCapture(
       }
       recording = started.value;
       checks.push({ name: "obs.recording.started", passed: true });
-      log.record("recording.started", { requestedAt: started.value.requestedAt.toISOString(), confirmedAt: started.value.confirmedAt.toISOString() });
+      log.record("recording.started", {
+        requestedAt: started.value.requestedAt.toISOString(),
+        confirmedAt: started.value.confirmedAt.toISOString(),
+      });
     }
     if (recorder.kind === "window") {
       const started: Result<WindowRecorder> = await startWindowRecording(recorder.helper, recorder.config, workspace, directory, {
@@ -532,7 +562,10 @@ export async function executeCapture(
       return await fail(started.error);
     }
     const operationStarted = performance.now();
-    log.record("operation.started", { op: operation.id, ...(operation.startedFrame === undefined ? {} : { frame: operation.startedFrame }) });
+    log.record("operation.started", {
+      op: operation.id,
+      ...(operation.startedFrame === undefined ? {} : { frame: operation.startedFrame }),
+    });
 
     const never = new Promise<never>(() => undefined);
     const ending = await Promise.race([
@@ -578,7 +611,11 @@ export async function executeCapture(
       return await fail(outcome.error);
     }
     checks.push({ name: `${captured.label.toLowerCase()}.completed`, passed: true });
-    log.record("operation.completed", { op: operation.id, events: events.length, ...(outcome.value.completedFrame === undefined ? {} : { frame: outcome.value.completedFrame }) });
+    log.record("operation.completed", {
+      op: operation.id,
+      events: events.length,
+      ...(outcome.value.completedFrame === undefined ? {} : { frame: outcome.value.completedFrame }),
+    });
 
     job.to("finalizing");
     let master: Artifact;
@@ -674,7 +711,11 @@ export async function executeCapture(
       };
       masterDurationMs = probe.value.durationMs;
       artifacts.push(master);
-      checks.push({ name: "master.probe", passed: true, detail: `${probe.value.formatName}, ${probe.value.videoCodec ?? "unknown codec"}` });
+      checks.push({
+        name: "master.probe",
+        passed: true,
+        detail: `${probe.value.formatName}, ${probe.value.videoCodec ?? "unknown codec"}`,
+      });
     } else if (recorder.kind === "window" && windowRecording !== undefined) {
       const recording: WindowRecorder = windowRecording;
       const recordingStopped: number = performance.now();
@@ -691,7 +732,12 @@ export async function executeCapture(
         () => newId("evt"),
       );
       timeline = placed.timeline;
-      sync = { reference: "window_first_frame", adapterOffsetMs: placed.adapterOffsetMs, uncertaintyMs: round(recording.uncertaintyMs), fps: recorder.config.fps };
+      sync = {
+        reference: "window_first_frame",
+        adapterOffsetMs: placed.adapterOffsetMs,
+        uncertaintyMs: round(recording.uncertaintyMs),
+        fps: recorder.config.fps,
+      };
       checks.push({ name: "window.recording.stopped", passed: true });
       log.record("master.published", { path: collected.value.path, bytes: collected.value.bytes, sha256: collected.value.sha256 });
 
@@ -703,9 +749,18 @@ export async function executeCapture(
         return await fail(probe.error);
       }
       masterDurationMs = probe.value.durationMs;
-      master = { ...collected.value, width: recording.window.width, height: recording.window.height, ...(masterDurationMs === undefined ? {} : { durationMs: masterDurationMs }) };
+      master = {
+        ...collected.value,
+        width: recording.window.width,
+        height: recording.window.height,
+        ...(masterDurationMs === undefined ? {} : { durationMs: masterDurationMs }),
+      };
       artifacts.push(master);
-      checks.push({ name: "master.probe", passed: true, detail: `${probe.value.formatName}, ${probe.value.videoCodec ?? "unknown codec"}` });
+      checks.push({
+        name: "master.probe",
+        passed: true,
+        detail: `${probe.value.formatName}, ${probe.value.videoCodec ?? "unknown codec"}`,
+      });
     } else {
       return await fail(cappyError("INTERNAL_ERROR", "the capture has no recorder", command));
     }
@@ -808,7 +863,14 @@ function missingTool(tool: "ffmpeg" | "ffprobe"): ToolInfo {
 
 /** A movie recording without its frame hashes, for command output. */
 function movieSummary(movie: MovieRecording): Omit<MovieRecording, "frameHashes"> {
-  return { fps: movie.fps, sourceFrames: movie.sourceFrames, frameCount: movie.frameCount, width: movie.width, height: movie.height, audio: movie.audio };
+  return {
+    fps: movie.fps,
+    sourceFrames: movie.sourceFrames,
+    frameCount: movie.frameCount,
+    width: movie.width,
+    height: movie.height,
+    audio: movie.audio,
+  };
 }
 
 function round(value: number): number {

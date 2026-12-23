@@ -46,7 +46,9 @@ function usage(message: string, correlationId: string): CommandResult<TimelineEx
 }
 
 function unavailable(id: string, reason: string): Result<never> {
-  return err(cappyError("TIMELINE_UNAVAILABLE", `no readable timeline for ${id}: ${reason}`, COMMAND, { details: { id }, retryable: false }));
+  return err(
+    cappyError("TIMELINE_UNAVAILABLE", `no readable timeline for ${id}: ${reason}`, COMMAND, { details: { id }, retryable: false }),
+  );
 }
 
 /** Read the timeline a capture's manifest or a session's timeline.json holds. */
@@ -60,10 +62,15 @@ async function readTimeline(workspace: ManagedWorkspace, id: string): Promise<Re
     );
     if (!exists) {
       return err(
-        cappyError(capture ? "CAPTURE_NOT_FOUND" : "SESSION_NOT_FOUND", `no ${capture ? "capture" : "session"} ${id} in ${workspace.root}`, COMMAND, {
-          details: { id },
-          retryable: false,
-        }),
+        cappyError(
+          capture ? "CAPTURE_NOT_FOUND" : "SESSION_NOT_FOUND",
+          `no ${capture ? "capture" : "session"} ${id} in ${workspace.root}`,
+          COMMAND,
+          {
+            details: { id },
+            retryable: false,
+          },
+        ),
       );
     }
     return unavailable(id, capture ? "it has no manifest" : "it has no timeline.json");
@@ -83,7 +90,13 @@ async function readTimeline(workspace: ManagedWorkspace, id: string): Promise<Re
     if (!Array.isArray(timeline)) {
       return unavailable(id, "its manifest references an external timeline");
     }
-    return ok({ timelineExportVersion: TIMELINE_EXPORT_VERSION, source: { kind: "capture", id }, clock: "master", ...(sync === undefined ? {} : { sync }), events: timeline });
+    return ok({
+      timelineExportVersion: TIMELINE_EXPORT_VERSION,
+      source: { kind: "capture", id },
+      clock: "master",
+      ...(sync === undefined ? {} : { sync }),
+      events: timeline,
+    });
   }
   const events = z.array(timelineEventSchema).safeParse(raw);
   return events.success
@@ -127,16 +140,13 @@ function vttText(event: TimelineEvent): string {
       : event.payload === undefined
         ? []
         : [JSON.stringify(event.payload)];
-  return [event.type, ...payload]
-    .join(" ")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replace(/\s+/g, " ");
+  return [event.type, ...payload].join(" ").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replace(/\s+/g, " ");
 }
 
 export function toVtt(events: readonly TimelineEvent[]): string {
-  const cues = events.map((event) => `${event.id}\n${vttTime(event.t)} --> ${vttTime(event.t + Math.max(event.durationMs ?? 0, 1000))}\n${vttText(event)}\n`);
+  const cues = events.map(
+    (event) => `${event.id}\n${vttTime(event.t)} --> ${vttTime(event.t + Math.max(event.durationMs ?? 0, 1000))}\n${vttText(event)}\n`,
+  );
   return `WEBVTT\n\n${cues.join("\n")}`;
 }
 
@@ -159,16 +169,29 @@ export async function timeline(context: CommandContext): Promise<CommandResult<T
   }
   const format = formatFlag as Format;
 
-  const loaded = await loadConfig({ projectDir: context.projectDir, ...(context.configPath === undefined ? {} : { configPath: context.configPath }) });
+  const loaded = await loadConfig({
+    projectDir: context.projectDir,
+    ...(context.configPath === undefined ? {} : { configPath: context.configPath }),
+  });
   if (!loaded.ok) {
     return commandFailure(COMMAND, loaded.error, { correlationId });
   }
   const { root } = resolveWorkspaceRoot(loaded.value.projectDir, loaded.value.config);
   const kind = id.startsWith("cap_") ? "capture" : "session";
-  if (!(await stat(root).then(() => true, () => false))) {
+  if (
+    !(await stat(root).then(
+      () => true,
+      () => false,
+    ))
+  ) {
     return commandFailure(
       COMMAND,
-      cappyError(kind === "capture" ? "CAPTURE_NOT_FOUND" : "SESSION_NOT_FOUND", `no ${kind} ${id}: this project has no workspace yet`, COMMAND, { retryable: false }),
+      cappyError(
+        kind === "capture" ? "CAPTURE_NOT_FOUND" : "SESSION_NOT_FOUND",
+        `no ${kind} ${id}: this project has no workspace yet`,
+        COMMAND,
+        { retryable: false },
+      ),
       { correlationId },
     );
   }
@@ -181,7 +204,8 @@ export async function timeline(context: CommandContext): Promise<CommandResult<T
     return commandFailure(COMMAND, read.error, { correlationId });
   }
   const exported = timelineExportSchema.parse(read.value);
-  const content = format === "json" ? `${JSON.stringify(exported, null, 2)}\n` : format === "csv" ? toCsv(exported.events) : toVtt(exported.events);
+  const content =
+    format === "json" ? `${JSON.stringify(exported, null, 2)}\n` : format === "csv" ? toCsv(exported.events) : toVtt(exported.events);
   const base = { format, source: exported.source, events: exported.events.length };
 
   const out = context.flags["out"];
@@ -197,8 +221,13 @@ export async function timeline(context: CommandContext): Promise<CommandResult<T
     return commandFailure(
       COMMAND,
       code === "EEXIST"
-        ? cappyError("EXPORT_TARGET_EXISTS", `${target} already exists; exports never overwrite a file`, COMMAND, { details: { path: target }, retryable: false })
-        : cappyError("WORKSPACE_WRITE_FAILED", `could not write ${target}`, COMMAND, { details: { path: target, cause: code ?? String(cause) } }),
+        ? cappyError("EXPORT_TARGET_EXISTS", `${target} already exists; exports never overwrite a file`, COMMAND, {
+            details: { path: target },
+            retryable: false,
+          })
+        : cappyError("WORKSPACE_WRITE_FAILED", `could not write ${target}`, COMMAND, {
+            details: { path: target, cause: code ?? String(cause) },
+          }),
       { correlationId },
     );
   }

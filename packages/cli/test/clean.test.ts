@@ -12,12 +12,16 @@ let harness: Harness;
 
 beforeEach(async () => {
   harness = await createHarness("cappy-clean-");
-  await configure(harness, {}, {
-    presets: {
-      trailer: { scene: "Capture" },
-      broken: { scene: "Capture", derivatives: [{ kind: "mp4", role: "fail-mp4" }] },
+  await configure(
+    harness,
+    {},
+    {
+      presets: {
+        trailer: { scene: "Capture" },
+        broken: { scene: "Capture", derivatives: [{ kind: "mp4", role: "fail-mp4" }] },
+      },
     },
-  });
+  );
 });
 
 afterEach(async () => {
@@ -49,7 +53,9 @@ async function snapshot(): Promise<Record<string, string>> {
         files[`${child}/`] = "dir";
         await walk(child);
       } else if (!child.startsWith("cache/running/")) {
-        files[child] = createHash("sha256").update(await readFile(path.join(root(), child))).digest("hex");
+        files[child] = createHash("sha256")
+          .update(await readFile(path.join(root(), child)))
+          .digest("hex");
       }
     }
   };
@@ -107,10 +113,18 @@ describe("cappy clean", { timeout: 30_000 }, () => {
       ["capture", captureId],
       ["session", sessionId],
     ]);
-    expect(data["removed"]).toEqual(expect.arrayContaining([`captures/${captureId}/master.mkv`, `captures/${captureId}/manifest.json`, `sessions/${sessionId}/session.json`]));
+    expect(data["removed"]).toEqual(
+      expect.arrayContaining([
+        `captures/${captureId}/master.mkv`,
+        `captures/${captureId}/manifest.json`,
+        `sessions/${sessionId}/session.json`,
+      ]),
+    );
     expect(data["bytesFreed"]).toBe(data["items"].reduce((total: number, item: { bytes: number }) => total + item.bytes, 0));
     expect(data["bytesFreed"]).toBeGreaterThan(2048);
-    expect(data["retiredTakes"]).toEqual([{ source: { kind: "scenario", scenarioId: "boss_intro", parameters: { difficulty: 2 } }, take: 1 }]);
+    expect(data["retiredTakes"]).toEqual([
+      { source: { kind: "scenario", scenarioId: "boss_intro", parameters: { difficulty: 2 } }, take: 1 },
+    ]);
     expect(existsSync(path.join(root(), "captures", captureId))).toBe(false);
     expect(existsSync(path.join(root(), "sessions", sessionId))).toBe(false);
     expect(existsSync(path.join(root(), "captures", kept["data"]["captureId"]))).toBe(true);
@@ -168,7 +182,9 @@ describe("cappy clean", { timeout: 30_000 }, () => {
   it("selects only logs with --logs and every item with --all", async () => {
     const run = (await capture())["data"];
     const logs = await clean(["-l"]);
-    expect(logs.result["data"]["items"]).toEqual([expect.objectContaining({ kind: "log", id: run["correlationId"] ?? expect.any(String) })]);
+    expect(logs.result["data"]["items"]).toEqual([
+      expect.objectContaining({ kind: "log", id: run["correlationId"] ?? expect.any(String) }),
+    ]);
     expect(await readdir(path.join(root(), "logs"))).toEqual([]);
     expect(existsSync(path.join(root(), "captures", run["captureId"]))).toBe(true);
 
@@ -243,7 +259,13 @@ describe("cappy clean", { timeout: 30_000 }, () => {
     const ws = await workspace();
     expect((await ws.referenceFile(external, "external")).ok).toBe(true);
 
-    const { code, result } = await clean([edited["captureId"], linked["captureId"], leftover["captureId"], referenced["captureId"], "cap_missing"]);
+    const { code, result } = await clean([
+      edited["captureId"],
+      linked["captureId"],
+      leftover["captureId"],
+      referenced["captureId"],
+      "cap_missing",
+    ]);
     expect(code).toBe(1);
     expect(result["error"]["code"]).toBe("CLEAN_INCOMPLETE");
     expect(result["data"]["refused"]).toEqual(
@@ -333,7 +355,9 @@ describe("cappy clean", { timeout: 30_000 }, () => {
 
       const bulk = await clean(["--all"]);
       expect(bulk.code).toBe(0);
-      expect(bulk.result["data"]["skipped"].map((entry: { id: string }) => entry.id).sort()).toEqual([active, otherActive, unfinished, "op_live"].sort());
+      expect(bulk.result["data"]["skipped"].map((entry: { id: string }) => entry.id).sort()).toEqual(
+        [active, otherActive, unfinished, "op_live"].sort(),
+      );
       expect(bulk.result["warnings"]).toEqual(expect.arrayContaining([expect.stringContaining("skipped 4 item(s)")]));
       expect(existsSync(path.join(root(), "sessions", active, "session.json"))).toBe(true);
       expect(existsSync(path.join(root(), "captures", unfinished))).toBe(true);

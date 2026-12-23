@@ -13,7 +13,10 @@ export function requestedBuild(context: CommandContext): string | undefined {
  * fails with `BUILD_NOT_FOUND` before anything launches.
  */
 export async function loadCommandConfig(context: CommandContext): Promise<Result<LoadedConfig>> {
-  const loaded = await loadConfig({ projectDir: context.projectDir, ...(context.configPath === undefined ? {} : { configPath: context.configPath }) });
+  const loaded = await loadConfig({
+    projectDir: context.projectDir,
+    ...(context.configPath === undefined ? {} : { configPath: context.configPath }),
+  });
   if (!loaded.ok) {
     return loaded;
   }

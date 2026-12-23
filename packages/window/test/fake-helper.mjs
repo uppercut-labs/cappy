@@ -51,14 +51,20 @@ if (command === "check") {
   let startedAt;
   createInterface({ input: process.stdin })
     .on("line", (line) => {
-      if (line === "clock") say({ kind: "clock", sinceFirstFrameMs: behavior.garbledClock === true ? "soon" : performance.now() - startedAt });
+      if (line === "clock")
+        say({ kind: "clock", sinceFirstFrameMs: behavior.garbledClock === true ? "soon" : performance.now() - startedAt });
     })
     .on("close", () => end("requested"));
   process.on("SIGTERM", () => end("requested"));
   if (behavior.neverStarts !== true) {
     process.stdout.write("a line that is not part of the protocol\n");
     startedAt = performance.now() + (behavior.firstFrameAheadMs ?? 0);
-    say({ kind: "started", window: { application: options.application, bundleIdentifier: "com.example.game", title: "Example" }, width: 1280, height: 720 });
+    say({
+      kind: "started",
+      window: { application: options.application, bundleIdentifier: "com.example.game", title: "Example" },
+      width: 1280,
+      height: 720,
+    });
     if (behavior.endsAfterMs !== undefined) setTimeout(() => end(behavior.endReason), behavior.endsAfterMs);
     if (behavior.crashesAfterMs !== undefined) setTimeout(() => process.exit(3), behavior.crashesAfterMs);
   }

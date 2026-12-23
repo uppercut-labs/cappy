@@ -93,7 +93,9 @@ export function installOptions(progress: (text: string) => void = (): void => un
  * `launches`, beside itself.
  */
 export async function writeFakeObsProgram(directory: string, behavior: "serves" | "silent" | "exits"): Promise<void> {
-  const fakeObs: string = pathToFileURL(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../fixtures/fake-obs/dist/index.js")).href;
+  const fakeObs: string = pathToFileURL(
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../fixtures/fake-obs/dist/index.js"),
+  ).href;
   const program: string = `#!${process.execPath}
 const fs = require("node:fs");
 const root = "../../config/obs-studio/";

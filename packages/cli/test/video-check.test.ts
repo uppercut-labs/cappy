@@ -29,11 +29,17 @@ afterEach(async () => {
 /** Start a project whose OBS masters hold `marker`, with one derivative and the given preset `check`. */
 async function capturing(marker: string, check?: unknown): Promise<void> {
   await harness.obs?.close();
-  await configure(harness, { masterBytes: Buffer.from(marker.padEnd(2048, "m")) }, {
-    presets: { trailer: { scene: "Capture", derivatives: [{ kind: "mp4", role: "delivery" }], ...(check === undefined ? {} : { check }) } },
-    defaultPreset: "trailer",
-    builds: { b: { env: { BUILD: "b" } } },
-  });
+  await configure(
+    harness,
+    { masterBytes: Buffer.from(marker.padEnd(2048, "m")) },
+    {
+      presets: {
+        trailer: { scene: "Capture", derivatives: [{ kind: "mp4", role: "delivery" }], ...(check === undefined ? {} : { check }) },
+      },
+      defaultPreset: "trailer",
+      builds: { b: { env: { BUILD: "b" } } },
+    },
+  );
 }
 
 /** Start a project with the given presets whose configured FFmpeg does not exist. */
