@@ -1,4 +1,6 @@
-import { mkdtemp, readdir, realpath, rm, utimes, writeFile } from "node:fs/promises";
+import { type ChildProcess, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, open, readFile, readdir, realpath, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -8,6 +10,7 @@ import { ALLOWED_OBS_REQUESTS, ObsRecorder, type PortableObs, verifyMaster } fro
 let dir: string;
 let obs: FakeObsServer | undefined;
 const recorders: ObsRecorder[] = [];
+const writers: ChildProcess[] = [];
 
 beforeEach(async () => {
   dir = await realpath(await mkdtemp(path.join(tmpdir(), "cappy-obs-")));
@@ -17,6 +20,10 @@ afterEach(async () => {
   await Promise.all(recorders.splice(0).map((recorder) => recorder.close()));
   await obs?.close();
   obs = undefined;
+  for (const child of writers.splice(0).filter(({ exitCode }) => exitCode === null)) {
+    child.kill("SIGKILL");
+    await once(child, "exit");
+  }
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -217,6 +224,65 @@ describe("master verification", () => {
     const old = new Date(Date.now() - 60_000);
     await utimes(stale, old, old);
     expect(await verifyMaster(stale, since)).toMatchObject({ kind: "failed", error: { code: "MASTER_INVALID" } });
+  });
+
+  /** Another process that has the recording open, as OBS does, and goes on writing for `writesMs` before it closes it. */
+  async function writer(file: string, writesMs: number): Promise<void> {
+    const program: string = `
+      const fs = require("node:fs");
+      const file = fs.openSync(${JSON.stringify(file)}, "w");
+      const write = () => fs.writeSync(file, Buffer.alloc(1024));
+      write();
+      process.stdout.write("writing");
+      const timer = setInterval(write, 20);
+      setTimeout(() => { clearInterval(timer); fs.writeSync(file, "index"); fs.closeSync(file); }, ${writesMs});`;
+    const child: ChildProcess = spawn(process.execPath, ["-e", program], { stdio: ["ignore", "pipe", "inherit"] });
+    writers.push(child);
+    if (child.stdout !== null) await once(child.stdout, "data");
+  }
+
+  /** OBS says that a lossless recording has stopped, and only then writes the end of the file and closes it. */
+  it("waits for a recording that OBS still writes, and measures the whole file", async () => {
+    const recording = path.join(dir, "lossless.avi");
+    await writer(recording, 700);
+    const verified = await verifyMaster(recording, since);
+    expect(verified).toEqual({ kind: "succeeded", value: { path: recording, bytes: (await stat(recording)).size } });
+    expect((await readFile(recording)).subarray(-5).toString()).toBe("index");
+  });
+
+  it("gives up on a recording that never stops growing", async () => {
+    const recording = path.join(dir, "endless.avi");
+    await writer(recording, 60_000);
+    expect(await verifyMaster(recording, since, { timeoutMs: 600 })).toMatchObject({
+      kind: "failed",
+      error: { code: "MASTER_INVALID", message: "the recording is still being written" },
+    });
+  });
+
+  /** On Windows, a writer that pauses has not finished. Elsewhere nothing tells the two apart. */
+  it.runIf(process.platform === "win32")("does not take a pause in the writing for its end", async () => {
+    const recording = path.join(dir, "paused.avi");
+    const program: string = `
+      const fs = require("node:fs");
+      const file = fs.openSync(${JSON.stringify(recording)}, "w");
+      fs.writeSync(file, "frames");
+      process.stdout.write("writing");
+      setTimeout(() => { fs.writeSync(file, " and index"); fs.closeSync(file); }, 1_200);`;
+    const child: ChildProcess = spawn(process.execPath, ["-e", program], { stdio: ["ignore", "pipe", "inherit"] });
+    writers.push(child);
+    if (child.stdout !== null) await once(child.stdout, "data");
+    expect(await verifyMaster(recording, since)).toEqual({ kind: "succeeded", value: { path: recording, bytes: 16 } });
+  });
+
+  it("accepts a finished recording that another program has open", async () => {
+    const recording = path.join(dir, "watched.mkv");
+    await writeFile(recording, "whole");
+    const reader = await open(recording);
+    try {
+      expect(await verifyMaster(recording, since, { timeoutMs: 500 })).toMatchObject({ kind: "succeeded", value: { bytes: 5 } });
+    } finally {
+      await reader.close();
+    }
   });
 
   it("reports a stop that produced no file", async () => {
