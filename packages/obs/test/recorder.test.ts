@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeObsServer, type FakeObsOptions } from "@uppercut-labs/cappy-fixture-fake-obs";
-import { ALLOWED_OBS_REQUESTS, ObsRecorder, verifyMaster } from "@uppercut-labs/cappy-internal-obs";
+import { ALLOWED_OBS_REQUESTS, ObsRecorder, type PortableObs, verifyMaster } from "@uppercut-labs/cappy-internal-obs";
 
 let dir: string;
 let obs: FakeObsServer | undefined;
@@ -143,6 +143,63 @@ describe("recording", () => {
     const sent = new Set(obs?.requests.map((request) => request.requestType));
     expect([...sent].every((type) => ALLOWED_OBS_REQUESTS.has(type))).toBe(true);
     expect([...ALLOWED_OBS_REQUESTS].some((type) => /Create|Remove|Delete|Set(?!CurrentProgramScene)/.test(type))).toBe(false);
+  });
+});
+
+describe("aborting a recording", () => {
+  /** A recorder that owns its OBS, as with the portable one. */
+  async function portableRecorder(options: FakeObsOptions = {}): Promise<ObsRecorder> {
+    obs = await FakeObsServer.start({ recordDirectory: dir, ...options });
+    const portable: PortableObs = { url: obs.url, password: "", recordings: dir, stop: () => Promise.resolve() };
+    const result = await ObsRecorder.connect({ url: "" }, { env: {}, timeoutMs: 1_000, portable });
+    if (result.kind === "failed") throw new Error(result.error.message);
+    recorders.push(result.value);
+    return result.value;
+  }
+
+  it("says where the portable OBS left the recording once it has stopped", async () => {
+    const rec = await portableRecorder();
+    expect(await rec.abort(500)).toEqual({ kind: "nothing" });
+    await rec.start(500);
+    const left = await rec.abort(500);
+    expect(left).toMatchObject({ kind: "stopped", path: obs?.outputs[0], requestedAt: expect.any(Date) });
+    expect(rec.recording).toBe(false);
+    expect(await rec.abort(500)).toEqual({ kind: "nothing" });
+  });
+
+  it("takes a stop that OBS met late for a stop", async () => {
+    const rec = await portableRecorder({ recording: { neverStops: true } });
+    await rec.start(500);
+    expect((await rec.stop(200)).kind).toBe("failed");
+    // OBS ends the output now, and refuses to stop it a second time.
+    if (obs !== undefined) obs.recording = false;
+    expect(await rec.abort(500)).toMatchObject({ kind: "stopped", path: obs?.outputs[0] });
+  });
+
+  it("names the file when OBS never confirms, also when OBS does not say which one it is", async () => {
+    const confirmsNothing = await portableRecorder({ recording: { neverStops: true } });
+    await confirmsNothing.start(500);
+    expect(await confirmsNothing.abort(200)).toEqual({ kind: "unconfirmed", path: obs?.outputs[0] });
+    await obs?.close();
+    await rm(obs?.outputs[0] ?? "");
+
+    const old: string = path.join(dir, "an older recording.mkv");
+    await writeFile(old, "old");
+    await utimes(old, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    const silent = await portableRecorder({ failRequests: { StopRecord: "hang" } });
+    await silent.start(500);
+    expect(await silent.abort(200)).toEqual({ kind: "unconfirmed", path: undefined });
+    const partial: string = path.join(dir, "partial.mkv");
+    await writeFile(partial, "partial");
+    expect(await silent.abort(200)).toEqual({ kind: "unconfirmed", path: partial });
+  });
+
+  it("stops a recording in the user's own OBS and leaves the file to them", async () => {
+    const rec = await recorder();
+    await rec.start(500);
+    expect(await rec.abort(500)).toEqual({ kind: "nothing" });
+    expect(obs?.recording).toBe(false);
+    expect(await readdir(dir)).toHaveLength(1);
   });
 });
 

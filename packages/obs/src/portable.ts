@@ -34,6 +34,8 @@ import {
 export interface PortableObs {
   readonly url: string;
   readonly password: string;
+  /** The folder it records into. */
+  readonly recordings: string;
   stop(): Promise<void>;
 }
 
@@ -43,6 +45,8 @@ export type StartOptions = {
   readonly startTimeoutMs?: number;
   /** How long to leave OBS alone after that, before anything is changed in it. */
   readonly settleMs?: number;
+  /** Gives up the start. OBS has been closed again by the time that returns. */
+  readonly signal?: AbortSignal | undefined;
 };
 
 const OPERATION: string = "obs.portable";
@@ -164,6 +168,14 @@ function startFailure(message: string, details: Record<string, unknown>): CappyE
   return cappyError("OBS_UNREACHABLE", message, OPERATION, { details, retryable: true });
 }
 
+function startCancelled(): CappyError {
+  return cappyError("OPERATION_CANCELLED", "cancelled while the portable OBS was starting", OPERATION);
+}
+
+function recordingsFolder(host: PortableObsHost): string {
+  return path.join(host.home, "recordings");
+}
+
 function instanceFile(host: PortableObsHost): string {
   return path.join(host.home, "instance.json");
 }
@@ -280,7 +292,7 @@ async function writeOnce(file: string, contents: string): Promise<void> {
 /** Write the settings for an unattended start. The profile and scenes are written once and then kept. */
 async function writeSettings(host: PortableObsHost, directory: string, instance: Instance): Promise<void> {
   const settings: string = path.join(directory, "config/obs-studio");
-  const recordings: string = path.join(host.home, "recordings");
+  const recordings: string = recordingsFolder(host);
   const websocket: string = path.join(settings, "plugin_config/obs-websocket");
   const profile: string = path.join(settings, `basic/profiles/${NAME}/basic.ini`);
   for (const folder of [recordings, websocket, path.dirname(profile), path.join(settings, "basic/scenes")]) {
@@ -317,13 +329,31 @@ async function newestLog(directory: string): Promise<string | undefined> {
   return newest === undefined ? undefined : path.join(logs, newest);
 }
 
-/** Wait until OBS has loaded and settled, exits, or runs out of time. Sends nothing but reads. */
+/** Wait `ms`, or until the signal aborts. */
+function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise<void>((resolve: () => void): void => {
+    if (signal?.aborted === true) {
+      resolve();
+      return;
+    }
+    const finish = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer: NodeJS.Timeout = setTimeout(finish, ms);
+    signal?.addEventListener("abort", finish, { once: true });
+  });
+}
+
+/** Wait until OBS has loaded and settled, exits, or runs out of time, or the start is cancelled. Sends nothing but reads. */
 async function waitUntilReady(
   obs: ManagedProcess,
   instance: Instance,
   directory: string,
   timeoutMs: number,
   settleMs: number,
+  signal: AbortSignal | undefined,
 ): Promise<Result<void>> {
   const deadline: number = Date.now() + timeoutMs;
   let hasSettled: boolean = false;
@@ -333,6 +363,9 @@ async function waitUntilReady(
   });
   for (;;) {
     const answer: Result<void> = await answers(instance.port, instance.password);
+    if (signal?.aborted === true) {
+      return err(startCancelled());
+    }
     if (exit !== undefined) {
       const reason: string = exit.spawnError ?? `exit code ${String(exit.exitCode ?? exit.signal)}`;
       return err(startFailure(`the portable OBS closed before it was ready (${reason})`, { log: await newestLog(directory) }));
@@ -342,14 +375,14 @@ async function waitUntilReady(
         return answer;
       }
       hasSettled = true;
-      await new Promise<void>((resolve: () => void): NodeJS.Timeout => setTimeout(resolve, settleMs));
+      await pause(settleMs, signal);
       continue;
     }
     if (Date.now() >= deadline) {
       const message: string = `the portable OBS did not load its scenes within ${timeoutMs} ms; it may be waiting on a dialog. Its log says how far it got`;
       return err(startFailure(message, { timeoutMs, cause: answer.error.message, log: await newestLog(directory) }));
     }
-    await new Promise<void>((resolve: () => void): NodeJS.Timeout => setTimeout(resolve, START_POLL_MS));
+    await pause(START_POLL_MS, signal);
   }
 }
 
@@ -401,6 +434,10 @@ export async function startPortableObs(host: PortableObsHost, options: StartOpti
   }
   try {
     await writeSettings(host, directory, claim);
+    if (options.signal?.aborted === true) {
+      await stop();
+      return err(startCancelled());
+    }
     const executable: string = path.join(directory, OBS_EXECUTABLE);
     // OBS finds its data relative to its own folder.
     obs = ManagedProcess.start(executable, START_ARGUMENTS, { cwd: path.dirname(executable), env: options.env });
@@ -413,12 +450,13 @@ export async function startPortableObs(host: PortableObsHost, options: StartOpti
       directory,
       options.startTimeoutMs ?? START_TIMEOUT_MS,
       options.settleMs ?? SETTLE_MS,
+      options.signal,
     );
     if (ready.kind === "failed") {
       await stop();
       return ready;
     }
-    return ok({ url: localUrl(claim.port), password: claim.password, stop });
+    return ok({ url: localUrl(claim.port), password: claim.password, recordings: recordingsFolder(host), stop });
   } catch (cause) {
     await stop();
     return err(
