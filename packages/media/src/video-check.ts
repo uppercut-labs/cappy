@@ -13,6 +13,7 @@ import {
   stripAnsi,
 } from "@uppercut-labs/cappy-internal-core";
 import { z } from "zod";
+import { PICTURE_AREA } from "./picture-area.js";
 
 /*
  * The finished-video check (SPEC 30): one FFmpeg pass over a capture's master
@@ -48,17 +49,16 @@ const MAX_LOG_BYTES: number = 64 * 1024 * 1024;
  * Two frames are appended after the end. The first closes a still or black
  * stretch that lasts until the end. The second, black, always starts a last
  * black stretch, which tells how many frames the master has.
+ *
+ * Black is looked for in the picture without its edge: OBS records a window
+ * with the thin line around it, which is lit when the window is black. That
+ * branch ends in an output of its own: FFmpeg 7 crashes on a nullsink there.
  */
-const PICTURE_FILTER: string = [
-  "scale=out_range=tv",
-  "format=yuv420p",
-  "tpad=stop=1:stop_mode=add:color=magenta",
-  "tpad=stop=1:stop_mode=add:color=black",
-  `blackdetect=d=0:pix_th=${BLACK_PIXEL_THRESHOLD}:pic_th=1`,
-  "metadata=mode=print",
-  "mpdecimate=hi=1024:lo=448:frac=0.5",
-  `freezedetect=n=0:d=${STILL_FLOOR_SECONDS}`,
-].join(",");
+const PICTURE_GRAPH: string = [
+  "[0:v:0]scale=out_range=tv,format=yuv420p,tpad=stop=1:stop_mode=add:color=magenta,tpad=stop=1:stop_mode=add:color=black,split[whole][copy]",
+  `[copy]crop=iw*${PICTURE_AREA}:ih*${PICTURE_AREA},blackdetect=d=0:pix_th=${BLACK_PIXEL_THRESHOLD}:pic_th=1,metadata=mode=print[black]`,
+  `[whole]mpdecimate=hi=1024:lo=448:frac=0.5,freezedetect=n=0:d=${STILL_FLOOR_SECONDS}[v]`,
+].join(";");
 
 export type AudioLevel = {
   readonly peakDb: number;
@@ -286,10 +286,9 @@ export async function measureVideo(tools: VideoTools, file: string, timeoutMs: n
     return counted;
   }
   const tracks: readonly number[] = Array.from({ length: counted.value }, (_: unknown, track: number): number => track);
-  const graph: string = [
-    `[0:v:0]${PICTURE_FILTER}[v]`,
-    ...tracks.map((track: number): string => `[0:a:${track}]volumedetect@a${track}[a${track}]`),
-  ].join(";");
+  const graph: string = [PICTURE_GRAPH, ...tracks.map((track: number): string => `[0:a:${track}]volumedetect@a${track}[a${track}]`)].join(
+    ";",
+  );
   const run: RunResult = await runProcess(
     tools.ffmpeg,
     [
@@ -304,6 +303,8 @@ export async function measureVideo(tools: VideoTools, file: string, timeoutMs: n
       graph,
       "-map",
       "[v]",
+      "-map",
+      "[black]",
       ...tracks.flatMap((track: number): readonly string[] => ["-map", `[a${track}]`]),
       "-f",
       "null",
