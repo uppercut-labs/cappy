@@ -64,7 +64,7 @@ Every capture's master is checked before it counts as succeeded: it must not be 
 "trailer": { "check": { "black": true, "frozen": { "maxMs": 8000 }, "sound": false } }
 ```
 
-Set `"sound": false` for a game without sound. The manifest's `videoCheck` holds each verdict and the measured values (`blackMs`, `longestMs`, `peakDb`). A failed capture keeps its master for a person to watch. The check needs FFmpeg before the game launches, and fails with `VIDEO_CHECK_FAILED` when it cannot run. Before Cappy 2.0, a preset without a `check` key failed only on black; `{ "black": true, "frozen": false, "sound": false }` keeps that. `record --capture` is not checked.
+Set `"sound": false` for a game without sound. The manifest's `videoCheck` holds each verdict and the measured values (`blackMs`, `longestMs`, `peakDb`). A failed capture keeps its master for a person to watch. A capture whose picture is still black more than 250 ms after the scenario starts succeeds with a warning, and `videoCheck.black.blackAtStartMs` says for how long: look at the video, because the game's window probably opened late. The check needs FFmpeg before the game launches, and fails with `VIDEO_CHECK_FAILED` when it cannot run. Before Cappy 2.0, a preset without a `check` key failed only on black; `{ "black": true, "frozen": false, "sound": false }` keeps that. `record --capture` is not checked.
 
 ## OBS recorder options (Windows)
 
@@ -82,6 +82,7 @@ Set `"sound": false` for a game without sound. The manifest's `videoCheck` holds
 
 - `window` names the game's window by `title` (text it contains), `executable`, or `class` (both whole); every field given must match, in any letter case. The window may open up to `waitMs` after recording starts; Cappy then points the OBS source at it. An adapter needs no OBS code, address, or password for this. Without `managed`, the scene must have exactly one visible Window Capture or Game Capture source.
 - `blackAfterMs` fails a capture whose live picture stays black that long. It defaults to 5000 with `window`; without `window`, nothing is sampled unless it is set.
+- When the window is open before recording, Cappy sends `start` only once OBS shows something other than black. The game must show a picture before it is told to start, or the capture fails with `OBS_PICTURE_BLACK`.
 - `managed` has Cappy create the scene, a window capture fitted to the canvas, and the game's sound, and reuse them later. During the capture its scene is live and all other sound is muted; both are put back afterwards. `audio` is `game` (default) or `none`.
 - `"obs": { "portable": true }` records with Cappy's own OBS, installed once with `npx cappy obs install` (Windows x64). `url` and `passwordEnv` are then not used and the user's OBS is not touched. Use managed presets with it. `CAPPY_OBS_HOME` moves it from `.cappy-obs` in the home directory; set it for every command.
 - A failed or cancelled capture keeps what the portable OBS recorded as its master. If OBS never confirms that it stopped, a warning names the file.

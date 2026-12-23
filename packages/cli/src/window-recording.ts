@@ -59,6 +59,10 @@ export class WindowCaptureRecording implements CaptureRecording {
     return ok(undefined);
   }
 
+  async shown(): Promise<void> {
+    // Every frame of this recorder is the game's own.
+  }
+
   announcement(take: number): string {
     return `Recording ${this.capture.progress.captureId} (take ${take}). Ctrl+C cancels.\n`;
   }

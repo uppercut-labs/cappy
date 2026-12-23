@@ -64,7 +64,9 @@ Up to 1.x, the envelope said `ok` instead of `kind`. [Migrating to Cappy 2.0](mi
 Ctrl+C, SIGTERM or a closed terminal (SIGHUP; on Windows also Ctrl+Break) cancels `run`, `record`, `replay`, `scenarios`, `batch`, and `compare-builds` from their start. The command stops what it started, prints its result with the error `OPERATION_CANCELLED`, and exits 130. That also holds while OBS is starting, while the game is launching, and while the adapter prepares.
 
 - By the time the command returns, the game is gone, and so is the [portable OBS](presets.md#a-portable-obs) if the command started it.
+- That includes a game whose launcher ended before it. On Windows there is one exception: a game that the launcher did not start itself, but through another program that has ended too.
 - What the portable OBS or the window recorder had recorded becomes the `master` of the cancelled capture. A cancelled recording in your own OBS is stopped, and its file stays where your OBS wrote it.
+- Windows ends Cappy 5 seconds after its console window was closed. That is enough for all of this, unless the recording is several GB: one that Cappy had not finished reading by then stays in the `recordings` folder of the [portable OBS's directory](#cappy-obs-install), and the capture has no manifest. Press Ctrl+C instead to give it the time it needs.
 - In a terminal the game receives Ctrl+C too, and may quit first. So when a game quits, disconnects, or reports a failure, Cappy waits up to half a second for a Ctrl+C before it counts that as a failure.
 - Once a capture's recording has stopped, Cappy finishes that capture: it checks the master and makes the derivatives. A batch then starts no further job, and `compare-builds` compares nothing.
 - A second Ctrl+C ends Cappy at once, without a result, and ends the game and the portable OBS with it.

@@ -63,6 +63,12 @@ const START_POLL_MS: number = 200;
 const ATTEMPT_TIMEOUT_MS: number = 2_000;
 /** How long OBS gets to close by itself before it is ended. */
 const STOP_GRACE_MS: number = 5_000;
+/**
+ * The same for an OBS that never became ready. It has recorded nothing, and
+ * does not hear the request while it loads. Windows ends Cappy 5 seconds after
+ * its console window was closed, so a cancelled start has to end before that.
+ */
+const UNREADY_STOP_GRACE_MS: number = 1_000;
 
 /** Start without a visible window, a dialog, an update check, or a warning about the user's own OBS. */
 const START_ARGUMENTS: readonly string[] = [
@@ -346,6 +352,17 @@ function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
   });
 }
 
+/** Fails as soon as the signal aborts, and never settles without that. */
+function cancelledStart(signal: AbortSignal | undefined): Promise<Result<never>> {
+  return new Promise<Result<never>>((resolve: (cancelled: Result<never>) => void): void => {
+    const cancel = (): void => resolve(err(startCancelled()));
+    signal?.addEventListener("abort", cancel, { once: true });
+    if (signal?.aborted === true) {
+      cancel();
+    }
+  });
+}
+
 /** Wait until OBS has loaded and settled, exits, or runs out of time, or the start is cancelled. Sends nothing but reads. */
 async function waitUntilReady(
   obs: ManagedProcess,
@@ -356,13 +373,15 @@ async function waitUntilReady(
   signal: AbortSignal | undefined,
 ): Promise<Result<void>> {
   const deadline: number = Date.now() + timeoutMs;
+  const cancelled: Promise<Result<never>> = cancelledStart(signal);
   let hasSettled: boolean = false;
   let exit: ChildExit | undefined;
   void obs.exited.then((ended: ChildExit): void => {
     exit = ended;
   });
   for (;;) {
-    const answer: Result<void> = await answers(instance.port, instance.password);
+    // A loading OBS can leave a request unanswered. A cancel does not wait for that.
+    const answer: Result<void> = await Promise.race([answers(instance.port, instance.password), cancelled]);
     if (signal?.aborted === true) {
       return err(startCancelled());
     }
@@ -414,13 +433,14 @@ export async function startPortableObs(host: PortableObsHost, options: StartOpti
     startedAt: new Date().toISOString(),
   };
   let obs: ManagedProcess | undefined;
-  const stop = async (): Promise<void> => {
+  const stopWithin = async (graceMs: number): Promise<void> => {
     if (obs?.pid !== undefined && obs.running) {
       const asked: boolean = await endProcess(obs.pid, false);
-      await obs.stop(asked ? STOP_GRACE_MS : 0);
+      await obs.stop(asked ? graceMs : 0);
     }
     await rm(instanceFile(host), { force: true });
   };
+  const stopUnready = (): Promise<void> => stopWithin(UNREADY_STOP_GRACE_MS);
   try {
     // Creating the file claims the portable OBS, so a second command that got this far fails here.
     await writeFile(instanceFile(host), JSON.stringify(claim), { flag: "wx" });
@@ -435,7 +455,7 @@ export async function startPortableObs(host: PortableObsHost, options: StartOpti
   try {
     await writeSettings(host, directory, claim);
     if (options.signal?.aborted === true) {
-      await stop();
+      await stopUnready();
       return err(startCancelled());
     }
     const executable: string = path.join(directory, OBS_EXECUTABLE);
@@ -453,12 +473,17 @@ export async function startPortableObs(host: PortableObsHost, options: StartOpti
       options.signal,
     );
     if (ready.kind === "failed") {
-      await stop();
+      await stopUnready();
       return ready;
     }
-    return ok({ url: localUrl(claim.port), password: claim.password, recordings: recordingsFolder(host), stop });
+    return ok({
+      url: localUrl(claim.port),
+      password: claim.password,
+      recordings: recordingsFolder(host),
+      stop: (): Promise<void> => stopWithin(STOP_GRACE_MS),
+    });
   } catch (cause) {
-    await stop();
+    await stopUnready();
     return err(
       startFailure(`the portable OBS could not be started: ${cause instanceof Error ? cause.message : String(cause)}`, { directory }),
     );

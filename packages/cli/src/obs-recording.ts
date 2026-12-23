@@ -53,6 +53,10 @@ export class ObsCaptureRecording implements CaptureRecording {
     return ok(undefined);
   }
 
+  shown(): Promise<void> {
+    return this.obs.shown;
+  }
+
   announcement(take: number): string {
     return `Recording ${this.capture.progress.captureId} (take ${take}). Ctrl+C cancels.\n`;
   }
@@ -119,6 +123,7 @@ export class ObsCaptureRecording implements CaptureRecording {
       this.obs.obsVersion,
       setup.workspace,
       progress.directory,
+      this.timeoutMs,
     );
     if (published.kind === "failed") {
       return published;

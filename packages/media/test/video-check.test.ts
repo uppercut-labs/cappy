@@ -36,7 +36,14 @@ function presetCheck(check: unknown) {
 }
 
 /** A measured master without a sound track. */
-const quiet: VideoMeasurement = { durationMs: 10_000, blackMs: 0, isAllBlack: false, longestStillMs: 400, audioTracks: 0 };
+const quiet: VideoMeasurement = {
+  durationMs: 10_000,
+  blackMs: 0,
+  isAllBlack: false,
+  blackStretches: [],
+  longestStillMs: 400,
+  audioTracks: 0,
+};
 const good: VideoMeasurement = { ...quiet, audioTracks: 1, loudest: { peakDb: -6, meanDb: -20 } };
 
 const verdicts = (judged: VideoJudgement): string[] => [
@@ -112,6 +119,49 @@ describe("judging a measured master", () => {
   });
 });
 
+describe("a picture that is black when the scenario starts", () => {
+  const blackFrom = (startMs: number, endMs: number): VideoMeasurement => ({
+    ...good,
+    blackMs: endMs - startMs,
+    blackStretches: [{ startMs, endMs }],
+  });
+  const scenario = (atMs: number) => ({ name: "scenario", atMs }) as const;
+
+  it("is a warning that says for how long, and does not fail the capture", () => {
+    const judged: VideoJudgement = judgeVideo(blackFrom(0, 8_150), undefined, scenario(7_113));
+    expect(judged.warnings).toEqual(["the picture is black for the first 1.04 s of the scenario; its window may have opened late"]);
+    expect(judged.failure).toBeUndefined();
+    expect(judged.report.black).toEqual({ verdict: "passed", blackMs: 8_150, durationMs: 10_000, blackAtStartMs: 1_037 });
+    expect(videoCheckSchema.safeParse(judged.report).success).toBe(true);
+    expect(judgeVideo(blackFrom(0, 8_150), undefined, { name: "replay", atMs: 7_113 }).warnings[0]).toContain("of the replay;");
+  });
+
+  it("is only measured, and not warned about, up to a quarter of a second", () => {
+    expect(judgeVideo(blackFrom(0, 1_250), undefined, scenario(1_000))).toMatchObject({
+      warnings: [],
+      report: { black: { blackAtStartMs: 250 } },
+    });
+    expect(judgeVideo(blackFrom(0, 1_251), undefined, scenario(1_000)).warnings).toHaveLength(1);
+  });
+
+  it.each([
+    ["before the start", blackFrom(0, 900)],
+    ["until the start", blackFrom(0, 1_000)],
+    ["later on", blackFrom(1_001, 4_000)],
+    ["never", good],
+  ])("is not a picture that is black %s", (_when, measuredVideo) => {
+    const judged: VideoJudgement = judgeVideo(measuredVideo, undefined, scenario(1_000));
+    expect(judged.warnings).toEqual([]);
+    expect(judged.report.black).not.toHaveProperty("blackAtStartMs");
+  });
+
+  it("says nothing more about a master that fails as black, or with the black check off", () => {
+    const allBlack: VideoMeasurement = { ...blackFrom(0, 10_000), isAllBlack: true };
+    expect(judgeVideo(allBlack, undefined, scenario(1_000))).toMatchObject({ warnings: [], failure: { code: "VIDEO_BLACK" } });
+    expect(judgeVideo(blackFrom(0, 8_150), presetCheck({ black: false }), scenario(7_113)).warnings).toEqual([]);
+  });
+});
+
 /** Lines as the check's FFmpeg run logs them. */
 function log(parts: {
   edges?: readonly (readonly ["start" | "end", number])[];
@@ -170,6 +220,7 @@ describe("reading the check's FFmpeg log", () => {
       durationMs: 2_000,
       blackMs: 500,
       isAllBlack: false,
+      blackStretches: [{ startMs: 0, endMs: 500 }],
       longestStillMs: 750,
       audioTracks: 2,
       loudest: { peakDb: -12.5, meanDb: -15.5 },
@@ -221,6 +272,19 @@ describe("reading the check's FFmpeg log", () => {
         ),
       ).isAllBlack,
     ).toBe(false);
+  });
+
+  /** FFmpeg 7 gives the first frame of an MKV with AAC sound a time after zero, to make room for the encoder's delay. */
+  it("counts black since the first frame as black since the start, whatever time that frame has", () => {
+    const edges = [
+      ["start", 0],
+      ["end", 45],
+      ["start", 61],
+    ] as const;
+    const value = measured(parseVideoLog(log({ edges }).replace(/pts_time:0\b(?!\.)/, "pts_time:0.021"), 0));
+    expect(value.blackStretches).toEqual([{ startMs: 0, endMs: 1_500 }]);
+    expect(value.blackMs).toBe(1_479);
+    expect(judgeVideo(value, undefined, { name: "scenario", atMs: 0 }).warnings).toHaveLength(1);
   });
 
   it("ignores the two appended frames in a still stretch", () => {
@@ -373,9 +437,27 @@ describe.runIf(ffmpeg !== undefined && ffprobe !== undefined)("checking generate
     const startsBlack = await measure(await generate("starts-black.mkv", concat(black(3), moving(3))));
     expect(startsBlack.isAllBlack).toBe(false);
     expect(Math.abs(startsBlack.blackMs - 3_000)).toBeLessThan(50);
+    expect(startsBlack.blackStretches).toMatchObject([{ startMs: 0 }]);
+    expect(Math.abs((startsBlack.blackStretches[0]?.endMs ?? 0) - 3_000)).toBeLessThan(50);
     const endsBlack = await measure(await generate("ends-black.mkv", concat(moving(3), black(3))));
     expect(endsBlack.isAllBlack).toBe(false);
     expect(Math.abs(endsBlack.blackMs - 3_000)).toBeLessThan(50);
+  });
+
+  /** Windows draws a thin grey line around a window, and OBS records it with the window. */
+  it("calls a black window black in spite of the thin border around it", async () => {
+    const border = (more: string): string[] => ["-vf", `drawbox=x=0:y=0:w=iw:h=ih:color=0x2f2f2f:t=2${more}`];
+    const file: string = await generate("black-window.mkv", [...black(3), ...tone, ...border(""), ...encode]);
+    expect((await judge(file, undefined)).failure?.code).toBe("VIDEO_BLACK");
+    const late: string = await generate("late-window.mkv", [
+      ...black(3),
+      ...tone,
+      ...border(",drawbox=x=200:y=100:w=200:h=100:color=orange:t=fill:enable='gte(t,1.5)'"),
+      ...encode,
+    ]);
+    const { blackStretches } = await measure(late);
+    expect(blackStretches).toHaveLength(1);
+    expect(Math.abs((blackStretches[0]?.endMs ?? 0) - 1_500)).toBeLessThan(60);
   });
 
   it("does not call a dark scene with one small light black", async () => {

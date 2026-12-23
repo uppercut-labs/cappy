@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import path from "node:path";
 import { errorCode } from "./error-code.js";
+import { type TreeRoot, endTree, endsBefore, signalGroup, treeRoot } from "./process-tree.js";
 
 /*
  * Subprocess abstraction for games, FFmpeg/ffprobe, and fixtures. Commands run
@@ -105,15 +106,6 @@ export type RunResult = {
   readonly spawnError?: string;
 };
 
-/** Signal the process group a child leads, or the child alone when it leads none. */
-function signalGroup(child: ChildProcess, pid: number, signal: NodeJS.Signals): void {
-  try {
-    process.kill(-pid, signal);
-  } catch {
-    child.kill(signal);
-  }
-}
-
 /** Children that have not ended yet. */
 const unfinished: Set<ChildProcess> = new Set<ChildProcess>();
 
@@ -181,6 +173,7 @@ export function runProcess(executable: string, args: readonly string[], options:
   const limit: number = options.maxOutputBytes ?? 1024 * 1024;
   return new Promise<RunResult>((resolve: (result: RunResult) => void): void => {
     const target: SpawnTarget = spawnTarget(executable, args);
+    const startedAt: number = Date.now();
     let child: ChildProcess;
     try {
       child = spawn(target.file, [...target.args], {
@@ -196,6 +189,7 @@ export function runProcess(executable: string, args: readonly string[], options:
       return;
     }
     endWithCappy(child);
+    const root: TreeRoot | undefined = treeRoot(child, startedAt);
     const out: Buffer[] = [];
     const errOut: Buffer[] = [];
     let outBytes: number = 0;
@@ -218,11 +212,9 @@ export function runProcess(executable: string, args: readonly string[], options:
         ? undefined
         : setTimeout((): void => {
             timedOut = true;
-            if (isWindows || child.pid === undefined) {
-              terminateTree(child, 0);
-            } else {
+            if (root !== undefined) {
               // Also when the command itself has exited: what it started still holds its output open.
-              signalGroup(child, child.pid, "SIGKILL");
+              void endTree(child, root, Date.now(), 0).then(undefined, (): void => releaseOutput(child));
             }
           }, options.timeoutMs);
     let spawnError: string | undefined;
@@ -245,31 +237,12 @@ export function runProcess(executable: string, args: readonly string[], options:
   });
 }
 
-/**
- * Terminate a child and its descendants. POSIX children are started in their
- * own process group; Windows uses `taskkill /T`.
- */
-function terminateTree(child: ChildProcess, graceMs: number): void {
-  const pid: number | undefined = child.pid;
-  if (pid === undefined || child.exitCode !== null || child.signalCode !== null) {
-    return;
-  }
-  if (isWindows) {
-    spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", (): void => {
-      child.kill();
-    });
-    return;
-  }
-  if (graceMs <= 0) {
-    signalGroup(child, pid, "SIGKILL");
-    return;
-  }
-  signalGroup(child, pid, "SIGTERM");
-  setTimeout((): void => {
-    if (child.exitCode === null && child.signalCode === null) {
-      signalGroup(child, pid, "SIGKILL");
-    }
-  }, graceMs).unref();
+/** How long a stopped command's output may stay open. A process outside its tree can hold it open for good. */
+const OUTPUT_DRAIN_MS: number = 1_000;
+
+function releaseOutput(child: ChildProcess): void {
+  child.stdout?.destroy();
+  child.stderr?.destroy();
 }
 
 export type ChildExit = {
@@ -280,9 +253,20 @@ export type ChildExit = {
   readonly stderrTail: string;
 };
 
+/** How a stopped command ended. */
+export type StoppedProcess = ChildExit & {
+  /** Why Cappy could not find out what the command left running. */
+  readonly cleanupError?: string;
+};
+
 type StartOptions = {
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;
+  /**
+   * The command may end before what it started, as a launcher does, so `stop`
+   * looks for that too. On Windows it takes about half a second.
+   */
+  readonly mayLeaveChildren?: boolean;
 };
 
 /** A long-running child process owned by Cappy, such as a launched game. */
@@ -290,7 +274,11 @@ export class ManagedProcess {
   private stderrTail: string = "";
   readonly exited: Promise<ChildExit>;
 
-  private constructor(private readonly child: ChildProcess) {
+  private constructor(
+    private readonly child: ChildProcess,
+    private readonly root: TreeRoot | undefined,
+    private readonly mayLeaveChildren: boolean,
+  ) {
     child.stderr?.on("data", (chunk: Buffer): void => {
       this.stderrTail = (this.stderrTail + chunk.toString("utf8")).slice(-4096);
     });
@@ -312,6 +300,7 @@ export class ManagedProcess {
 
   static start(executable: string, args: readonly string[], options: StartOptions): ManagedProcess {
     const target: SpawnTarget = spawnTarget(executable, args);
+    const startedAt: number = Date.now();
     const child: ChildProcess = spawn(target.file, [...target.args], {
       cwd: options.cwd,
       env: options.env,
@@ -321,7 +310,7 @@ export class ManagedProcess {
       windowsVerbatimArguments: target.verbatim,
     });
     endWithCappy(child);
-    return new ManagedProcess(child);
+    return new ManagedProcess(child, treeRoot(child, startedAt), options.mayLeaveChildren === true);
   }
 
   get pid(): number | undefined {
@@ -334,20 +323,25 @@ export class ManagedProcess {
 
   /**
    * Stop the process tree: wait `graceMs` for a voluntary exit, then signal,
-   * then force-kill.
+   * then force-kill. Windows has no signal to send, so there it is force-killed
+   * at once. A command that has already ended may have left a tree as well.
    */
-  async stop(graceMs: number = 2_000): Promise<ChildExit> {
-    if (this.running) {
-      const exitedInTime: boolean = await Promise.race<boolean>([
-        this.exited.then((): boolean => true),
-        new Promise<boolean>((resolve: (exited: boolean) => void): void => {
-          setTimeout((): void => resolve(false), graceMs).unref();
-        }),
-      ]);
-      if (!exitedInTime) {
-        terminateTree(this.child, graceMs);
-      }
+  async stop(graceMs: number = 2_000): Promise<StoppedProcess> {
+    const { child, root }: ManagedProcess = this;
+    if (root === undefined) {
+      return this.exited;
     }
-    return this.exited;
+    const deadline: number = Date.now() + graceMs;
+    if (!this.mayLeaveChildren && (await endsBefore(deadline, (): boolean => root.exitedAt() !== undefined))) {
+      return this.exited;
+    }
+    const cleanupError: string | undefined = await endTree(child, root, deadline, graceMs).then(
+      (): undefined => undefined,
+      (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause)),
+    );
+    const drain: NodeJS.Timeout = setTimeout(releaseOutput, OUTPUT_DRAIN_MS, child);
+    const exit: ChildExit = await this.exited;
+    clearTimeout(drain);
+    return cleanupError === undefined ? exit : { ...exit, cleanupError };
   }
 }

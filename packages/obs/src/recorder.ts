@@ -1,5 +1,5 @@
 import type { Stats } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
+import { open, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import {
@@ -11,6 +11,7 @@ import {
   type WindowTarget,
   cappyError,
   err,
+  errorCode,
   ok,
 } from "@uppercut-labs/cappy-internal-core";
 import { z } from "zod";
@@ -183,6 +184,16 @@ export class ObsRecorder {
   private readonly mutedInputs: Set<string> = new Set();
   private switchedFrom: { readonly previous: string; readonly scene: string } | undefined;
   private readonly problems: string[] = [];
+  /** The window was open before recording and showed nothing yet, so the operation waits for its picture. */
+  private awaitsPicture: boolean = false;
+  private readonly reportShown: () => void;
+  /**
+   * Resolves once OBS records what the operation is about to show. That is at
+   * the confirmed start, except for a window that was open before it and is
+   * still black: then it is the first sample that is not black. It never
+   * resolves for a window that stays black; `failed` does.
+   */
+  readonly shown: Promise<void>;
   private readonly reportFailure: (error: CappyError) => void;
   /** Resolves when the recording can no longer succeed: OBS disconnected, the window never appeared, or the picture stayed black. */
   readonly failed: Promise<CappyError>;
@@ -199,6 +210,11 @@ export class ObsRecorder {
       report = resolve;
     });
     this.reportFailure = report;
+    let reportShown: () => void = (): void => undefined;
+    this.shown = new Promise<void>((resolve: () => void): void => {
+      reportShown = resolve;
+    });
+    this.reportShown = reportShown;
     // `disconnected` never rejects.
     void client.disconnected.then(report);
     client.onEvent((event: ObsEvent): void => {
@@ -386,6 +402,9 @@ export class ObsRecorder {
       return err(recordError("OBS_START_FAILED", `OBS did not confirm recording within ${timeoutMs} ms`, { cause: active.error.code }));
     }
     const confirmedAt: Date = new Date();
+    if (!this.awaitsPicture) {
+      this.reportShown();
+    }
     this.watching = true;
     this.watch = this.watchPicture();
     return ok({ requestedAt, confirmedAt });
@@ -433,13 +452,18 @@ export class ObsRecorder {
    */
   async abort(timeoutMs: number): Promise<AbandonedRecording> {
     const { requestedAt }: ObsRecorder = this;
+    if (this.portable === undefined) {
+      if (this.owned) {
+        await this.stop(timeoutMs);
+      }
+      // Now, not at `close`: that waits for the game to quit, and Cappy may be ended before a slow one has.
+      await this.putBack();
+      return { kind: "nothing" };
+    }
     if (!this.owned || requestedAt === undefined) {
       return { kind: "nothing" };
     }
     const stopped: Result<string> = await this.stop(timeoutMs);
-    if (this.portable === undefined) {
-      return { kind: "nothing" };
-    }
     // An earlier request to stop may have been met late: OBS then refuses the second one.
     const hasStopped: boolean = stopped.kind === "succeeded" || (await this.waitForActive(false, STATUS_TIMEOUT_MS)).kind === "succeeded";
     if (hasStopped && this.lastOutputPath !== undefined) {
@@ -462,9 +486,14 @@ export class ObsRecorder {
       await this.portable.stop();
       return;
     }
+    await this.putBack();
+    this.client.close();
+  }
+
+  /** Undo what a managed capture changed in the user's own OBS. Does nothing the second time. */
+  private async putBack(): Promise<void> {
     await this.restoreSound();
     await this.restoreScene();
-    this.client.close();
   }
 
   private async windowSource(scene: string, timeoutMs: number): Promise<Result<readonly WindowInput[]>> {
@@ -480,8 +509,10 @@ export class ObsRecorder {
       if (looked.kind === "failed") {
         return looked;
       }
-      if (looked.value) {
-        await this.settlePicture(picture);
+      if (looked.value && picture.sampled !== undefined) {
+        const kind: PictureKind | undefined = await this.settlePicture(picture);
+        // One flat colour is a picture too: a game may open on one and stay there.
+        this.awaitsPicture = kind === "black" || kind === undefined;
       }
     }
     if (this.managedInputs !== undefined && picture !== undefined) {
@@ -492,13 +523,13 @@ export class ObsRecorder {
     return ok(undefined);
   }
 
-  /** Give a source that was just pointed at its window a moment to show it. */
-  private async settlePicture(picture: CapturePicture): Promise<void> {
+  /** Give a source that was just pointed at its window a moment to show it. Returns what it showed last. */
+  private async settlePicture(picture: CapturePicture): Promise<PictureKind | undefined> {
     const deadline: number = performance.now() + PICTURE_SETTLE_MS;
-    while (performance.now() < deadline) {
+    for (;;) {
       const kind: PictureKind | undefined = await this.samplePicture(picture);
-      if (kind === "content" || kind === undefined) {
-        return;
+      if (kind === "content" || kind === undefined || performance.now() >= deadline) {
+        return kind;
       }
       await delay(PICTURE_POLL_MS);
     }
@@ -571,7 +602,11 @@ export class ObsRecorder {
       failures = kind === undefined ? failures + 1 : 0;
       if (failures >= MAX_SAMPLE_FAILURES) {
         this.problems.push(`OBS gave no usable screenshot of scene "${scene}", so the live picture was not checked for black`);
+        this.reportShown();
         return;
+      }
+      if (kind === "content" || kind === "flat") {
+        this.reportShown();
       }
       if (kind === "content") {
         this.pictureCheck = { name: "obs.picture", passed: true };
@@ -709,31 +744,78 @@ async function newestRecording(directory: string, requestedAt: Date): Promise<st
 }
 
 /**
+ * libuv's `UV_FS_O_EXLOCK`, which Node passes on without naming it: open a
+ * file on Windows without sharing it.
+ */
+const OPEN_UNSHARED: number = 0x10000000;
+
+/** Whether any program has a file open. Only Windows can say. */
+async function isOpenSomewhere(file: string): Promise<boolean | undefined> {
+  if (process.platform !== "win32") {
+    return undefined;
+  }
+  try {
+    await (await open(file, OPEN_UNSHARED)).close();
+    return false;
+  } catch (cause) {
+    return errorCode(cause) === "EBUSY" ? true : undefined;
+  }
+}
+
+type VerifyOptions = {
+  /** How long OBS gets to finish the file. */
+  readonly timeoutMs?: number;
+  readonly settleMs?: number;
+};
+
+/**
  * Verify the master OBS wrote: an absolute path to a regular, non-empty file
- * written during this recording whose size has stopped changing.
+ * written during this recording that OBS has finished.
+ *
+ * OBS reports a lossless recording as stopped, by event and by status, before
+ * it has written the end of the file and closed it. On Windows the file is
+ * finished once nobody has it open. Elsewhere, and for a file that another
+ * program keeps open, it is finished once its size has stopped changing.
  */
 export async function verifyMaster(
   outputPath: string,
   recordingStartedAt: Date,
-  options: { settleMs?: number } = {},
+  options: VerifyOptions = {},
 ): Promise<Result<VerifiedMaster>> {
   if (!path.isAbsolute(outputPath)) {
     return err(recordError("MASTER_INVALID", "OBS reported a relative recording path", { path: outputPath }));
   }
-  const first: Stats | undefined = await stat(outputPath).catch((): undefined => undefined);
-  if (first === undefined) {
-    return err(recordError("MASTER_MISSING", `the recording OBS reported does not exist: ${outputPath}`, { path: outputPath }));
+  const deadline: number = performance.now() + (options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
+  let previousBytes: number | undefined;
+  for (;;) {
+    // Before the size is read, so that a file nobody has open is measured whole.
+    const isOpen: boolean | undefined = await isOpenSomewhere(outputPath);
+    const written: Stats | undefined = await stat(outputPath).catch((): undefined => undefined);
+    if (written === undefined) {
+      return err(recordError("MASTER_MISSING", `the recording OBS reported does not exist: ${outputPath}`, { path: outputPath }));
+    }
+    const bytes: number = written.size;
+    const isTimeUp: boolean = performance.now() >= deadline;
+    const hasSettled: boolean = bytes === previousBytes && (isOpen === undefined || isTimeUp);
+    if (isOpen === false || hasSettled || !written.isFile()) {
+      return finishedMaster(outputPath, written, recordingStartedAt);
+    }
+    if (isTimeUp) {
+      return err(recordError("MASTER_INVALID", "the recording is still being written", { path: outputPath }));
+    }
+    previousBytes = bytes;
+    await delay(options.settleMs ?? 200);
   }
-  if (!first.isFile() || first.size === 0) {
-    return err(recordError("MASTER_INVALID", "the recording OBS reported is empty or not a file", { path: outputPath, bytes: first.size }));
+}
+
+function finishedMaster(outputPath: string, written: Stats, recordingStartedAt: Date): Result<VerifiedMaster> {
+  if (!written.isFile() || written.size === 0) {
+    return err(
+      recordError("MASTER_INVALID", "the recording OBS reported is empty or not a file", { path: outputPath, bytes: written.size }),
+    );
   }
-  if (first.mtimeMs < recordingStartedAt.getTime() - TIMESTAMP_SLACK_MS) {
+  if (written.mtimeMs < recordingStartedAt.getTime() - TIMESTAMP_SLACK_MS) {
     return err(recordError("MASTER_INVALID", "the recording OBS reported predates this capture", { path: outputPath }));
   }
-  await new Promise((resolve: (value: unknown) => void): NodeJS.Timeout => setTimeout(resolve, options.settleMs ?? 200));
-  const second: Stats | undefined = await stat(outputPath).catch((): undefined => undefined);
-  if (second?.size !== first.size) {
-    return err(recordError("MASTER_INVALID", "the recording is still being written", { path: outputPath }));
-  }
-  return ok({ path: outputPath, bytes: second.size });
+  return ok({ path: outputPath, bytes: written.size });
 }

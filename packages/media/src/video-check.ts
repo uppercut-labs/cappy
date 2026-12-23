@@ -13,6 +13,7 @@ import {
   stripAnsi,
 } from "@uppercut-labs/cappy-internal-core";
 import { z } from "zod";
+import { PICTURE_AREA } from "./picture-area.js";
 
 /*
  * The finished-video check (SPEC 30): one FFmpeg pass over a capture's master
@@ -26,6 +27,12 @@ const OPERATION = "media.check" as const;
 const BLACK_PIXEL_THRESHOLD = 0.04 as const;
 /** A sound track whose loudest sample is at or below this level, in dBFS, is silent. */
 export const SILENT_PEAK_DB = -70 as const;
+/**
+ * How long the picture may stay black once the scenario has started, without a
+ * warning. The recorder's clock and the picture are a few frames apart, and a
+ * fade is fully black only at its first moment. A late window costs more.
+ */
+export const BLACK_START_LIMIT_MS = 250 as const;
 /** Still stretches shorter than this are not measured. */
 const STILL_FLOOR_SECONDS = 0.1 as const;
 /** The most FFmpeg log the check reads; a longer log fails the check instead of being read in part. */
@@ -42,21 +49,26 @@ const MAX_LOG_BYTES: number = 64 * 1024 * 1024;
  * Two frames are appended after the end. The first closes a still or black
  * stretch that lasts until the end. The second, black, always starts a last
  * black stretch, which tells how many frames the master has.
+ *
+ * Black is looked for in the picture without its edge: OBS records a window
+ * with the thin line around it, which is lit when the window is black. That
+ * branch ends in an output of its own: FFmpeg 7 crashes on a nullsink there.
  */
-const PICTURE_FILTER: string = [
-  "scale=out_range=tv",
-  "format=yuv420p",
-  "tpad=stop=1:stop_mode=add:color=magenta",
-  "tpad=stop=1:stop_mode=add:color=black",
-  `blackdetect=d=0:pix_th=${BLACK_PIXEL_THRESHOLD}:pic_th=1`,
-  "metadata=mode=print",
-  "mpdecimate=hi=1024:lo=448:frac=0.5",
-  `freezedetect=n=0:d=${STILL_FLOOR_SECONDS}`,
-].join(",");
+const PICTURE_GRAPH: string = [
+  "[0:v:0]scale=out_range=tv,format=yuv420p,tpad=stop=1:stop_mode=add:color=magenta,tpad=stop=1:stop_mode=add:color=black,split[whole][copy]",
+  `[copy]crop=iw*${PICTURE_AREA}:ih*${PICTURE_AREA},blackdetect=d=0:pix_th=${BLACK_PIXEL_THRESHOLD}:pic_th=1,metadata=mode=print[black]`,
+  `[whole]mpdecimate=hi=1024:lo=448:frac=0.5,freezedetect=n=0:d=${STILL_FLOOR_SECONDS}[v]`,
+].join(";");
 
 export type AudioLevel = {
   readonly peakDb: number;
   readonly meanDb: number;
+};
+
+/** A stretch of black picture, in milliseconds from the start of the master. */
+export type BlackStretch = {
+  readonly startMs: number;
+  readonly endMs: number;
 };
 
 export type VideoMeasurement = {
@@ -66,6 +78,7 @@ export type VideoMeasurement = {
   readonly blackMs: number;
   /** Every frame is black. */
   readonly isAllBlack: boolean;
+  readonly blackStretches: readonly BlackStretch[];
   /** The longest stretch without a change in the picture; 0 when none reached 100 ms. */
   readonly longestStillMs: number;
   readonly audioTracks: number;
@@ -87,7 +100,10 @@ type BlackEdge = {
 
 type Picture = {
   readonly durationSeconds: number;
-  readonly blackSeconds: number;
+  /** The black stretches, each from its first second to its last. */
+  readonly black: readonly (readonly [number, number])[];
+  /** The first frame is black. Its time can be a little after zero. */
+  readonly startsBlack: boolean;
   readonly isAllBlack: boolean;
 };
 
@@ -137,12 +153,14 @@ function measurePicture(lines: readonly LogLine[]): Picture | undefined {
   const frames: number = last.frame - 1;
   const durationSeconds: number = (last.seconds * frames) / last.frame;
   const closed: readonly BlackEdge[] = edges.slice(0, -1);
-  const blackSeconds: number = closed.reduce((total: number, edge: BlackEdge, index: number): number => {
-    const end: BlackEdge | undefined = closed[index + 1];
-    return edge.kind === "start" && end !== undefined ? total + Math.max(0, Math.min(end.seconds, durationSeconds) - edge.seconds) : total;
-  }, 0);
   const isAllBlack: boolean = closed.length === 2 && closed[0]?.frame === 0 && closed[1]?.frame === frames;
-  return { durationSeconds, blackSeconds: isAllBlack ? durationSeconds : blackSeconds, isAllBlack };
+  const black: Picture["black"] = closed.flatMap((edge: BlackEdge, index: number): Picture["black"] => {
+    const end: BlackEdge | undefined = closed[index + 1];
+    return edge.kind === "start" && end !== undefined && edge.seconds < durationSeconds
+      ? [[edge.seconds, Math.min(end.seconds, durationSeconds)]]
+      : [];
+  });
+  return { durationSeconds, black: isAllBlack ? [[0, durationSeconds]] : black, startsBlack: closed[0]?.frame === 0, isAllBlack };
 }
 
 /** The longest still stretch in seconds; undefined when freezedetect's starts and ends do not pair up. */
@@ -223,8 +241,14 @@ export function parseVideoLog(log: string, audioTracks: number): Result<VideoMea
     .sort((a: AudioLevel, b: AudioLevel): number => b.peakDb - a.peakDb)[0];
   return ok({
     durationMs: Math.round(picture.durationSeconds * 1000),
-    blackMs: Math.round(picture.blackSeconds * 1000),
+    blackMs: Math.round(
+      picture.black.reduce((total: number, [start, end]: readonly [number, number]): number => total + end - start, 0) * 1000,
+    ),
     isAllBlack: picture.isAllBlack,
+    blackStretches: picture.black.map(([start, end]: readonly [number, number], index: number): BlackStretch => ({
+      startMs: index === 0 && picture.startsBlack ? 0 : Math.round(start * 1000),
+      endMs: Math.round(end * 1000),
+    })),
     longestStillMs: Math.round(still * 1000),
     audioTracks,
     ...(loudest === undefined ? {} : { loudest }),
@@ -262,10 +286,9 @@ export async function measureVideo(tools: VideoTools, file: string, timeoutMs: n
     return counted;
   }
   const tracks: readonly number[] = Array.from({ length: counted.value }, (_: unknown, track: number): number => track);
-  const graph: string = [
-    `[0:v:0]${PICTURE_FILTER}[v]`,
-    ...tracks.map((track: number): string => `[0:a:${track}]volumedetect@a${track}[a${track}]`),
-  ].join(";");
+  const graph: string = [PICTURE_GRAPH, ...tracks.map((track: number): string => `[0:a:${track}]volumedetect@a${track}[a${track}]`)].join(
+    ";",
+  );
   const run: RunResult = await runProcess(
     tools.ffmpeg,
     [
@@ -280,6 +303,8 @@ export async function measureVideo(tools: VideoTools, file: string, timeoutMs: n
       graph,
       "-map",
       "[v]",
+      "-map",
+      "[black]",
       ...tracks.flatMap((track: number): readonly string[] => ["-map", `[a${track}]`]),
       "-f",
       "null",
@@ -321,11 +346,19 @@ type Problem = {
   readonly message: string;
 };
 
+/** When the captured scenario or replay started, on the master's clock. */
+export type OperationStart = {
+  readonly name: "scenario" | "replay";
+  readonly atMs: number;
+};
+
 export type VideoJudgement = {
   /** The manifest's `videoCheck` entry. */
   readonly report: VideoCheck;
   /** Manifest verification checks for the checks that passed or failed. */
   readonly checks: readonly { readonly name: string; readonly passed: boolean; readonly detail?: string }[];
+  /** What a person should look at, though it does not fail the capture. */
+  readonly warnings: readonly string[];
   /** Set when the capture must fail. */
   readonly failure?: CappyError;
 };
@@ -334,8 +367,20 @@ function seconds(ms: number): string {
   return `${Number((ms / 1000).toFixed(2))} s`;
 }
 
-/** Judge measurements against a preset's `check`. */
-export function judgeVideo(measured: VideoMeasurement, check: CapturePreset["check"]): VideoJudgement {
+/** How long the picture stays black once the operation has started; undefined when it is not black by then. */
+function blackAtStart(measured: VideoMeasurement, atMs: number): number | undefined {
+  const across: BlackStretch | undefined = measured.blackStretches.find(
+    ({ startMs, endMs }: BlackStretch): boolean => startMs <= atMs && atMs < endMs,
+  );
+  return across === undefined ? undefined : Math.max(1, Math.round(across.endMs - atMs));
+}
+
+/**
+ * Judge measurements against a preset's `check`. A picture that is black when
+ * the operation starts is a warning only: a late window looks like that, and
+ * so does a game that fades in from black.
+ */
+export function judgeVideo(measured: VideoMeasurement, check: CapturePreset["check"], started?: OperationStart): VideoJudgement {
   const { black, frozen, sound }: CheckRules = check ?? DEFAULT_RULES;
   const problems: Problem[] = [];
 
@@ -369,8 +414,18 @@ export function judgeVideo(measured: VideoMeasurement, check: CapturePreset["che
     }
     return problemFor(name) === undefined ? "passed" : "failed";
   };
+  const blackAtStartMs: number | undefined = started === undefined ? undefined : blackAtStart(measured, started.atMs);
+  const warnings: readonly string[] =
+    black && !isBlack && started !== undefined && blackAtStartMs !== undefined && blackAtStartMs > BLACK_START_LIMIT_MS
+      ? [`the picture is black for the first ${seconds(blackAtStartMs)} of the ${started.name}; its window may have opened late`]
+      : [];
   const report: VideoCheck = {
-    black: { verdict: verdict("black", black), blackMs: measured.blackMs, durationMs: measured.durationMs },
+    black: {
+      verdict: verdict("black", black),
+      blackMs: measured.blackMs,
+      durationMs: measured.durationMs,
+      ...(blackAtStartMs === undefined ? {} : { blackAtStartMs }),
+    },
     frozen: {
       verdict: frozen !== false && isBlack ? "skipped" : verdict("frozen", frozen !== false),
       longestMs: measured.longestStillMs,
@@ -398,6 +453,7 @@ export function judgeVideo(measured: VideoMeasurement, check: CapturePreset["che
   return {
     report,
     checks,
+    warnings,
     ...(first === undefined
       ? {}
       : {
@@ -415,10 +471,11 @@ export async function checkVideo(
   tools: VideoTools,
   file: string,
   timeoutMs: number,
+  started?: OperationStart,
 ): Promise<Result<VideoJudgement | undefined>> {
   if (!isVideoCheckOn(check)) {
     return ok(undefined);
   }
   const measured: Result<VideoMeasurement> = await measureVideo(tools, file, timeoutMs);
-  return measured.kind === "succeeded" ? ok(judgeVideo(measured.value, check)) : measured;
+  return measured.kind === "succeeded" ? ok(judgeVideo(measured.value, check, started)) : measured;
 }

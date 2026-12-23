@@ -6,6 +6,7 @@ import {
   ManagedProcess,
   type MovieLaunch,
   type Result,
+  type StoppedProcess,
   cappyError,
   err,
   gameArguments,
@@ -29,9 +30,10 @@ export interface GameSession {
   readonly process: ManagedProcess;
   /**
    * Disconnect, stop the game process tree, and close the listener. The game
-   * gets `graceMs` (default 2 s) to exit on its own before it is stopped.
+   * gets `graceMs` (default 2 s) to exit on its own before it is stopped. That
+   * includes a game whose launcher has already ended.
    */
-  close(graceMs?: number): Promise<ChildExit>;
+  close(graceMs?: number): Promise<StoppedProcess>;
 }
 
 export type LaunchOptions = {
@@ -121,7 +123,7 @@ export async function launchGame(options: LaunchOptions): Promise<Result<GameSes
       ...server.launchEnvironment(),
       ...(options.movie === undefined ? {} : { [FRAME_RATE_ENV]: String(options.movie.fps) }),
     };
-    game = ManagedProcess.start(executable, args.value, { cwd, env: gameEnvironment(config, env, launch) });
+    game = ManagedProcess.start(executable, args.value, { cwd, env: gameEnvironment(config, env, launch), mayLeaveChildren: true });
   } catch (cause) {
     await server.close();
     return err(
@@ -184,10 +186,10 @@ export async function launchGame(options: LaunchOptions): Promise<Result<GameSes
   return ok({
     connection,
     process: game,
-    async close(graceMs?: number): Promise<ChildExit> {
+    async close(graceMs?: number): Promise<StoppedProcess> {
       options.signal?.removeEventListener("abort", cancelOperations);
       connection.close();
-      const exit: ChildExit = await game.stop(graceMs);
+      const exit: StoppedProcess = await game.stop(graceMs);
       await server.close();
       return exit;
     },

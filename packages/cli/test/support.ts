@@ -102,6 +102,7 @@ if (input.includes("%08d")) {
  * two-second master with a moving picture and, per sound track, an audible
  * sound. Text in the master selects a failure: VIDEOBLACK is black throughout,
  * VIDEOFROZEN stands still for eight seconds, VIDEOSILENT has silent tracks,
+ * VIDEOLATE is black for its first one and a half seconds,
  * and VIDEOGARBAGE logs nothing the check can read.
  */
 const FAKE_FFMPEG_CHECK: string = String.raw`
@@ -116,6 +117,7 @@ if ((args[args.indexOf("-filter_complex") + 1] || "").includes("blackdetect")) {
     console.error("[Parsed_metadata_5 @ 0x1] lavfi.black_" + kind + "=" + frame / 30);
   };
   if (black) { edge(0, "start"); edge(frames, "end"); }
+  if (master.includes("VIDEOLATE")) { edge(0, "start"); edge(45, "end"); }
   edge(frames + 1, "start");
   if (black || frozen) {
     console.error("[Parsed_freezedetect_7 @ 0x2] lavfi.freezedetect.freeze_start: 0");
