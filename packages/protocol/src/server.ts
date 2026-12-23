@@ -153,6 +153,8 @@ export class AdapterServer {
           ),
         );
       }, timeoutMs);
+      // The listener keeps Cappy waiting. Once it has closed, nobody needs the timeout.
+      timer.unref();
       this.waiters.push((result: Result<AdapterConnection>): void => {
         clearTimeout(timer);
         resolve(result);
@@ -197,6 +199,7 @@ export class AdapterServer {
       return;
     }
     const timer: NodeJS.Timeout = setTimeout((): void => socket.terminate(), this.options.handshakeTimeoutMs ?? 10_000);
+    socket.once("close", (): void => clearTimeout(timer));
 
     socket.once("message", (data: RawData, isBinary: boolean): void => {
       clearTimeout(timer);

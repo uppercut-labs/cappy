@@ -285,6 +285,63 @@ describe("scenario flow", () => {
   });
 });
 
+describe("cancelling everything asked of the adapter", () => {
+  /** An adapter that completes the handshake and answers nothing after it. */
+  async function connectSilent(): Promise<{ connection: AdapterConnection; received: string[] }> {
+    const server = await listen();
+    const socket = new WebSocket(server.endpoint);
+    const received: string[] = [];
+    socket.on("message", (data) => received.push(data.toString()));
+    await new Promise((resolve) => socket.once("open", resolve));
+    const hello = { type: "hello", protocol: { min: 1, max: 1 }, token: server.token };
+    socket.send(
+      JSON.stringify({ ...hello, adapter: { name: "silent", version: "1.0.0" }, game: { id: "silent" }, capabilities: ["scenarios"] }),
+    );
+    const accepted = await server.accept(1_000);
+    if (accepted.kind === "failed") throw new Error(accepted.error.message);
+    return { connection: accepted.value, received };
+  }
+
+  const cancelled = { kind: "failed", error: { code: "OPERATION_CANCELLED", message: "enough" } };
+
+  it("settles an operation that is still being prepared, and tells the adapter", async () => {
+    const { connection, received } = await connectSilent();
+    const preparing = connection.prepareScenario("boss_intro", {}, { ...timing, readyTimeoutMs: 60_000 });
+    connection.cancel("enough");
+    expect(await preparing).toMatchObject(cancelled);
+    await expect.poll(() => received.some((text) => text.includes('"cancel"'))).toBe(true);
+  });
+
+  it("settles a request for the scenarios, and refuses every later request", async () => {
+    const { connection } = await connectSilent();
+    const listing = connection.listScenarios(60_000);
+    connection.cancel("enough");
+    expect(await listing).toMatchObject(cancelled);
+    expect(await connection.listScenarios(60_000)).toMatchObject(cancelled);
+    expect(await connection.prepareScenario("boss_intro", {}, timing)).toMatchObject(cancelled);
+    expect(await connection.startFreeform({ correlationId: "op_test", startTimeoutMs: 60_000 })).toMatchObject(cancelled);
+  });
+
+  it("says why a ready operation cannot start any more", async () => {
+    const server = await listen();
+    const ready = async (connection: AdapterConnection) => {
+      const prepared = await connection.prepareScenario("boss_intro", {}, timing);
+      if (prepared.kind === "failed") throw new Error(prepared.error.message);
+      return prepared.value;
+    };
+    const { connection } = await connect(server);
+    const operation = await ready(connection);
+    connection.cancel("enough");
+    expect(await operation.start(1_000)).toMatchObject(cancelled);
+
+    const second = await connect(await listen());
+    const abandoned = await ready(second.connection);
+    second.simulator.crash();
+    expect((await second.connection.disconnected).code).toBe("ADAPTER_DISCONNECTED");
+    expect(await abandoned.start(1_000)).toMatchObject({ kind: "failed", error: { code: "ADAPTER_DISCONNECTED" } });
+  });
+});
+
 describe("freeform and replay flows", () => {
   it("records a freeform session and replays it with the same timeline", async () => {
     const server = await listen();
