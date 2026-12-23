@@ -401,6 +401,27 @@ A game whose borderless window sits off-screen, on Apple silicon macOS with a di
 
 The movie recorder's new check has not run on Windows. Frame numbering measured there, above, shows that Godot's count of drawn frames keeps up with its count of frames.
 
+## 2.0.2 release candidate (2026-12-23)
+
+The npm tarball packed from this tree has SHA-256 `9999ec270c93717c5d2d765467821250b54aaa7f950181b8322507ffb2aad0c4`, on macOS and on Linux.
+
+| Host | Suite | Result |
+| --- | --- | --- |
+| Apple silicon macOS (Node.js 24.22.3, FFmpeg 9.1, Godot 4.7.2) | `CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 npm test`, and the package check | 765 passed, 12 skipped |
+| Linux x64 (Debian 12, Node.js 24.24.0, FFmpeg 5.1.9, Godot 4.7.2) | `CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 xvfb-run -a npm test`, and the package check | 762 passed, 15 skipped |
+
+On Windows 11 x64, the tarball's `cappy` made these captures:
+
+| Capture | Result |
+| --- | --- |
+| A Melee clip whose character is small on flat green in every frame, through the movie recorder. 2.0.0 fails it with `MOVIE_FRAMES_BLANK` | `succeeded`, 10 frames at 3840x2160, no blank warning, sound passed |
+| Ctrl+Break during a recording in the portable OBS | exit 130, `OPERATION_CANCELLED`, 7.4 seconds of video kept as the `master`, no game and no OBS left |
+| Ctrl+Break while the portable OBS starts, and while the game launches | exit 130, no game and no OBS left |
+| The Godot demo through OBS, and twice through Movie Maker | `succeeded`; the two movies are byte-identical |
+| An empty OBS scene, and a silent recording | refused with `VIDEO_BLACK` and `VIDEO_SILENT` |
+
+Closing a real terminal window on Windows has not been tried.
+
 ## Remaining limitations
 
 - The window recorder leaves its scratch folder, `captures/<capture-id>/.window/`, behind when Cappy itself is killed. `cappy clean` does not remove it, because its files were never registered. A kill before the first picture leaves no video there.
