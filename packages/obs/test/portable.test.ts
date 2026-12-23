@@ -312,6 +312,25 @@ describe.skipIf(process.platform === "win32")("running the portable OBS", () => 
     expect(await listHome()).toEqual(["1.2.3", "recordings"]);
   });
 
+  /** Windows ends Cappy 5 seconds after its console window was closed, and a loading OBS does not hear that it should close. */
+  it.each(["refuse", "hang"] as const)(
+    "ends one that cannot hear it well within 5 seconds of a cancel (early reads: %s)",
+    async (earlyReads) => {
+      await installed("serves");
+      const controller: AbortController = new AbortController();
+      const loading: string = JSON.stringify({ untilMs: 60_000, earlyReads });
+      const env: NodeJS.ProcessEnv = { ...process.env, FAKE_OBS_DEAF: "1", FAKE_OBS_LOADING: loading };
+      const starting = startPortableObs(host, { env, signal: controller.signal });
+      await expect.poll(async () => await launch().catch(() => undefined)).toBeDefined();
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      const cancelledAt: number = performance.now();
+      controller.abort();
+      expect(await starting).toMatchObject({ kind: "failed", error: { code: "OPERATION_CANCELLED" } });
+      expect(performance.now() - cancelledAt).toBeLessThan(2_000);
+      expect(await listHome()).toEqual(["1.2.3", "recordings"]);
+    },
+  );
+
   it("starts nothing once it has been cancelled", async () => {
     await installed("serves");
     expect(await startPortableObs(host, { env: process.env, signal: AbortSignal.abort() })).toMatchObject({
