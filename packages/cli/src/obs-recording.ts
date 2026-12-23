@@ -119,6 +119,7 @@ export class ObsCaptureRecording implements CaptureRecording {
       this.obs.obsVersion,
       setup.workspace,
       progress.directory,
+      this.timeoutMs,
     );
     if (published.kind === "failed") {
       return published;

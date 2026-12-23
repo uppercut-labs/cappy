@@ -1,5 +1,5 @@
 import type { Stats } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
+import { open, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import {
@@ -11,6 +11,7 @@ import {
   type WindowTarget,
   cappyError,
   err,
+  errorCode,
   ok,
 } from "@uppercut-labs/cappy-internal-core";
 import { z } from "zod";
@@ -719,31 +720,78 @@ async function newestRecording(directory: string, requestedAt: Date): Promise<st
 }
 
 /**
+ * libuv's `UV_FS_O_EXLOCK`, which Node passes on without naming it: open a
+ * file on Windows without sharing it.
+ */
+const OPEN_UNSHARED: number = 0x10000000;
+
+/** Whether any program has a file open. Only Windows can say. */
+async function isOpenSomewhere(file: string): Promise<boolean | undefined> {
+  if (process.platform !== "win32") {
+    return undefined;
+  }
+  try {
+    await (await open(file, OPEN_UNSHARED)).close();
+    return false;
+  } catch (cause) {
+    return errorCode(cause) === "EBUSY" ? true : undefined;
+  }
+}
+
+type VerifyOptions = {
+  /** How long OBS gets to finish the file. */
+  readonly timeoutMs?: number;
+  readonly settleMs?: number;
+};
+
+/**
  * Verify the master OBS wrote: an absolute path to a regular, non-empty file
- * written during this recording whose size has stopped changing.
+ * written during this recording that OBS has finished.
+ *
+ * OBS reports a lossless recording as stopped, by event and by status, before
+ * it has written the end of the file and closed it. On Windows the file is
+ * finished once nobody has it open. Elsewhere, and for a file that another
+ * program keeps open, it is finished once its size has stopped changing.
  */
 export async function verifyMaster(
   outputPath: string,
   recordingStartedAt: Date,
-  options: { settleMs?: number } = {},
+  options: VerifyOptions = {},
 ): Promise<Result<VerifiedMaster>> {
   if (!path.isAbsolute(outputPath)) {
     return err(recordError("MASTER_INVALID", "OBS reported a relative recording path", { path: outputPath }));
   }
-  const first: Stats | undefined = await stat(outputPath).catch((): undefined => undefined);
-  if (first === undefined) {
-    return err(recordError("MASTER_MISSING", `the recording OBS reported does not exist: ${outputPath}`, { path: outputPath }));
+  const deadline: number = performance.now() + (options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
+  let previousBytes: number | undefined;
+  for (;;) {
+    // Before the size is read, so that a file nobody has open is measured whole.
+    const isOpen: boolean | undefined = await isOpenSomewhere(outputPath);
+    const written: Stats | undefined = await stat(outputPath).catch((): undefined => undefined);
+    if (written === undefined) {
+      return err(recordError("MASTER_MISSING", `the recording OBS reported does not exist: ${outputPath}`, { path: outputPath }));
+    }
+    const bytes: number = written.size;
+    const isTimeUp: boolean = performance.now() >= deadline;
+    const hasSettled: boolean = bytes === previousBytes && (isOpen === undefined || isTimeUp);
+    if (isOpen === false || hasSettled || !written.isFile()) {
+      return finishedMaster(outputPath, written, recordingStartedAt);
+    }
+    if (isTimeUp) {
+      return err(recordError("MASTER_INVALID", "the recording is still being written", { path: outputPath }));
+    }
+    previousBytes = bytes;
+    await delay(options.settleMs ?? 200);
   }
-  if (!first.isFile() || first.size === 0) {
-    return err(recordError("MASTER_INVALID", "the recording OBS reported is empty or not a file", { path: outputPath, bytes: first.size }));
+}
+
+function finishedMaster(outputPath: string, written: Stats, recordingStartedAt: Date): Result<VerifiedMaster> {
+  if (!written.isFile() || written.size === 0) {
+    return err(
+      recordError("MASTER_INVALID", "the recording OBS reported is empty or not a file", { path: outputPath, bytes: written.size }),
+    );
   }
-  if (first.mtimeMs < recordingStartedAt.getTime() - TIMESTAMP_SLACK_MS) {
+  if (written.mtimeMs < recordingStartedAt.getTime() - TIMESTAMP_SLACK_MS) {
     return err(recordError("MASTER_INVALID", "the recording OBS reported predates this capture", { path: outputPath }));
   }
-  await new Promise((resolve: (value: unknown) => void): NodeJS.Timeout => setTimeout(resolve, options.settleMs ?? 200));
-  const second: Stats | undefined = await stat(outputPath).catch((): undefined => undefined);
-  if (second?.size !== first.size) {
-    return err(recordError("MASTER_INVALID", "the recording is still being written", { path: outputPath }));
-  }
-  return ok({ path: outputPath, bytes: second.size });
+  return ok({ path: outputPath, bytes: written.size });
 }

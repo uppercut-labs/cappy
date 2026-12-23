@@ -179,7 +179,8 @@ async function startRecorder(
 
 /**
  * Verify the master OBS wrote and move it into the managed workspace as
- * `<directory>/master<ext>`, registered with size and hash.
+ * `<directory>/master<ext>`, registered with size and hash. OBS gets
+ * `timeoutMs` to finish the file.
  */
 export async function publishMaster(
   outputPath: string,
@@ -187,8 +188,9 @@ export async function publishMaster(
   obsVersion: string,
   workspace: ManagedWorkspace,
   directory: string,
+  timeoutMs: number,
 ): Promise<Result<Artifact>> {
-  const verified: Result<VerifiedMaster> = await verifyMaster(outputPath, started.requestedAt);
+  const verified: Result<VerifiedMaster> = await verifyMaster(outputPath, started.requestedAt, { timeoutMs });
   if (verified.kind === "failed") {
     return verified;
   }
@@ -243,7 +245,7 @@ export async function endPartialRecording(
     }
     case "stopped": {
       const started: Pick<RecordingStarted, "requestedAt"> = { requestedAt: left.requestedAt };
-      const published: Result<Artifact> = await publishMaster(left.path, started, recorder.obsVersion, workspace, directory);
+      const published: Result<Artifact> = await publishMaster(left.path, started, recorder.obsVersion, workspace, directory, timeoutMs);
       return published.kind === "succeeded"
         ? { master: published.value, warnings }
         : { warnings: [...warnings, `the partial recording at ${left.path} was not kept: ${published.error.message}`] };
@@ -265,5 +267,5 @@ export async function collectMaster(
   if (stopped.kind === "failed") {
     return stopped;
   }
-  return publishMaster(stopped.value, started, recorder.obsVersion, workspace, directory);
+  return publishMaster(stopped.value, started, recorder.obsVersion, workspace, directory, timeoutMs);
 }
