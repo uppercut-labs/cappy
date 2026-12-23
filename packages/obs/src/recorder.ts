@@ -1,3 +1,4 @@
+import type { Stats } from "node:fs";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
@@ -13,7 +14,7 @@ import {
   ok,
 } from "@uppercut-labs/cappy-internal-core";
 import { z } from "zod";
-import { OBS_EVENTS_OUTPUTS, ObsClient } from "./client.js";
+import { OBS_EVENTS_OUTPUTS, ObsClient, type ObsEvent } from "./client.js";
 import { type PictureKind, SAMPLE_FORMAT, SAMPLE_SIZE, classifyPicture } from "./picture.js";
 import type { PortableObs } from "./portable.js";
 import { type ObsAddress, resolveObsPassword } from "./probe.js";
@@ -27,6 +28,7 @@ import {
   pointAtWindow,
   setMuted,
 } from "./scene.js";
+import { recordStatusReplySchema, sceneListReplySchema, sceneNames, stopRecordReplySchema, versionReplySchema } from "./replies.js";
 import { type ObsWindow, describeTarget } from "./window.js";
 
 /**
@@ -34,7 +36,7 @@ import { type ObsWindow, describeTarget } from "./window.js";
  * here creates, deletes, or edits scenes, sources, profiles, or settings
  * (ADR-011).
  */
-export const ALLOWED_OBS_REQUESTS = new Set([
+export const ALLOWED_OBS_REQUESTS: Set<string> = new Set([
   "GetVersion",
   "GetSceneList",
   "GetRecordStatus",
@@ -68,8 +70,8 @@ export const MANAGED_OBS_REQUESTS: ReadonlySet<string> = new Set([
 /** What sampling the live picture adds. */
 export const PICTURE_OBS_REQUESTS: ReadonlySet<string> = new Set(["GetSourceScreenshot"]);
 
-const OPERATION = "obs.record";
-const POLL_MS = 50;
+const OPERATION: string = "obs.record";
+const POLL_MS: number = 50;
 const WINDOW_POLL_MS: number = 250;
 const PICTURE_POLL_MS: number = 250;
 /** How long a window found before recording gets to show a picture, so the master does not open on black. */
@@ -97,17 +99,17 @@ function recordError(
   return cappyError(code, message, OPERATION, details === undefined ? {} : { details });
 }
 
-export interface RecordingStarted {
+export type RecordingStarted = {
   /** Wall-clock time Cappy asked OBS to start; the master must be newer. */
   readonly requestedAt: Date;
   /** Wall-clock time OBS confirmed the output active. */
   readonly confirmedAt: Date;
-}
+};
 
-export interface VerifiedMaster {
+export type VerifiedMaster = {
   readonly path: string;
   readonly bytes: number;
-}
+};
 
 export type PrepareOptions = {
   readonly switchScene: boolean;
@@ -133,8 +135,13 @@ type CapturePicture = {
 
 export type RecorderCheck = { readonly name: string; readonly passed: boolean; readonly detail?: string };
 
+/** Where StopRecord says OBS wrote the recording. */
+function stopReplyPath(reply: unknown): string | undefined {
+  return stopRecordReplySchema.parse(reply).outputPath;
+}
+
 function delay(ms: number): Promise<void> {
-  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+  return new Promise<void>((resolve: () => void): NodeJS.Timeout => setTimeout(resolve, ms));
 }
 
 /**
@@ -144,7 +151,7 @@ function delay(ms: number): Promise<void> {
  */
 export class ObsRecorder {
   /** Set once this recorder started a recording that it has not stopped. */
-  private owned = false;
+  private owned: boolean = false;
   private lastOutputPath: string | undefined;
   /** Requests this capture's options allow. */
   private allowed: ReadonlySet<string> = ALLOWED_OBS_REQUESTS;
@@ -158,7 +165,7 @@ export class ObsRecorder {
   private watching: boolean = false;
   private watch: Promise<void> = Promise.resolve();
   /** What a managed capture changed in OBS for its duration, to put back afterwards. */
-  private readonly mutedInputs = new Set<string>();
+  private readonly mutedInputs: Set<string> = new Set();
   private switchedFrom: { readonly previous: string; readonly scene: string } | undefined;
   private readonly problems: string[] = [];
   private readonly reportFailure: (error: CappyError) => void;
@@ -173,13 +180,13 @@ export class ObsRecorder {
     private readonly portable: PortableObs | undefined,
   ) {
     let report: (error: CappyError) => void = (): void => undefined;
-    this.failed = new Promise<CappyError>((resolve) => {
+    this.failed = new Promise<CappyError>((resolve: (error: CappyError) => void): void => {
       report = resolve;
     });
     this.reportFailure = report;
     // `disconnected` never rejects.
     void client.disconnected.then(report);
-    client.onEvent((event) => {
+    client.onEvent((event: ObsEvent): void => {
       if (event.eventType === "RecordStateChanged" && typeof event.eventData?.["outputPath"] === "string") {
         this.lastOutputPath = event.eventData["outputPath"];
       }
@@ -194,12 +201,12 @@ export class ObsRecorder {
     obs: ObsAddress,
     options: { env: NodeJS.ProcessEnv; timeoutMs: number; portable?: PortableObs },
   ): Promise<Result<ObsRecorder>> {
-    const { portable } = options;
+    const { portable }: { readonly portable?: PortableObs } = options;
     const password: Result<string | undefined> = portable === undefined ? resolveObsPassword(obs, options.env) : ok(portable.password);
     if (!password.ok) {
       return password;
     }
-    const connected = await ObsClient.connect({
+    const connected: Result<ObsClient> = await ObsClient.connect({
       url: portable?.url ?? obs.url,
       timeoutMs: options.timeoutMs,
       eventSubscriptions: OBS_EVENTS_OUTPUTS,
@@ -208,21 +215,18 @@ export class ObsRecorder {
     if (!connected.ok) {
       return connected;
     }
-    const version = await connected.value.request<{ obsVersion?: string; obsWebSocketVersion?: string; platform?: unknown }>(
-      "GetVersion",
-      undefined,
-      options.timeoutMs,
-    );
+    const version: Result<unknown> = await connected.value.request("GetVersion", undefined, options.timeoutMs);
     if (!version.ok) {
       connected.value.close();
       return version;
     }
+    const versions: z.output<typeof versionReplySchema> = versionReplySchema.parse(version.value);
     return ok(
       new ObsRecorder(
         connected.value,
-        version.value.obsVersion ?? "unknown",
-        version.value.obsWebSocketVersion ?? connected.value.obsWebSocketVersion,
-        typeof version.value.platform === "string" ? version.value.platform : "unknown",
+        versions.obsVersion ?? "unknown",
+        versions.obsWebSocketVersion ?? connected.value.obsWebSocketVersion,
+        versions.platform ?? "unknown",
         portable,
       ),
     );
@@ -248,7 +252,7 @@ export class ObsRecorder {
             passed: this.window !== undefined,
             detail: this.window === undefined ? describeTarget(followed.target) : this.window.spec,
           };
-    return [windowCheck, this.pictureCheck].filter((check): check is RecorderCheck => check !== undefined);
+    return [windowCheck, this.pictureCheck].filter((check: RecorderCheck | undefined): check is RecorderCheck => check !== undefined);
   }
 
   /** Problems that did not stop the recording, each returned once. */
@@ -263,7 +267,7 @@ export class ObsRecorder {
    * its inputs, switches to the scene, and switches back when it closes.
    */
   async prepare(scene: string | undefined, options: PrepareOptions): Promise<Result<{ scene?: string }>> {
-    const { recorder } = options;
+    const { recorder }: PrepareOptions = options;
     const target: WindowTarget | undefined = recorder?.window;
     const managed: boolean = recorder?.managed === true;
     const blackAfterMs: number | undefined = recorder?.blackAfterMs ?? (target === undefined ? undefined : DEFAULT_BLACK_AFTER_MS);
@@ -281,26 +285,23 @@ export class ObsRecorder {
       );
     }
     const wanted: string | undefined = managed ? (scene ?? DEFAULT_MANAGED_SCENE) : scene;
-    const scenes = await this.request<{ scenes?: { sceneName: string }[]; currentProgramSceneName?: string }>(
-      "GetSceneList",
-      undefined,
-      options.timeoutMs,
-    );
+    const scenes: Result<unknown> = await this.request("GetSceneList", undefined, options.timeoutMs);
     if (!scenes.ok) {
       return scenes;
     }
-    const available = (scenes.value.scenes ?? []).map((entry) => entry.sceneName);
+    const list: z.output<typeof sceneListReplySchema> = sceneListReplySchema.parse(scenes.value);
+    const available: string[] = sceneNames(list);
     if (!managed && wanted !== undefined && !available.includes(wanted)) {
       return err(recordError("OBS_SCENE_MISSING", `OBS has no scene named "${wanted}"`, { scene: wanted, available }));
     }
-    const status = await this.request<{ outputActive?: boolean }>("GetRecordStatus", undefined, options.timeoutMs);
+    const status: Result<unknown> = await this.request("GetRecordStatus", undefined, options.timeoutMs);
     if (!status.ok) {
       return status;
     }
-    if (status.value.outputActive === true) {
+    if (recordStatusReplySchema.parse(status.value).outputActive === true) {
       return err(recordError("OBS_ALREADY_RECORDING", "OBS is already recording; Cappy will not take over a recording it did not start"));
     }
-    const previous: string | undefined = scenes.value.currentProgramSceneName;
+    const previous: string | undefined = list.currentProgramSceneName;
     const current: string | undefined = wanted ?? previous;
     let inputs: readonly WindowInput[] = [];
     if (target !== undefined && current !== undefined) {
@@ -320,7 +321,7 @@ export class ObsRecorder {
     }
     const switches: boolean = wanted !== undefined && (managed || options.switchScene) && previous !== wanted;
     if (switches) {
-      const switched = await this.request("SetCurrentProgramScene", { sceneName: wanted }, options.timeoutMs);
+      const switched: Result<unknown> = await this.request("SetCurrentProgramScene", { sceneName: wanted }, options.timeoutMs);
       if (!switched.ok) {
         return switched;
       }
@@ -350,8 +351,8 @@ export class ObsRecorder {
       return readied;
     }
     this.lastOutputPath = undefined;
-    const requestedAt = new Date();
-    const started = await this.request("StartRecord", undefined, timeoutMs);
+    const requestedAt: Date = new Date();
+    const started: Result<unknown> = await this.request("StartRecord", undefined, timeoutMs);
     if (!started.ok) {
       return err(
         recordError("OBS_START_FAILED", `OBS refused to start recording: ${started.error.message}`, { cause: started.error.code }),
@@ -359,7 +360,7 @@ export class ObsRecorder {
     }
     // From here the recording may be running; make sure stop() attempts cleanup.
     this.owned = true;
-    const active = await this.waitForActive(true, timeoutMs);
+    const active: Result<true> = await this.waitForActive(true, timeoutMs);
     if (!active.ok) {
       return err(recordError("OBS_START_FAILED", `OBS did not confirm recording within ${timeoutMs} ms`, { cause: active.error.code }));
     }
@@ -384,11 +385,11 @@ export class ObsRecorder {
   /** Stop recording, wait until OBS reports the output inactive, and return the master path. */
   async stop(timeoutMs: number): Promise<Result<string>> {
     this.watching = false;
-    const stopped = await this.request<{ outputPath?: string }>("StopRecord", undefined, timeoutMs);
+    const stopped: Result<unknown> = await this.request("StopRecord", undefined, timeoutMs);
     if (!stopped.ok) {
       return err(recordError("OBS_STOP_FAILED", `OBS refused to stop recording: ${stopped.error.message}`, { cause: stopped.error.code }));
     }
-    const inactive = await this.waitForActive(false, timeoutMs);
+    const inactive: Result<true> = await this.waitForActive(false, timeoutMs);
     if (!inactive.ok) {
       return err(
         recordError("OBS_STOP_FAILED", `OBS did not confirm the recording stopped within ${timeoutMs} ms`, { cause: inactive.error.code }),
@@ -396,7 +397,7 @@ export class ObsRecorder {
     }
     this.owned = false;
     await this.restoreSound();
-    const outputPath = stopped.value.outputPath ?? this.lastOutputPath;
+    const outputPath: string | undefined = stopReplyPath(stopped.value) ?? this.lastOutputPath;
     if (outputPath === undefined || outputPath === "") {
       return err(recordError("MASTER_MISSING", "OBS did not report where it wrote the recording"));
     }
@@ -438,7 +439,7 @@ export class ObsRecorder {
 
   /** Get the picture and sound ready before recording starts. */
   private async readyPicture(): Promise<Result<void>> {
-    const { picture } = this;
+    const picture: CapturePicture | undefined = this.picture;
     if (picture?.followed !== undefined) {
       const looked: Result<boolean> = await this.lookForWindow(picture.followed, picture.timeoutMs);
       if (!looked.ok) {
@@ -481,7 +482,7 @@ export class ObsRecorder {
 
   /** Follow the window, then check the first seconds of its picture. Reports through `failed` and never rejects. */
   private async watchPicture(): Promise<void> {
-    const { picture } = this;
+    const picture: CapturePicture | undefined = this.picture;
     if (picture === undefined) {
       return;
     }
@@ -523,7 +524,7 @@ export class ObsRecorder {
     if (picture.sampled === undefined) {
       return;
     }
-    const { scene, blackAfterMs } = picture.sampled;
+    const { scene, blackAfterMs }: NonNullable<CapturePicture["sampled"]> = picture.sampled;
     let blackSince: number | undefined;
     let failures: number = 0;
     while (this.watching) {
@@ -593,26 +594,30 @@ export class ObsRecorder {
     }
     this.switchedFrom = undefined;
     const request: ObsRequester = this.requester(this.picture?.timeoutMs);
-    const live = await request("GetSceneList", undefined, z.object({ currentProgramSceneName: z.string().nullish() }));
+    const live: Result<{ currentProgramSceneName?: string | null | undefined }> = await request(
+      "GetSceneList",
+      undefined,
+      z.object({ currentProgramSceneName: z.string().nullish() }),
+    );
     if (live.ok && live.value.currentProgramSceneName === switched.scene) {
       await request("SetCurrentProgramScene", { sceneName: switched.previous }, z.object({}));
     }
   }
 
   private async waitForActive(active: boolean, timeoutMs: number): Promise<Result<true>> {
-    const deadline = Date.now() + timeoutMs;
+    const deadline: number = Date.now() + timeoutMs;
     for (;;) {
-      const status = await this.request<{ outputActive?: boolean }>("GetRecordStatus", undefined, Math.max(1, deadline - Date.now()));
+      const status: Result<unknown> = await this.request("GetRecordStatus", undefined, Math.max(1, deadline - Date.now()));
       if (!status.ok) {
         return status;
       }
-      if (status.value.outputActive === active) {
+      if (recordStatusReplySchema.parse(status.value).outputActive === active) {
         return ok(true);
       }
       if (Date.now() + POLL_MS > deadline) {
         return err(recordError(active ? "OBS_START_FAILED" : "OBS_STOP_FAILED", "timed out waiting for OBS output state"));
       }
-      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+      await new Promise((resolve: (value: unknown) => void): NodeJS.Timeout => setTimeout(resolve, POLL_MS));
     }
   }
 
@@ -623,11 +628,11 @@ export class ObsRecorder {
       data: Readonly<Record<string, unknown>> | undefined,
       schema: z.ZodType<T>,
     ): Promise<Result<T>> => {
-      const reply: Result<Record<string, unknown>> = await this.request(requestType, data, timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
+      const reply: Result<unknown> = await this.request(requestType, data, timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
       if (!reply.ok) {
         return reply;
       }
-      const parsed = schema.safeParse(reply.value);
+      const parsed: z.ZodSafeParseResult<T> = schema.safeParse(reply.value);
       return parsed.success
         ? ok(parsed.data)
         : err(
@@ -641,15 +646,11 @@ export class ObsRecorder {
     };
   }
 
-  private request<T extends Record<string, unknown>>(
-    requestType: string,
-    data: Readonly<Record<string, unknown>> | undefined,
-    timeoutMs: number,
-  ): Promise<Result<T>> {
+  private request(requestType: string, data: Readonly<Record<string, unknown>> | undefined, timeoutMs: number): Promise<Result<unknown>> {
     if (!this.allowed.has(requestType)) {
       throw new Error(`OBS request ${requestType} is not allowed`);
     }
-    return this.client.request<T>(requestType, data, timeoutMs);
+    return this.client.request(requestType, data, timeoutMs);
   }
 }
 
@@ -665,7 +666,7 @@ export async function verifyMaster(
   if (!path.isAbsolute(outputPath)) {
     return err(recordError("MASTER_INVALID", "OBS reported a relative recording path", { path: outputPath }));
   }
-  const first = await stat(outputPath).catch(() => undefined);
+  const first: Stats | undefined = await stat(outputPath).catch((): undefined => undefined);
   if (first === undefined) {
     return err(recordError("MASTER_MISSING", `the recording OBS reported does not exist: ${outputPath}`, { path: outputPath }));
   }
@@ -676,8 +677,8 @@ export async function verifyMaster(
   if (first.mtimeMs < recordingStartedAt.getTime() - 2_000) {
     return err(recordError("MASTER_INVALID", "the recording OBS reported predates this capture", { path: outputPath }));
   }
-  await new Promise((resolve) => setTimeout(resolve, options.settleMs ?? 200));
-  const second = await stat(outputPath).catch(() => undefined);
+  await new Promise((resolve: (value: unknown) => void): NodeJS.Timeout => setTimeout(resolve, options.settleMs ?? 200));
+  const second: Stats | undefined = await stat(outputPath).catch((): undefined => undefined);
   if (second?.size !== first.size) {
     return err(recordError("MASTER_INVALID", "the recording is still being written", { path: outputPath }));
   }

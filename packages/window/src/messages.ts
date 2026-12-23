@@ -13,6 +13,7 @@ export const checkSchema = z.object({
   protocolVersion: z.literal(HELPER_PROTOCOL_VERSION),
   screenRecording: z.boolean(),
 });
+export type CheckMessage = z.output<typeof checkSchema>;
 
 const startedSchema = z.object({
   kind: z.literal("started"),

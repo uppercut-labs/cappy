@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Stats } from "node:fs";
 import { stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -6,6 +7,7 @@ import {
   type CappyError,
   type DerivativeSpec,
   type Result,
+  type RunResult,
   type TimelineEvent,
   X264_PRESETS,
   cappyError,
@@ -13,16 +15,18 @@ import {
   ok,
   runProcess,
 } from "@uppercut-labs/cappy-internal-core";
-import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
 import { z } from "zod";
 import {
   type DerivativeTime,
   type EventAnchor,
   derivativeTimeSchema,
   describeAnchor,
+  eventAnchorSchema,
   findAnchorEvent,
   findAnchorEvents,
 } from "./anchors.js";
+import { isRecord } from "./guards.js";
 import { type MediaInfo, probeMedia } from "./probe.js";
 
 const encode = {
@@ -44,19 +48,19 @@ const OPTION_SCHEMAS = {
       /** Seconds from the start of the master, or an event anchor. */
       end: derivativeTimeSchema.optional(),
     })
-    .refine((options) => (options.duration === undefined) !== (options.end === undefined), {
+    .refine((options): boolean => (options.duration === undefined) !== (options.end === undefined), {
       message: "set exactly one of duration or end",
       path: ["duration"],
     })
-    .refine((options) => typeof options.start !== "number" || typeof options.end !== "number" || options.end > options.start, {
+    .refine((options): boolean => typeof options.start !== "number" || typeof options.end !== "number" || options.end > options.start, {
       message: "must be after start",
       path: ["end"],
     })
-    .refine((options) => typeof options.end !== "object" || options.end.occurrence !== "every", {
+    .refine((options): boolean => typeof options.end !== "object" || options.end.occurrence !== "every", {
       message: 'occurrence "every" is allowed only on start; each clip ends at the first qualifying event after its own start',
       path: ["end"],
     })
-    .refine((options) => !isEvery(options.start) || typeof options.end !== "number", {
+    .refine((options): boolean => !isEvery(options.start) || typeof options.end !== "number", {
       message: 'a clip with occurrence "every" needs an end anchor or a duration, not a fixed end time',
       path: ["end"],
     }),
@@ -70,15 +74,15 @@ const MEDIA_TYPES = { mp4: "video/mp4", clip: "video/mp4", thumbnail: "image/jpe
 type Options<K extends keyof typeof OPTION_SCHEMAS> = z.output<(typeof OPTION_SCHEMAS)[K]>;
 
 /** At most this many outputs come from one `occurrence: "every"` derivative. */
-export const MAX_EVERY_OUTPUTS = 100;
+export const MAX_EVERY_OUTPUTS = 100 as const;
 
 function isEvery(time: unknown): boolean {
-  return typeof time === "object" && time !== null && (time as { occurrence?: unknown }).occurrence === "every";
+  return isRecord(time) && time["occurrence"] === "every";
 }
 
 /** The anchored time an `occurrence: "every"` derivative repeats over, if it has one. */
 function everyKey(derivative: DerivativeSpec): "start" | "at" | undefined {
-  const options = derivative.options as Record<string, unknown>;
+  const options: Readonly<Record<string, unknown>> = derivative.options;
   if (derivative.kind === "clip" && isEvery(options["start"])) {
     return "start";
   }
@@ -99,8 +103,8 @@ export function validateDerivatives(derivatives: readonly DerivativeSpec[]): Res
       }
     }
     if (everyKey(derivative) !== undefined) {
-      const generated = new RegExp(`^${derivative.role.replace(/[-]/g, "\\-")}-[0-9]+$`);
-      for (const other of derivatives.filter((entry) => entry !== derivative && generated.test(entry.role))) {
+      const generated: RegExp = new RegExp(`^${derivative.role.replace(/[-]/g, "\\-")}-[0-9]+$`);
+      for (const other of derivatives.filter((entry: DerivativeSpec): boolean => entry !== derivative && generated.test(entry.role))) {
         problems.push(`${other.role}: collides with the outputs of "${derivative.role}", which uses occurrence "every"`);
       }
     }
@@ -124,52 +128,59 @@ export function expandDerivative(
   derivative: DerivativeSpec,
   context: TimingContext,
 ): Result<{ derivatives: DerivativeSpec[]; warnings: string[] }> {
-  const key = everyKey(derivative);
+  const key: "start" | "at" | undefined = everyKey(derivative);
   if (key === undefined) {
     return ok({ derivatives: [derivative], warnings: [] });
   }
-  const options = derivative.options as Record<string, unknown>;
-  const anchor = eventAnchorOf(options[key]);
-  const matches = findAnchorEvents(context.timeline, anchor);
+  const options: Readonly<Record<string, unknown>> = derivative.options;
+  const written: unknown = options[key];
+  const anchor: EventAnchor = eventAnchorOf(written);
+  const matches: readonly TimelineEvent[] = findAnchorEvents(context.timeline, anchor);
   if (matches.length === 0) {
     return err(anchorError(derivative, key, anchor));
   }
-  const count = Math.min(matches.length, MAX_EVERY_OUTPUTS);
-  const warnings =
+  const count: number = Math.min(matches.length, MAX_EVERY_OUTPUTS);
+  const warnings: string[] =
     matches.length > MAX_EVERY_OUTPUTS
       ? [
           `derivative "${derivative.role}" matched ${matches.length} events; only the first ${MAX_EVERY_OUTPUTS} were produced (${matches.length - MAX_EVERY_OUTPUTS} skipped)`,
         ]
       : [];
-  const derivatives = Array.from({ length: count }, (_, index) => ({
+  const derivatives: DerivativeSpec[] = Array.from({ length: count }, (_: unknown, index: number): DerivativeSpec => ({
     ...derivative,
     role: `${derivative.role}-${index + 1}`,
-    options: { ...options, [key]: { ...(options[key] as object), occurrence: index + 1 } },
+    options: { ...options, [key]: { ...(isRecord(written) ? written : {}), occurrence: index + 1 } },
   }));
   return ok({ derivatives, warnings });
 }
 
+/**
+ * A preset's anchor with its defaults filled in. The keys keep the order the
+ * preset wrote them in, which is the order an unresolved anchor is reported in.
+ */
 function eventAnchorOf(value: unknown): EventAnchor {
-  const anchor = value as Partial<EventAnchor> & { event: string };
-  return { offset: 0, occurrence: 1, ...anchor } as EventAnchor;
+  const parsed: EventAnchor = eventAnchorSchema.parse(value);
+  return Object.assign({ offset: 0, occurrence: 1 }, isRecord(value) ? value : {}, parsed);
 }
 
 /** Where on the master a derivative comes from, once any anchors are resolved. */
-export interface ResolvedTiming {
+export type ResolvedTiming = {
   /** A clip's window, in milliseconds from the start of the master. */
   readonly window?: { readonly startMs: number; readonly endMs: number; readonly startEventId?: string; readonly endEventId?: string };
   /** A still's or thumbnail's frame time, in milliseconds from the start of the master. */
   readonly at?: { readonly ms: number; readonly eventId?: string };
   readonly warnings: readonly string[];
-}
+};
 
-export interface TimingContext {
+export type TimingContext = {
   /** The capture's timeline on the master clock. */
   readonly timeline: readonly TimelineEvent[];
   readonly masterDurationMs?: number;
-}
+};
 
-const round = (ms: number): number => Math.round(ms * 1000) / 1000;
+function round(ms: number): number {
+  return Math.round(ms * 1000) / 1000;
+}
 
 /** FFmpeg's seconds for a millisecond time, to the microsecond and without float noise. */
 function seconds(ms: number): string {
@@ -177,7 +188,7 @@ function seconds(ms: number): string {
 }
 
 /** How far before a frame time FFmpeg starts reading, to find the frame at or before it. */
-export const FRAME_LOOKBEHIND_MS = 1000;
+export const FRAME_LOOKBEHIND_MS = 1000 as const;
 
 /**
  * Input options that read the stretch of video ending at `ms`. With the
@@ -187,7 +198,7 @@ export const FRAME_LOOKBEHIND_MS = 1000;
  * reported duration, which recorders commonly leave a frame or two apart.
  */
 export function frameAtOrBefore(ms: number): string[] {
-  const start = Math.max(0, ms - FRAME_LOOKBEHIND_MS);
+  const start: number = Math.max(0, ms - FRAME_LOOKBEHIND_MS);
   return ["-ss", seconds(start), "-t", seconds(ms - start + 1)];
 }
 
@@ -200,17 +211,25 @@ function anchorError(derivative: DerivativeSpec, which: string, anchor: EventAnc
   );
 }
 
+/** One end of a derivative's span. An event anchor also reports the event it resolved to. */
+type ResolvedTime = {
+  readonly ms: number;
+  readonly eventId?: string;
+  /** The event's own time, before the anchor's offset. */
+  readonly anchorMs?: number;
+};
+
 /**
  * Resolve a derivative's times against the capture's timeline (SPEC 13).
  * Anchored times that fall outside the master are clamped with a warning;
  * times given only in seconds behave exactly as written.
  */
 export function resolveTiming(derivative: DerivativeSpec, context: TimingContext): Result<ResolvedTiming> {
-  const at = (time: DerivativeTime, which: string, notBeforeMs = 0): Result<{ ms: number; eventId?: string; anchorMs?: number }> => {
+  const at = (time: DerivativeTime, which: string, notBeforeMs: number = 0): Result<ResolvedTime> => {
     if (typeof time === "number") {
       return ok({ ms: time * 1000 });
     }
-    const event = findAnchorEvent(context.timeline, time, notBeforeMs);
+    const event: TimelineEvent | undefined = findAnchorEvent(context.timeline, time, notBeforeMs);
     return event === undefined
       ? err(anchorError(derivative, which, time))
       : ok({ ms: event.t + time.offset * 1000, eventId: event.id, anchorMs: event.t });
@@ -219,12 +238,12 @@ export function resolveTiming(derivative: DerivativeSpec, context: TimingContext
     case "mp4":
       return ok({ warnings: [] });
     case "clip": {
-      const options = OPTION_SCHEMAS.clip.parse(derivative.options);
-      const start = at(options.start, "start");
+      const options: Options<"clip"> = OPTION_SCHEMAS.clip.parse(derivative.options);
+      const start: Result<ResolvedTime> = at(options.start, "start");
       if (!start.ok) {
         return start;
       }
-      let end: Result<{ ms: number; eventId?: string }>;
+      let end: Result<ResolvedTime>;
       if (options.end === undefined) {
         end = ok({ ms: start.value.ms + (options.duration ?? 0) * 1000 });
       } else {
@@ -233,13 +252,13 @@ export function resolveTiming(derivative: DerivativeSpec, context: TimingContext
       if (!end.ok) {
         return end;
       }
-      const anchored = typeof options.start !== "number" || (options.end !== undefined && typeof options.end !== "number");
-      let startMs = round(start.value.ms);
-      let endMs = round(end.value.ms);
+      const anchored: boolean = typeof options.start !== "number" || (options.end !== undefined && typeof options.end !== "number");
+      let startMs: number = round(start.value.ms);
+      let endMs: number = round(end.value.ms);
       const warnings: string[] = [];
       if (anchored) {
-        const clampedStart = Math.max(0, startMs);
-        const clampedEnd = context.masterDurationMs === undefined ? endMs : Math.min(context.masterDurationMs, endMs);
+        const clampedStart: number = Math.max(0, startMs);
+        const clampedEnd: number = context.masterDurationMs === undefined ? endMs : Math.min(context.masterDurationMs, endMs);
         if (clampedStart !== startMs || clampedEnd !== endMs) {
           warnings.push(
             `clip "${derivative.role}" window ${startMs}-${endMs} ms was clamped to the master (${clampedStart}-${clampedEnd} ms)`,
@@ -272,16 +291,16 @@ export function resolveTiming(derivative: DerivativeSpec, context: TimingContext
     }
     case "thumbnail":
     case "still": {
-      const options = OPTION_SCHEMAS[derivative.kind].parse(derivative.options);
-      const frame = at(options.at, "at");
+      const options: Options<"thumbnail"> | Options<"still"> = OPTION_SCHEMAS[derivative.kind].parse(derivative.options);
+      const frame: Result<ResolvedTime> = at(options.at, "at");
       if (!frame.ok) {
         return frame;
       }
-      let ms = round(frame.value.ms);
+      let ms: number = round(frame.value.ms);
       const warnings: string[] = [];
       if (typeof options.at !== "number") {
         // The frame at or before the master's end is its last frame.
-        const clamped = Math.min(Math.max(0, ms), context.masterDurationMs ?? Number.POSITIVE_INFINITY);
+        const clamped: number = Math.min(Math.max(0, ms), context.masterDurationMs ?? Number.POSITIVE_INFINITY);
         if (clamped !== ms) {
           warnings.push(`${derivative.kind} "${derivative.role}" time ${ms} ms was clamped to the master (${clamped} ms)`);
           ms = clamped;
@@ -289,6 +308,8 @@ export function resolveTiming(derivative: DerivativeSpec, context: TimingContext
       }
       return ok({ at: { ms, ...(frame.value.eventId === undefined ? {} : { eventId: frame.value.eventId }) }, warnings });
     }
+    default:
+      return assertNever(derivative.kind);
   }
 }
 
@@ -299,7 +320,7 @@ export function ffmpegArguments(
   output: string,
   timing: ResolvedTiming = numericTiming(derivative),
 ): string[] {
-  const base = ["-nostdin", "-hide_banner", "-loglevel", "error", "-n"];
+  const base: readonly string[] = ["-nostdin", "-hide_banner", "-loglevel", "error", "-n"];
   const h264 = (options: Options<"mp4">): string[] => [
     "-c:v",
     "libx264",
@@ -315,16 +336,16 @@ export function ffmpegArguments(
   ];
   switch (derivative.kind) {
     case "mp4": {
-      const options = OPTION_SCHEMAS.mp4.parse(derivative.options);
+      const options: Options<"mp4"> = OPTION_SCHEMAS.mp4.parse(derivative.options);
       return [...base, "-i", input, ...h264(options), output];
     }
     case "clip": {
-      const options = OPTION_SCHEMAS.clip.parse(derivative.options);
-      const window = timing.window ?? { startMs: 0, endMs: 0 };
+      const options: Options<"clip"> = OPTION_SCHEMAS.clip.parse(derivative.options);
+      const window: { readonly startMs: number; readonly endMs: number } = timing.window ?? { startMs: 0, endMs: 0 };
       return [...base, "-ss", seconds(window.startMs), "-i", input, "-t", seconds(window.endMs - window.startMs), ...h264(options), output];
     }
     case "thumbnail": {
-      const options = OPTION_SCHEMAS.thumbnail.parse(derivative.options);
+      const options: Options<"thumbnail"> = OPTION_SCHEMAS.thumbnail.parse(derivative.options);
       return [
         ...base,
         ...frameAtOrBefore(timing.at?.ms ?? 0),
@@ -342,25 +363,32 @@ export function ffmpegArguments(
     case "still": {
       return [...base, ...frameAtOrBefore(timing.at?.ms ?? 0), "-i", input, "-update", "1", output];
     }
+    default:
+      return assertNever(derivative.kind);
   }
+}
+
+/** A derivative kind that no case handles. Adding a kind fails the type check at each call. */
+function assertNever(_value: never): never {
+  throw new Error("Unexpected union variant");
 }
 
 /** Timing for a derivative whose times are all given in seconds. */
 function numericTiming(derivative: DerivativeSpec): ResolvedTiming {
-  const resolved = resolveTiming(derivative, { timeline: [] });
+  const resolved: Result<ResolvedTiming> = resolveTiming(derivative, { timeline: [] });
   if (!resolved.ok) {
     throw new Error(`derivative "${derivative.role}" has event anchors; resolve its timing against the timeline first`);
   }
   return resolved.value;
 }
 
-export interface DeriveOptions {
+export type DeriveOptions = {
   readonly ffmpeg: { readonly path: string; readonly version: string };
   readonly ffprobe: string;
   readonly timeoutMs: number;
   /** The capture's timeline and master facts that event anchors resolve against. */
   readonly timing?: TimingContext;
-}
+};
 
 function derivativeError(derivative: DerivativeSpec, reason: string, details: Record<string, unknown> = {}): CappyError {
   return cappyError("DERIVATIVE_FAILED", `derivative "${derivative.role}" failed: ${reason}`, "media.derive", {
@@ -381,25 +409,25 @@ export async function produceDerivative(
   directory: string,
   options: DeriveOptions,
 ): Promise<Result<Artifact & { readonly media: MediaInfo; readonly warnings: readonly string[] }>> {
-  const timing = resolveTiming(derivative, options.timing ?? { timeline: [] });
+  const timing: Result<ResolvedTiming> = resolveTiming(derivative, options.timing ?? { timeline: [] });
   if (!timing.ok) {
     return timing;
   }
-  const extension = EXTENSIONS[derivative.kind];
-  const target = workspace.resolve(`${directory}/${derivative.role}${extension}`);
+  const extension: ".mp4" | ".jpg" | ".png" = EXTENSIONS[derivative.kind];
+  const target: Result<{ path: string; hostPath: string }> = workspace.resolve(`${directory}/${derivative.role}${extension}`);
   if (!target.ok) {
     return target;
   }
-  const temp = path.join(path.dirname(target.value.hostPath), `.${derivative.role}.${randomUUID()}.partial${extension}`);
-  const discard = (): Promise<void> => unlink(temp).catch(() => undefined);
+  const temp: string = path.join(path.dirname(target.value.hostPath), `.${derivative.role}.${randomUUID()}.partial${extension}`);
+  const discard = (): Promise<void> => unlink(temp).catch((): undefined => undefined);
 
   // The resolved times (and any clamping) explain most failures, so every failure carries them.
-  const resolved = {
+  const resolved: Readonly<Record<string, unknown>> = {
     ...(timing.value.window === undefined ? {} : { window: timing.value.window }),
     ...(timing.value.at === undefined ? {} : { at: timing.value.at }),
     ...(timing.value.warnings.length === 0 ? {} : { timingWarnings: timing.value.warnings }),
   };
-  const run = await runProcess(options.ffmpeg.path, ffmpegArguments(derivative, master.hostPath, temp, timing.value), {
+  const run: RunResult = await runProcess(options.ffmpeg.path, ffmpegArguments(derivative, master.hostPath, temp, timing.value), {
     timeoutMs: options.timeoutMs,
   });
   if (run.exitCode !== 0) {
@@ -411,19 +439,19 @@ export async function produceDerivative(
       }),
     );
   }
-  const produced = await stat(temp).catch(() => undefined);
+  const produced: Stats | undefined = await stat(temp).catch((): undefined => undefined);
   if (produced === undefined || produced.size === 0) {
     await discard();
     return err(
       derivativeError(derivative, produced === undefined ? "FFmpeg produced no output" : "FFmpeg produced an empty file", resolved),
     );
   }
-  const media = await probeMedia(options.ffprobe, temp, { timeoutMs: options.timeoutMs });
+  const media: Result<MediaInfo> = await probeMedia(options.ffprobe, temp, { timeoutMs: options.timeoutMs });
   if (!media.ok) {
     await discard();
     return err(derivativeError(derivative, "the output is not valid media", { probe: media.error.message, ...resolved }));
   }
-  const published = await workspace.publishFile(temp, target.value.path, { move: true, role: derivative.role });
+  const published: Result<ManagedFile> = await workspace.publishFile(temp, target.value.path, { move: true, role: derivative.role });
   if (!published.ok) {
     await discard();
     return published;

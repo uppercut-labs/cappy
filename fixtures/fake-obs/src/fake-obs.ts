@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import type WebSocket from "ws";
-import { WebSocketServer } from "ws";
+import { type RawData, WebSocketServer } from "ws";
 
 /*
  * A fake OBS WebSocket v5 server for automated tests. It implements the real
@@ -11,14 +11,19 @@ import { WebSocketServer } from "ws";
  * authentication) so the production client is exercised unchanged.
  */
 
-export interface FakeObsOptions {
+type FakeObsRefusal = {
+  readonly code: number;
+  readonly comment: string;
+};
+
+export type FakeObsOptions = {
   readonly password?: string;
   readonly scenes?: readonly string[];
   readonly currentScene?: string;
   readonly obsVersion?: string;
   readonly obsWebSocketVersion?: string;
   /** Per-request overrides: return a failure status or never answer. */
-  readonly failRequests?: Readonly<Record<string, { code: number; comment: string } | "hang">>;
+  readonly failRequests?: Readonly<Record<string, FakeObsRefusal | "hang">>;
   /** Where StopRecord writes the master; required for recording. */
   readonly recordDirectory?: string;
   /** Master file contents written on StopRecord. */
@@ -59,37 +64,37 @@ export interface FakeObsOptions {
     /** Drop every connection when this request arrives. */
     readonly disconnectOn?: string;
   };
-}
+};
 
-export interface FakeObsRequest {
+export type FakeObsRequest = {
   readonly requestType: string;
   readonly requestData?: Record<string, unknown>;
-}
+};
 
-export interface FakeObsInputSeed {
+export type FakeObsInputSeed = {
   readonly name: string;
   readonly kind: string;
   readonly scene?: string;
   readonly settings?: Readonly<Record<string, unknown>>;
   /** Whether the input's sound is off; leave out for an input without sound. */
   readonly muted?: boolean;
-}
+};
 
-export interface FakeObsInput {
+export type FakeObsInput = {
   readonly kind: string;
   settings: Record<string, unknown>;
   /** Undefined for an input without sound. */
   muted: boolean | undefined;
   /** Removed, but OBS has not let go of it yet. */
   removing: boolean;
-}
+};
 
-export interface FakeSceneItem {
+export type FakeSceneItem = {
   readonly id: number;
   readonly source: string;
   enabled: boolean;
   transform: Record<string, unknown>;
-}
+};
 
 /** What a window or scene shows when it is sampled. */
 export type FakePicture = "content" | "black" | "white";
@@ -126,7 +131,57 @@ export function fakeScreenshot(picture: FakePicture, width: number, height: numb
   return `data:image/bmp;base64,${bytes.toString("base64")}`;
 }
 
-type RequestHandler = (data: Record<string, unknown> | undefined, server: FakeObsServer) => Record<string, unknown> | undefined;
+type RequestData = Record<string, unknown> | undefined;
+type ResponseData = Record<string, unknown>;
+type RequestHandler = (data: RequestData, server: FakeObsServer) => ResponseData | undefined;
+
+type RequestStatus = {
+  readonly result: boolean;
+  readonly code: number;
+  readonly comment?: string;
+};
+
+/** How a loading or locked-up OBS treats a request it does not handle normally. */
+type LoadingAnswer = "refuse" | "hang";
+
+type AuthenticationChallenge = {
+  readonly salt: string;
+  readonly challenge: string;
+};
+
+/** A frame a client sent: its operation code, and its data, empty when it carries none. */
+type ClientFrame = {
+  readonly op: unknown;
+  readonly data: Readonly<Record<string, unknown>>;
+};
+
+type PropertyItem = {
+  readonly itemName: string;
+  readonly itemValue: string;
+  readonly itemEnabled: boolean;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** An object a request carries, or an empty one when it carries none. */
+function recordOrEmpty(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : {};
+}
+
+/** Only tests connect, so a frame that is no JSON object is a bug in the client under test and fails loudly. */
+function parseClientFrame(text: string): ClientFrame {
+  const frame: unknown = JSON.parse(text);
+  if (!isRecord(frame)) {
+    throw new Error("the fake OBS received a frame that is not a JSON object");
+  }
+  return { op: frame["op"], data: recordOrEmpty(frame["d"]) };
+}
+
+function sha256Base64(text: string): string {
+  return createHash("sha256").update(text).digest("base64");
+}
 
 export class FakeObsServer {
   /** Every request received, in order. */
@@ -134,22 +189,22 @@ export class FakeObsServer {
   readonly scenes: string[];
   currentScene: string;
   /** Whether the record output is active. */
-  recording = false;
+  recording: boolean = false;
   /** Paths of masters written by StopRecord. */
   readonly outputs: string[] = [];
-  readonly inputs = new Map<string, FakeObsInput>();
+  readonly inputs: Map<string, FakeObsInput> = new Map();
   /** Scene items by scene name. */
-  readonly sceneItems = new Map<string, FakeSceneItem[]>();
+  readonly sceneItems: Map<string, FakeSceneItem[]> = new Map();
   /** Open windows by spec, with what each shows. */
-  readonly windows = new Map<string, FakePicture>();
+  readonly windows: Map<string, FakePicture> = new Map();
   /** Names of inputs that were audible when StartRecord arrived. */
   audibleAtStart: readonly string[] = [];
   /** A change reached OBS while it was loading; it answers reads only from then on. */
   lockedUp: boolean;
-  private readonly startedAt = Date.now();
-  private nextItemId = 1;
-  private readonly handlers = new Map<string, RequestHandler>();
-  private readonly sockets = new Set<WebSocket>();
+  private readonly startedAt: number = Date.now();
+  private nextItemId: number = 1;
+  private readonly handlers: Map<string, RequestHandler> = new Map();
+  private readonly sockets: Set<WebSocket> = new Set();
 
   private constructor(
     private readonly server: WebSocketServer,
@@ -158,34 +213,34 @@ export class FakeObsServer {
     this.scenes = [...(options.scenes ?? ["Scene"])];
     this.currentScene = options.currentScene ?? this.scenes[0] ?? "Scene";
     this.lockedUp = options.lockedUp ?? false;
-    this.handle("GetVersion", () => ({
+    this.handle("GetVersion", (): ResponseData => ({
       obsVersion: this.options.obsVersion ?? "31.0.0",
       obsWebSocketVersion: this.options.obsWebSocketVersion ?? "5.5.0",
       rpcVersion: 1,
       platform: this.options.platform ?? "windows",
       supportedImageFormats: ["bmp", "jpg", "png"],
     }));
-    this.handle("GetSceneList", () => ({
+    this.handle("GetSceneList", (): ResponseData => ({
       currentProgramSceneName: this.currentScene,
-      scenes: this.scenes.map((sceneName, sceneIndex) => ({ sceneName, sceneIndex })),
+      scenes: this.scenes.map((sceneName: string, sceneIndex: number): ResponseData => ({ sceneName, sceneIndex })),
     }));
-    this.handle("SetCurrentProgramScene", (data) => {
-      const name = String(data?.["sceneName"]);
+    this.handle("SetCurrentProgramScene", (data: RequestData): ResponseData | undefined => {
+      const name: string = String(data?.["sceneName"]);
       if (!this.scenes.includes(name)) {
         return undefined;
       }
       this.currentScene = name;
       return {};
     });
-    this.handle("GetRecordStatus", () => ({
+    this.handle("GetRecordStatus", (): ResponseData => ({
       outputActive: this.recording,
       outputPaused: false,
       outputTimecode: "00:00:00.000",
       outputDuration: 0,
       outputBytes: 0,
     }));
-    this.handle("GetRecordDirectory", () => ({ recordDirectory: this.options.recordDirectory ?? "" }));
-    this.handle("StartRecord", () => {
+    this.handle("GetRecordDirectory", (): ResponseData => ({ recordDirectory: this.options.recordDirectory ?? "" }));
+    this.handle("StartRecord", (): ResponseData | undefined => {
       if (this.recording || this.options.recordDirectory === undefined) {
         return undefined;
       }
@@ -197,12 +252,12 @@ export class FakeObsServer {
       }
       return {};
     });
-    this.handle("StopRecord", () => {
+    this.handle("StopRecord", (): ResponseData | undefined => {
       if (!this.recording) {
         return undefined;
       }
-      const directory = this.options.recordDirectory ?? ".";
-      const outputPath = path.join(directory, `fake-obs-${Date.now()}-${this.outputs.length}.mkv`);
+      const directory: string = this.options.recordDirectory ?? ".";
+      const outputPath: string = path.join(directory, `fake-obs-${Date.now()}-${this.outputs.length}.mkv`);
       if (this.options.recording?.noOutputFile !== true) {
         mkdirSync(directory, { recursive: true });
         if (this.options.writeMaster === undefined) {
@@ -230,7 +285,7 @@ export class FakeObsServer {
     }
     this.handleSceneRequests();
     this.handleInputRequests();
-    server.on("connection", (socket) => this.accept(socket));
+    server.on("connection", (socket: WebSocket): void => this.accept(socket));
   }
 
   openWindow(spec: string, picture: FakePicture = "content"): void {
@@ -246,7 +301,7 @@ export class FakeObsServer {
    * name stays taken until OBS lets go of it `lingerMs` later.
    */
   removeInput(name: string, lingerMs: number): void {
-    const input = this.inputs.get(name);
+    const input: FakeObsInput | undefined = this.inputs.get(name);
     if (input === undefined) {
       throw new FakeObsFailure(600, `No source was found by the name of \`${name}\`.`);
     }
@@ -254,10 +309,10 @@ export class FakeObsServer {
     for (const [scene, items] of this.sceneItems) {
       this.sceneItems.set(
         scene,
-        items.filter((item) => item.source !== name),
+        items.filter((item: FakeSceneItem): boolean => item.source !== name),
       );
     }
-    setTimeout(() => {
+    setTimeout((): void => {
       if (this.inputs.get(name) === input) {
         this.inputs.delete(name);
       }
@@ -267,8 +322,9 @@ export class FakeObsServer {
   /** What a scene shows: the first visible window capture whose window is open, and black without one. */
   scenePicture(scene: string): FakePicture {
     for (const item of this.sceneItems.get(scene) ?? []) {
-      const input = this.inputs.get(item.source);
-      const picture = item.enabled && input?.kind === "window_capture" ? this.windows.get(String(input.settings["window"])) : undefined;
+      const input: FakeObsInput | undefined = this.inputs.get(item.source);
+      const picture: FakePicture | undefined =
+        item.enabled && input?.kind === "window_capture" ? this.windows.get(String(input.settings["window"])) : undefined;
       if (picture !== undefined) {
         return picture;
       }
@@ -278,16 +334,21 @@ export class FakeObsServer {
 
   /** Inputs OBS mixes into the recording: desktop and microphone everywhere, the others in the live scene. */
   private audibleInputs(): string[] {
-    const live = new Set((this.sceneItems.get(this.currentScene) ?? []).filter((item) => item.enabled).map((item) => item.source));
-    const placed = new Set([...this.sceneItems.values()].flat().map((item) => item.source));
-    return [...this.inputs].filter(([name, input]) => input.muted === false && (live.has(name) || !placed.has(name))).map(([name]) => name);
+    const sourceOf = (item: FakeSceneItem): string => item.source;
+    const live: ReadonlySet<string> = new Set(
+      (this.sceneItems.get(this.currentScene) ?? []).filter((item: FakeSceneItem): boolean => item.enabled).map(sourceOf),
+    );
+    const placed: ReadonlySet<string> = new Set([...this.sceneItems.values()].flat().map(sourceOf));
+    return [...this.inputs]
+      .filter(([name, input]: [string, FakeObsInput]): boolean => input.muted === false && (live.has(name) || !placed.has(name)))
+      .map(([name]: [string, FakeObsInput]): string => name);
   }
 
   private addItem(scene: string, source: string, enabled: boolean): number {
-    const id = this.nextItemId;
+    const id: number = this.nextItemId;
     this.nextItemId += 1;
     // A window capture comes in at the size the display's scaling gives it.
-    const transform = {
+    const transform: Record<string, unknown> = {
       positionX: 0,
       positionY: 0,
       rotation: 0,
@@ -303,25 +364,27 @@ export class FakeObsServer {
     return id;
   }
 
-  private requireInput(data: Record<string, unknown> | undefined): FakeObsInput {
-    const name = String(data?.["inputName"]);
-    const input = this.inputs.get(name);
+  private requireInput(data: RequestData): FakeObsInput {
+    const name: string = String(data?.["inputName"]);
+    const input: FakeObsInput | undefined = this.inputs.get(name);
     if (input === undefined) {
       throw new FakeObsFailure(600, `No source was found by the name of \`${name}\`.`);
     }
     return input;
   }
 
-  private requireScene(data: Record<string, unknown> | undefined): string {
-    const scene = String(data?.["sceneName"]);
+  private requireScene(data: RequestData): string {
+    const scene: string = String(data?.["sceneName"]);
     if (!this.scenes.includes(scene)) {
       throw new FakeObsFailure(600, `No source was found by the name of \`${scene}\`.`);
     }
     return scene;
   }
 
-  private requireItem(data: Record<string, unknown> | undefined): FakeSceneItem {
-    const item = (this.sceneItems.get(this.requireScene(data)) ?? []).find((entry) => entry.id === data?.["sceneItemId"]);
+  private requireItem(data: RequestData): FakeSceneItem {
+    const item: FakeSceneItem | undefined = (this.sceneItems.get(this.requireScene(data)) ?? []).find(
+      (entry: FakeSceneItem): boolean => entry.id === data?.["sceneItemId"],
+    );
     if (item === undefined) {
       throw new FakeObsFailure(600, "No scene items were found in the specified scene by that ID.");
     }
@@ -329,16 +392,16 @@ export class FakeObsServer {
   }
 
   private handleSceneRequests(): void {
-    this.handle("CreateScene", (data) => {
-      const name = String(data?.["sceneName"]);
+    this.handle("CreateScene", (data: RequestData): ResponseData => {
+      const name: string = String(data?.["sceneName"]);
       if (this.scenes.includes(name) || this.inputs.has(name)) {
         throw new FakeObsFailure(601, "A source already exists by that scene name.");
       }
       this.scenes.push(name);
       return { sceneUuid: name };
     });
-    this.handle("GetSceneItemList", (data) => ({
-      sceneItems: (this.sceneItems.get(this.requireScene(data)) ?? []).map((item, sceneItemIndex) => ({
+    this.handle("GetSceneItemList", (data: RequestData): ResponseData => ({
+      sceneItems: (this.sceneItems.get(this.requireScene(data)) ?? []).map((item: FakeSceneItem, sceneItemIndex: number): ResponseData => ({
         sceneItemId: item.id,
         sceneItemIndex,
         sceneItemEnabled: item.enabled,
@@ -349,29 +412,29 @@ export class FakeObsServer {
         isGroup: null,
       })),
     }));
-    this.handle("CreateSceneItem", (data) => {
-      const scene = this.requireScene(data);
-      const source = String(data?.["sourceName"]);
-      const input = this.requireInput({ inputName: source });
+    this.handle("CreateSceneItem", (data: RequestData): ResponseData => {
+      const scene: string = this.requireScene(data);
+      const source: string = String(data?.["sourceName"]);
+      const input: FakeObsInput = this.requireInput({ inputName: source });
       if (input.removing) {
         throw new FakeObsFailure(700, "Failed to create the scene item.");
       }
       return { sceneItemId: this.addItem(scene, source, data?.["sceneItemEnabled"] !== false) };
     });
-    this.handle("SetSceneItemEnabled", (data) => {
+    this.handle("SetSceneItemEnabled", (data: RequestData): ResponseData => {
       this.requireItem(data).enabled = data?.["sceneItemEnabled"] === true;
       return {};
     });
-    this.handle("SetSceneItemTransform", (data) => {
-      const item = this.requireItem(data);
-      item.transform = { ...item.transform, ...(data?.["sceneItemTransform"] as Record<string, unknown>) };
+    this.handle("SetSceneItemTransform", (data: RequestData): ResponseData => {
+      const item: FakeSceneItem = this.requireItem(data);
+      item.transform = { ...item.transform, ...recordOrEmpty(data?.["sceneItemTransform"]) };
       return {};
     });
-    this.handle("GetVideoSettings", () => {
-      const { width, height } = this.options.canvas ?? { width: 1280, height: 720 };
+    this.handle("GetVideoSettings", (): ResponseData => {
+      const { width, height }: NonNullable<FakeObsOptions["canvas"]> = this.options.canvas ?? { width: 1280, height: 720 };
       return { baseWidth: width, baseHeight: height, outputWidth: width, outputHeight: height, fpsNumerator: 60, fpsDenominator: 1 };
     });
-    this.handle("GetSourceScreenshot", (data) => ({
+    this.handle("GetSourceScreenshot", (data: RequestData): ResponseData => ({
       imageData: fakeScreenshot(
         this.scenePicture(String(data?.["sourceName"])),
         Number(data?.["imageWidth"]),
@@ -381,74 +444,84 @@ export class FakeObsServer {
   }
 
   private handleInputRequests(): void {
-    this.handle("GetInputList", () => ({
-      inputs: [...this.inputs].map(([inputName, input]) => ({
+    this.handle("GetInputList", (): ResponseData => ({
+      inputs: [...this.inputs].map(([inputName, input]: [string, FakeObsInput]): ResponseData => ({
         inputName,
         inputUuid: inputName,
         inputKind: input.kind,
         unversionedInputKind: input.kind,
       })),
     }));
-    this.handle("CreateInput", (data) => {
-      const scene = this.requireScene(data);
-      const name = String(data?.["inputName"]);
+    this.handle("CreateInput", (data: RequestData): ResponseData => {
+      const scene: string = this.requireScene(data);
+      const name: string = String(data?.["inputName"]);
       if (this.inputs.has(name)) {
         throw new FakeObsFailure(601, "A source already exists by that input name.");
       }
-      const kind = String(data?.["inputKind"]);
+      const kind: string = String(data?.["inputKind"]);
       this.inputs.set(name, {
         kind,
-        settings: { ...(data?.["inputSettings"] as Record<string, unknown> | undefined) },
+        settings: { ...recordOrEmpty(data?.["inputSettings"]) },
         muted: SOUND_KINDS.includes(kind) ? false : undefined,
         removing: false,
       });
       return { inputUuid: name, sceneItemId: this.addItem(scene, name, data?.["sceneItemEnabled"] !== false) };
     });
-    this.handle("RemoveInput", (data) => {
+    this.handle("RemoveInput", (data: RequestData): ResponseData => {
       this.requireInput(data);
       this.removeInput(String(data?.["inputName"]), 200);
       return {};
     });
-    this.handle("GetInputSettings", (data) => {
-      const input = this.requireInput(data);
+    this.handle("GetInputSettings", (data: RequestData): ResponseData => {
+      const input: FakeObsInput = this.requireInput(data);
       return { inputSettings: input.settings, inputKind: input.kind };
     });
-    this.handle("SetInputSettings", (data) => {
-      const input = this.requireInput(data);
-      const settings = data?.["inputSettings"] as Record<string, unknown>;
+    this.handle("SetInputSettings", (data: RequestData): ResponseData => {
+      const input: FakeObsInput = this.requireInput(data);
+      const settings: Record<string, unknown> = recordOrEmpty(data?.["inputSettings"]);
       input.settings = data?.["overlay"] === false ? { ...settings } : { ...input.settings, ...settings };
       return {};
     });
-    this.handle("GetInputPropertiesListPropertyItems", (data) => {
-      const selected = String(this.requireInput(data).settings["window"] ?? "");
-      const open = [...this.windows.keys()].map((spec) => ({ itemName: spec, itemValue: spec, itemEnabled: true }));
+    this.handle("GetInputPropertiesListPropertyItems", (data: RequestData): ResponseData => {
+      const selected: string = String(this.requireInput(data).settings["window"] ?? "");
+      const open: readonly PropertyItem[] = [...this.windows.keys()].map((spec: string): PropertyItem => ({
+        itemName: spec,
+        itemValue: spec,
+        itemEnabled: true,
+      }));
       // OBS keeps a selected window that is closed in the list, disabled.
       return {
         propertyItems: this.windows.has(selected) ? open : [{ itemName: selected, itemValue: selected, itemEnabled: false }, ...open],
       };
     });
-    this.handle("GetInputMute", (data) => {
-      const { muted } = this.requireInput(data);
+    this.handle("GetInputMute", (data: RequestData): ResponseData => {
+      const { muted }: FakeObsInput = this.requireInput(data);
       if (muted === undefined) {
         throw new FakeObsFailure(604, "The specified input does not support audio.");
       }
       return { inputMuted: muted };
     });
-    this.handle("SetInputMute", (data) => {
-      const input = this.requireInput(data);
+    this.handle("SetInputMute", (data: RequestData): ResponseData => {
+      const input: FakeObsInput = this.requireInput(data);
       input.muted = data?.["inputMuted"] === true;
       return {};
     });
   }
 
   static async start(options: FakeObsOptions = {}): Promise<FakeObsServer> {
-    const server = new WebSocketServer({ host: "127.0.0.1", port: options.port ?? 0 });
-    await new Promise<void>((resolve) => server.once("listening", () => resolve()));
+    const server: WebSocketServer = new WebSocketServer({ host: "127.0.0.1", port: options.port ?? 0 });
+    await new Promise<void>((resolve: () => void): void => {
+      server.once("listening", (): void => resolve());
+    });
     return new FakeObsServer(server, options);
   }
 
   get url(): string {
-    return `ws://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+    const address: AddressInfo | string | null = this.server.address();
+    if (address === null || typeof address === "string") {
+      throw new Error("the fake OBS is not listening");
+    }
+    return `ws://127.0.0.1:${address.port}`;
   }
 
   /** Register or replace a request handler. Returning undefined fails the request. */
@@ -474,14 +547,16 @@ export class FakeObsServer {
     for (const client of this.server.clients) {
       client.terminate();
     }
-    await new Promise<void>((resolve) => this.server.close(() => resolve()));
+    await new Promise<void>((resolve: () => void): void => {
+      this.server.close((): void => resolve());
+    });
   }
 
   private accept(socket: WebSocket): void {
-    socket.on("error", () => undefined);
-    const salt = randomBytes(16).toString("base64");
-    const challenge = randomBytes(16).toString("base64");
-    const authentication = this.options.password === undefined ? undefined : { salt, challenge };
+    socket.on("error", (): void => undefined);
+    const salt: string = randomBytes(16).toString("base64");
+    const challenge: string = randomBytes(16).toString("base64");
+    const authentication: AuthenticationChallenge | undefined = this.options.password === undefined ? undefined : { salt, challenge };
     socket.send(
       JSON.stringify({
         op: 0,
@@ -492,43 +567,40 @@ export class FakeObsServer {
         },
       }),
     );
-    let identified = false;
-    socket.on("message", (data) => {
-      const frame = JSON.parse(data.toString()) as { op: number; d: Record<string, unknown> };
-      if (!identified) {
-        if (frame.op !== 1) {
+    let isIdentified: boolean = false;
+    socket.on("message", (message: RawData): void => {
+      const { op, data }: ClientFrame = parseClientFrame(message.toString());
+      if (!isIdentified) {
+        if (op !== 1) {
           socket.close(4007, "not identified");
           return;
         }
         if (this.options.password !== undefined) {
-          const secret = createHash("sha256")
-            .update(this.options.password + salt)
-            .digest("base64");
-          const expected = createHash("sha256")
-            .update(secret + challenge)
-            .digest("base64");
-          if (frame.d["authentication"] !== expected) {
+          const secret: string = sha256Base64(this.options.password + salt);
+          if (data["authentication"] !== sha256Base64(secret + challenge)) {
             socket.close(4009, "authentication failed");
             return;
           }
         }
-        identified = true;
+        isIdentified = true;
         this.sockets.add(socket);
-        socket.on("close", () => this.sockets.delete(socket));
+        socket.on("close", (): void => {
+          this.sockets.delete(socket);
+        });
         socket.send(JSON.stringify({ op: 2, d: { negotiatedRpcVersion: 1 } }));
         return;
       }
-      if (frame.op === 6) {
-        this.request(socket, frame.d);
+      if (op === 6) {
+        this.request(socket, data);
       }
     });
   }
 
   /** How a loading or locked-up OBS treats a request, or undefined when it handles it normally. */
-  private loadingAnswer(requestType: string): "refuse" | "hang" | undefined {
-    const isChange = /^(Create|Set|Remove|Start|Stop)/.test(requestType);
-    const { loading } = this.options;
-    const elapsed = Date.now() - this.startedAt;
+  private loadingAnswer(requestType: string): LoadingAnswer | undefined {
+    const isChange: boolean = /^(Create|Set|Remove|Start|Stop)/.test(requestType);
+    const { loading }: FakeObsOptions = this.options;
+    const elapsed: number = Date.now() - this.startedAt;
     if (loading !== undefined && elapsed < loading.untilMs) {
       if (isChange) {
         this.lockedUp = true;
@@ -539,13 +611,13 @@ export class FakeObsServer {
     return isChange && this.lockedUp ? "hang" : undefined;
   }
 
-  private request(socket: WebSocket, d: Record<string, unknown>): void {
-    const requestType = String(d["requestType"]);
-    const requestId = d["requestId"];
-    const requestData = d["requestData"] as Record<string, unknown> | undefined;
+  private request(socket: WebSocket, data: ClientFrame["data"]): void {
+    const requestType: string = String(data["requestType"]);
+    const requestId: unknown = data["requestId"];
+    const requestData: RequestData = isRecord(data["requestData"]) ? data["requestData"] : undefined;
     this.requests.push({ requestType, ...(requestData === undefined ? {} : { requestData }) });
 
-    const reply = (status: { result: boolean; code: number; comment?: string }, responseData?: Record<string, unknown>): void => {
+    const reply = (status: RequestStatus, responseData?: ResponseData): void => {
       socket.send(
         JSON.stringify({
           op: 7,
@@ -558,14 +630,14 @@ export class FakeObsServer {
       this.disconnectAll();
       return;
     }
-    const loadingAnswer = this.loadingAnswer(requestType);
+    const loadingAnswer: LoadingAnswer | undefined = this.loadingAnswer(requestType);
     if (loadingAnswer === "refuse") {
       reply({ result: false, code: 207, comment: "OBS is not ready to perform the request." });
     }
     if (loadingAnswer !== undefined) {
       return;
     }
-    const override = this.options.failRequests?.[requestType];
+    const override: FakeObsRefusal | "hang" | undefined = this.options.failRequests?.[requestType];
     if (override === "hang") {
       return;
     }
@@ -573,15 +645,15 @@ export class FakeObsServer {
       reply({ result: false, ...override });
       return;
     }
-    const handler = this.handlers.get(requestType);
+    const handler: RequestHandler | undefined = this.handlers.get(requestType);
     if (handler === undefined) {
       reply({ result: false, code: 204, comment: `Unknown request type ${requestType}` });
       return;
     }
-    let response: Record<string, unknown> | undefined;
+    let response: ResponseData | undefined;
     try {
       response = handler(requestData, this);
-    } catch (cause) {
+    } catch (cause: unknown) {
       if (!(cause instanceof FakeObsFailure)) {
         throw cause;
       }

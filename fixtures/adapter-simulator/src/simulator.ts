@@ -4,30 +4,34 @@ import path from "node:path";
 import {
   type AdapterMessage,
   type ControllerMessage,
+  type HelloMessage,
+  type ParseResult,
   type ReplayHandoff,
   SUPPORTED_PROTOCOL,
   parseControllerMessage,
 } from "@uppercut-labs/cappy-internal-protocol";
-import WebSocket from "ws";
+import WebSocket, { type RawData } from "ws";
+import { assertNever } from "./assert-never.js";
 import { MovieClock, type MovieOptions } from "./movie.js";
+import { isRecord, isScript } from "./validation.js";
 
-export interface ScriptedEvent {
+export type ScriptedEvent = {
   readonly event: string;
   /** Operation-relative milliseconds. */
   readonly t: number;
   readonly durationMs?: number;
   readonly payload?: unknown;
-}
+};
 
-export interface ParameterSpec {
+export type ParameterSpec = {
   readonly type: "string" | "number" | "integer" | "boolean";
   readonly required?: boolean;
   readonly default?: string | number | boolean;
   readonly minimum?: number;
   readonly maximum?: number;
-}
+};
 
-export interface SimulatedScenario {
+export type SimulatedScenario = {
   readonly id: string;
   readonly name: string;
   readonly parameters?: Readonly<Record<string, ParameterSpec>>;
@@ -36,9 +40,9 @@ export interface SimulatedScenario {
   readonly events?: readonly ScriptedEvent[];
   /** Report this failure instead of completing. */
   readonly fail?: { readonly code: string; readonly message: string };
-}
+};
 
-export interface SimulatorOptions {
+export type SimulatorOptions = {
   readonly endpoint: string;
   readonly token: string;
   readonly protocol?: { readonly min: number; readonly max: number };
@@ -71,10 +75,10 @@ export interface SimulatorOptions {
   readonly movie?: MovieOptions;
   /** With a movie, leave frame numbers out of started and completed, like an adapter that cannot report them. */
   readonly omitFrames?: boolean;
-}
+};
 
 /** JSON-serializable subset of options accepted through CAPPY_SIM_OPTIONS. */
-export interface SimulatorProcessOptions {
+export type SimulatorProcessOptions = {
   readonly capabilities?: readonly string[];
   readonly adapter?: { readonly name: string; readonly version: string };
   readonly game?: { readonly id: string; readonly name?: string };
@@ -94,9 +98,9 @@ export interface SimulatorProcessOptions {
   readonly omitFrames?: boolean;
   /** Answer heartbeat pings (default true); false simulates a game that stops responding. */
   readonly respondToPings?: boolean;
-}
+};
 
-export const SIMULATOR_REPLAY_FORMAT = "cappy-sim-replay-v1";
+export const SIMULATOR_REPLAY_FORMAT = "cappy-sim-replay-v1" as const;
 
 export const DEFAULT_SCENARIOS: readonly SimulatedScenario[] = [
   {
@@ -125,27 +129,51 @@ export const DEFAULT_FREEFORM_SCRIPT: readonly ScriptedEvent[] = [
 
 export const DEFAULT_CAPABILITIES = ["scenarios", "freeform_recording", "replay", "deterministic_replay"] as const;
 
-interface ActiveOperation {
+type OperationBase = {
   readonly op: string;
-  readonly kind: "scenario" | "freeform" | "replay";
   readonly script: readonly ScriptedEvent[];
-  readonly fail?: { readonly code: string; readonly message: string };
   readonly timers: NodeJS.Timeout[];
   /** Presentation time scale (0.5 is half speed); event times are reported as presented time. */
-  readonly presentationScale?: number;
-}
+  readonly presentationScale: number;
+};
+
+type ScenarioOperation = OperationBase & {
+  readonly kind: "scenario";
+  readonly fail?: NonNullable<SimulatedScenario["fail"]>;
+};
+
+type FreeformOperation = OperationBase & { readonly kind: "freeform" };
+
+type ReplayOperation = OperationBase & { readonly kind: "replay" };
+
+type ActiveOperation = ScenarioOperation | FreeformOperation | ReplayOperation;
+
+/** A scenario as the protocol registers it. */
+type RegisteredScenario = Extract<AdapterMessage, { readonly type: "scenarios" }>["scenarios"][number];
+
+/** A scripted event and the movie frame that first shows it. */
+type PendingEvent = {
+  readonly event: ScriptedEvent;
+  readonly frame: number;
+};
+
+type AcceptedPresentation = { readonly kind: "accepted"; readonly scale: number };
+
+type RefusedPresentation = { readonly kind: "refused"; readonly reason: string };
+
+type Presentation = AcceptedPresentation | RefusedPresentation;
 
 /** Cameras the simulator offers through presentation. */
 export const SIMULATOR_CAMERAS = ["default", "close"] as const;
 
-/** A presentation's time scale, or an error message for a camera the simulator does not have. */
-function presentationOf(presentation: Readonly<Record<string, unknown>> | undefined): { scale: number } | { error: string } {
-  const camera = presentation?.["camera"];
-  if (camera !== undefined && !(SIMULATOR_CAMERAS as readonly unknown[]).includes(camera)) {
-    return { error: `unknown camera "${String(camera)}"; the simulator has ${SIMULATOR_CAMERAS.join(", ")}` };
+/** A presentation's time scale, or why it is refused: a camera the simulator does not have. */
+function presentationOf(presentation: Readonly<Record<string, unknown>> | undefined): Presentation {
+  const camera: unknown = presentation?.["camera"];
+  if (camera !== undefined && !SIMULATOR_CAMERAS.some((known: string): boolean => known === camera)) {
+    return { kind: "refused", reason: `unknown camera "${String(camera)}"; the simulator has ${SIMULATOR_CAMERAS.join(", ")}` };
   }
-  const scale = presentation?.["timeScale"];
-  return { scale: typeof scale === "number" && scale > 0 ? scale : 1 };
+  const scale: unknown = presentation?.["timeScale"];
+  return { kind: "accepted", scale: typeof scale === "number" && scale > 0 ? scale : 1 };
 }
 
 export class SimulatorRejectedError extends Error {
@@ -164,8 +192,12 @@ function encodeEvents(events: readonly ScriptedEvent[]): Uint8Array {
 
 function decodeEvents(bytes: Uint8Array): readonly ScriptedEvent[] | undefined {
   try {
-    const decoded = JSON.parse(Buffer.from(bytes).toString("utf8")) as { format?: unknown; events?: unknown };
-    return decoded.format === SIMULATOR_REPLAY_FORMAT && Array.isArray(decoded.events) ? (decoded.events as ScriptedEvent[]) : undefined;
+    const decoded: unknown = JSON.parse(Buffer.from(bytes).toString("utf8"));
+    if (!isRecord(decoded) || decoded["format"] !== SIMULATOR_REPLAY_FORMAT) {
+      return undefined;
+    }
+    const events: unknown = decoded["events"];
+    return isScript(events) ? events : undefined;
   } catch {
     return undefined;
   }
@@ -180,27 +212,57 @@ function handoffBytes(replay: ReplayHandoff): Uint8Array | undefined {
   }
 }
 
+function hasParameterType(value: string | number | boolean, type: ParameterSpec["type"]): boolean {
+  switch (type) {
+    case "integer":
+      return Number.isInteger(value);
+    case "string":
+    case "number":
+    case "boolean":
+      return typeof value === type;
+    default:
+      return assertNever(type);
+  }
+}
+
+/** The message that reports a scripted event at its presented time, with `simT` alongside when the two differ (SPEC 9.4). */
+function eventMessage(operation: ActiveOperation, event: ScriptedEvent, frame?: number): AdapterMessage {
+  const presented: number = operation.presentationScale;
+  const payload: unknown =
+    presented === 1
+      ? event.payload
+      : { ...(typeof event.payload === "object" && event.payload !== null ? event.payload : {}), simT: event.t };
+  return {
+    type: "event",
+    op: operation.op,
+    t: event.t / presented,
+    event: event.event,
+    ...(event.durationMs === undefined ? {} : { durationMs: event.durationMs / presented }),
+    ...(payload === undefined ? {} : { payload }),
+    ...(frame === undefined ? {} : { frame }),
+  };
+}
+
+/** What is wrong with a scenario's parameters, or undefined when nothing is. */
 function invalidParameter(
   scenario: SimulatedScenario,
   parameters: Readonly<Record<string, string | number | boolean>>,
 ): string | undefined {
-  const specs = scenario.parameters ?? {};
+  const specs: Readonly<Record<string, ParameterSpec>> = scenario.parameters ?? {};
   for (const name of Object.keys(parameters)) {
     if (!(name in specs)) {
       return `unknown parameter "${name}"`;
     }
   }
   for (const [name, spec] of Object.entries(specs)) {
-    const value = parameters[name];
+    const value: string | number | boolean | undefined = parameters[name];
     if (value === undefined) {
       if (spec.required === true) {
         return `missing parameter "${name}"`;
       }
       continue;
     }
-    const typeOk =
-      spec.type === "integer" ? Number.isInteger(value) : spec.type === "number" ? typeof value === "number" : typeof value === spec.type;
-    if (!typeOk) {
+    if (!hasParameterType(value, spec.type)) {
       return `parameter "${name}" must be ${spec.type}`;
     }
     if (
@@ -234,16 +296,16 @@ export class AdapterSimulator {
 
   /** Connect, send the hello, and wait for Cappy's welcome. */
   static async connect(options: SimulatorOptions): Promise<AdapterSimulator> {
-    const socket = new WebSocket(options.endpoint);
-    socket.on("error", () => undefined);
+    const socket: WebSocket = new WebSocket(options.endpoint);
+    socket.on("error", (): void => undefined);
     // One persistent listener from the start: Cappy may send its first request
     // in the same packet as the welcome, so nothing may be dropped between the
     // handshake and the simulator taking over.
     const queue: string[] = [];
     let wake: (() => void) | undefined;
     let deliver: ((text: string) => void) | undefined = undefined;
-    socket.on("message", (data) => {
-      const text = data.toString();
+    socket.on("message", (data: RawData): void => {
+      const text: string = data.toString();
       if (deliver === undefined) {
         queue.push(text);
         wake?.();
@@ -251,9 +313,9 @@ export class AdapterSimulator {
         deliver(text);
       }
     });
-    const firstMessage = new Promise<string>((resolve, reject) => {
+    const firstMessage: Promise<string> = new Promise((resolve: (text: string) => void, reject: (reason: Error) => void): void => {
       const check = (): void => {
-        const text = queue.shift();
+        const text: string | undefined = queue.shift();
         if (text !== undefined) {
           // Only the first message belongs to the handshake; later ones stay queued.
           wake = undefined;
@@ -261,33 +323,32 @@ export class AdapterSimulator {
         }
       };
       wake = check;
-      socket.once("close", () => reject(new SimulatorRejectedError("CLOSED", "connection closed during handshake")));
+      socket.once("close", (): void => reject(new SimulatorRejectedError("CLOSED", "connection closed during handshake")));
     });
-    firstMessage.catch(() => undefined);
-    await new Promise<void>((resolve, reject) => {
-      socket.once("open", () => resolve());
+    // A connection that never opens is reported below, before anything awaits this promise.
+    firstMessage.catch((): undefined => undefined);
+    await new Promise<void>((resolve: () => void, reject: (reason: Error) => void): void => {
+      socket.once("open", (): void => resolve());
       socket.once("error", reject);
     });
-    const hello: AdapterMessage = {
+    const movie: MovieClock | undefined = options.movie === undefined ? undefined : new MovieClock(options.movie);
+    const capabilities: readonly string[] = options.capabilities ?? DEFAULT_CAPABILITIES;
+    const hello: HelloMessage = {
       type: "hello",
       protocol: options.protocol ?? SUPPORTED_PROTOCOL,
       token: options.token,
       adapter: options.adapter ?? { name: "cappy-adapter-simulator", version: "0.1.0" },
       game: options.game ?? { id: "simulated-game", name: "Simulated Game" },
       ...(options.build === undefined ? {} : { build: options.build }),
-      capabilities: [...(options.capabilities ?? DEFAULT_CAPABILITIES)],
+      capabilities: [...capabilities, ...(movie === undefined || capabilities.includes("frame_exact") ? [] : ["frame_exact"])],
     };
-    const movie: MovieClock | undefined = options.movie === undefined ? undefined : new MovieClock(options.movie);
-    if (movie !== undefined && !hello.capabilities.includes("frame_exact")) {
-      hello.capabilities.push("frame_exact");
-    }
     socket.send(JSON.stringify(hello));
-    const parsed = parseControllerMessage(await firstMessage);
+    const parsed: ParseResult<ControllerMessage> = parseControllerMessage(await firstMessage);
     if (!parsed.ok) {
       socket.close();
       throw new Error(`unexpected reply: ${parsed.reason}`);
     }
-    const message = parsed.message;
+    const message: ControllerMessage = parsed.message;
     if (message.type === "reject") {
       movie?.stop();
       socket.close();
@@ -299,8 +360,8 @@ export class AdapterSimulator {
     }
     const simulator: AdapterSimulator = new AdapterSimulator(socket, options, message.protocol, movie);
     // Like an engine quitting when Cappy disconnects, the movie ends with the connection.
-    socket.once("close", () => movie?.stop());
-    deliver = (text) => simulator.receive(text);
+    socket.once("close", (): void => movie?.stop());
+    deliver = (text: string): void => simulator.receive(text);
     for (const text of queue.splice(0)) {
       simulator.receive(text);
     }
@@ -329,7 +390,9 @@ export class AdapterSimulator {
     if (this.socket.readyState === WebSocket.CLOSED) {
       return Promise.resolve();
     }
-    return new Promise((resolve) => this.socket.once("close", () => resolve()));
+    return new Promise<void>((resolve: () => void): void => {
+      this.socket.once("close", (): void => resolve());
+    });
   }
 
   close(): void {
@@ -348,11 +411,16 @@ export class AdapterSimulator {
   private registerScenarios(): void {
     this.send({
       type: "scenarios",
-      scenarios: this.scenarios.map((scenario) => ({
+      scenarios: this.scenarios.map((scenario: SimulatedScenario): RegisteredScenario => ({
         id: scenario.id,
         name: scenario.name,
         parameters: Object.fromEntries(
-          Object.entries(scenario.parameters ?? {}).map(([name, spec]) => [name, { required: false, ...spec }]),
+          Object.entries(scenario.parameters ?? {}).map(
+            ([name, spec]: [string, ParameterSpec]): [string, RegisteredScenario["parameters"][string]] => [
+              name,
+              { required: false, ...spec },
+            ],
+          ),
         ),
         requiredCapabilities: [...(scenario.requiredCapabilities ?? [])],
       })),
@@ -360,11 +428,11 @@ export class AdapterSimulator {
   }
 
   private receive(text: string): void {
-    const parsed = parseControllerMessage(text);
+    const parsed: ParseResult<ControllerMessage> = parseControllerMessage(text);
     if (!parsed.ok) {
       return;
     }
-    const message = parsed.message;
+    const message: ControllerMessage = parsed.message;
     this.received.push(message);
     switch (message.type) {
       case "ping":
@@ -375,7 +443,9 @@ export class AdapterSimulator {
       case "list_scenarios":
         return this.registerScenarios();
       case "prepare_scenario": {
-        const scenario = this.scenarios.find((candidate) => candidate.id === message.scenario);
+        const scenario: SimulatedScenario | undefined = this.scenarios.find(
+          (candidate: SimulatedScenario): boolean => candidate.id === message.scenario,
+        );
         if (scenario === undefined) {
           return this.send({
             type: "failed",
@@ -384,13 +454,13 @@ export class AdapterSimulator {
             message: `unknown scenario "${message.scenario}"`,
           });
         }
-        const problem = invalidParameter(scenario, message.parameters);
+        const problem: string | undefined = invalidParameter(scenario, message.parameters);
         if (problem !== undefined) {
           return this.send({ type: "failed", op: message.op, code: "INVALID_PARAMETERS", message: problem });
         }
-        const presentation = presentationOf(message.presentation);
-        if ("error" in presentation) {
-          return this.send({ type: "failed", op: message.op, code: "UNKNOWN_CAMERA", message: presentation.error });
+        const presentation: Presentation = presentationOf(message.presentation);
+        if (presentation.kind === "refused") {
+          return this.send({ type: "failed", op: message.op, code: "UNKNOWN_CAMERA", message: presentation.reason });
         }
         this.active = {
           op: message.op,
@@ -404,23 +474,15 @@ export class AdapterSimulator {
       }
       case "record_start":
         this.recorded = [];
-        this.active = { op: message.op, kind: "freeform", script: this.options.freeformScript ?? DEFAULT_FREEFORM_SCRIPT, timers: [] };
+        this.active = { op: message.op, kind: "freeform", script: this.freeformScript, timers: [], presentationScale: 1 };
         this.send({ type: "started", op: message.op, ...this.frameOf(this.movie?.beginOperation()) });
         return this.play(this.active);
       case "prepare_replay": {
-        const bytes = handoffBytes(message.replay);
+        const bytes: Uint8Array | undefined = handoffBytes(message.replay);
         if (bytes !== undefined) {
           this.receivedReplays.push(bytes);
         }
-        const opaque = this.options.replayPayload;
-        const events =
-          bytes === undefined
-            ? undefined
-            : opaque === undefined
-              ? decodeEvents(bytes)
-              : Buffer.compare(Buffer.from(bytes), Buffer.from(opaque)) === 0
-                ? (this.options.freeformScript ?? DEFAULT_FREEFORM_SCRIPT)
-                : undefined;
+        const events: readonly ScriptedEvent[] | undefined = bytes === undefined ? undefined : this.replayedEvents(bytes);
         if (events === undefined) {
           return this.send({
             type: "failed",
@@ -429,9 +491,9 @@ export class AdapterSimulator {
             message: "replay payload is not a simulator replay",
           });
         }
-        const presentation = presentationOf(message.presentation);
-        if ("error" in presentation) {
-          return this.send({ type: "failed", op: message.op, code: "UNKNOWN_CAMERA", message: presentation.error });
+        const presentation: Presentation = presentationOf(message.presentation);
+        if (presentation.kind === "refused") {
+          return this.send({ type: "failed", op: message.op, code: "UNKNOWN_CAMERA", message: presentation.reason });
         }
         this.active = { op: message.op, kind: "replay", script: events, timers: [], presentationScale: presentation.scale };
         return this.send({ type: "ready", op: message.op });
@@ -452,13 +514,30 @@ export class AdapterSimulator {
           this.clearActive();
         }
         return;
-      default:
+      case "welcome":
+      case "reject":
+      case "error":
         return;
+      default:
+        return assertNever(message);
     }
   }
 
+  private get freeformScript(): readonly ScriptedEvent[] {
+    return this.options.freeformScript ?? DEFAULT_FREEFORM_SCRIPT;
+  }
+
+  /** The events a replay payload stands for, or undefined when the simulator did not make it. */
+  private replayedEvents(bytes: Uint8Array): readonly ScriptedEvent[] | undefined {
+    const opaque: Uint8Array | undefined = this.options.replayPayload;
+    if (opaque === undefined) {
+      return decodeEvents(bytes);
+    }
+    return Buffer.compare(bytes, opaque) === 0 ? this.freeformScript : undefined;
+  }
+
   /** A frame number for a message, unless frames are being withheld. */
-  private frameOf(frame: number | undefined): { frame?: number } {
+  private frameOf(frame: number | undefined): { readonly frame?: number } {
     return frame === undefined || this.options.omitFrames === true ? {} : { frame };
   }
 
@@ -470,9 +549,9 @@ export class AdapterSimulator {
     if (this.movie !== undefined) {
       return this.playFrames(operation, this.movie);
     }
-    const scale = this.options.timeScale ?? 0;
-    // Scripted times are simulation time; events report presented time (SPEC 9.4), with simT alongside.
-    const presented = operation.presentationScale ?? 1;
+    const scale: number = this.options.timeScale ?? 0;
+    // Scripted times are simulation time.
+    const presented: number = operation.presentationScale;
     const emit = (event: ScriptedEvent): void => {
       if (this.active !== operation) {
         return;
@@ -480,21 +559,7 @@ export class AdapterSimulator {
       if (operation.kind === "freeform") {
         this.recorded.push(event);
       }
-      const payload =
-        presented === 1
-          ? event.payload
-          : {
-              ...(typeof event.payload === "object" && event.payload !== null ? (event.payload as Record<string, unknown>) : {}),
-              simT: event.t,
-            };
-      this.send({
-        type: "event",
-        op: operation.op,
-        t: event.t / presented,
-        event: event.event,
-        ...(event.durationMs === undefined ? {} : { durationMs: event.durationMs / presented }),
-        ...(payload === undefined ? {} : { payload }),
-      });
+      this.send(eventMessage(operation, event));
     };
     const finish = (): void => {
       if (this.active === operation && operation.kind !== "freeform") {
@@ -507,9 +572,9 @@ export class AdapterSimulator {
       return;
     }
     for (const event of operation.script) {
-      operation.timers.push(setTimeout(() => emit(event), (event.t / presented) * scale));
+      operation.timers.push(setTimeout((): void => emit(event), (event.t / presented) * scale));
     }
-    const end = Math.max(0, ...operation.script.map((event) => event.t + (event.durationMs ?? 0)));
+    const end: number = Math.max(0, ...operation.script.map((event: ScriptedEvent): number => event.t + (event.durationMs ?? 0)));
     operation.timers.push(setTimeout(finish, (end / presented) * scale + 1));
   }
 
@@ -520,37 +585,26 @@ export class AdapterSimulator {
    */
   private playFrames(operation: ActiveOperation, movie: MovieClock): void {
     const start: number = movie.currentFrame;
-    const presented: number = operation.presentationScale ?? 1;
+    const presented: number = operation.presentationScale;
     const frameAt = (ms: number): number => start + Math.ceil((ms * movie.fps) / 1000 - 1e-9);
-    const pending = operation.script.map((event: ScriptedEvent) => ({ event, frame: frameAt(event.t / presented) }));
-    const endMs: number = Math.max(0, ...operation.script.map((event: ScriptedEvent) => (event.t + (event.durationMs ?? 0)) / presented));
+    const pending: readonly PendingEvent[] = operation.script.map((event: ScriptedEvent): PendingEvent => ({
+      event,
+      frame: frameAt(event.t / presented),
+    }));
+    const endMs: number = Math.max(
+      0,
+      ...operation.script.map((event: ScriptedEvent): number => (event.t + (event.durationMs ?? 0)) / presented),
+    );
     const end: number = Math.max(start + 1, frameAt(endMs));
-    this.stopFrames = movie.onFrame((frame: number) => {
+    this.stopFrames = movie.onFrame((frame: number): void => {
       if (this.active !== operation) {
         return;
       }
-      for (const due of pending.filter((entry) => entry.frame === frame)) {
+      for (const due of pending.filter((entry: PendingEvent): boolean => entry.frame === frame)) {
         if (operation.kind === "freeform") {
           this.recorded.push(due.event);
         }
-        const payload =
-          presented === 1
-            ? due.event.payload
-            : {
-                ...(typeof due.event.payload === "object" && due.event.payload !== null
-                  ? (due.event.payload as Record<string, unknown>)
-                  : {}),
-                simT: due.event.t,
-              };
-        this.send({
-          type: "event",
-          op: operation.op,
-          t: due.event.t / presented,
-          event: due.event.event,
-          ...(due.event.durationMs === undefined ? {} : { durationMs: due.event.durationMs / presented }),
-          ...(payload === undefined ? {} : { payload }),
-          frame,
-        });
+        this.send(eventMessage(operation, due.event, frame));
       }
       if (frame >= end && operation.kind !== "freeform") {
         this.complete(operation);
@@ -559,14 +613,14 @@ export class AdapterSimulator {
   }
 
   private complete(operation: ActiveOperation): void {
-    const frame = this.frameOf(this.movie?.currentFrame);
+    const frame: { readonly frame?: number } = this.frameOf(this.movie?.currentFrame);
     this.clearActive();
-    if (operation.fail !== undefined) {
+    if (operation.kind === "scenario" && operation.fail !== undefined) {
       this.send({ type: "failed", op: operation.op, code: operation.fail.code, message: operation.fail.message });
       return;
     }
     if (operation.kind === "freeform") {
-      const result = { events: this.recorded.length };
+      const result: Record<string, unknown> = { events: this.recorded.length };
       if (this.options.omitReplay === true) {
         this.send({ type: "completed", op: operation.op, result, ...frame });
         return;
@@ -584,10 +638,10 @@ export class AdapterSimulator {
   }
 
   private handoff(bytes: Uint8Array): ReplayHandoff {
-    const sha256 = createHash("sha256").update(bytes).digest("hex");
-    const format = this.options.replayPayload === undefined ? SIMULATOR_REPLAY_FORMAT : "opaque-test-bytes";
+    const sha256: string = createHash("sha256").update(bytes).digest("hex");
+    const format: string = this.options.replayPayload === undefined ? SIMULATOR_REPLAY_FORMAT : "opaque-test-bytes";
     if (this.options.replayHandoff === "file") {
-      const file = path.join(this.options.replayDir ?? ".", `replay-${randomUUID()}.bin`);
+      const file: string = path.join(this.options.replayDir ?? ".", `replay-${randomUUID()}.bin`);
       writeFileSync(file, bytes);
       return { kind: "file", path: file, sha256, bytes: bytes.byteLength, format };
     }

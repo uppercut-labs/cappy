@@ -1,4 +1,5 @@
 import { createHash, type Hash } from "node:crypto";
+import type { Stats } from "node:fs";
 import { mkdir, mkdtemp, open, rename, rm, stat, writeFile } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -31,7 +32,7 @@ export const PORTABLE_OBS_RELEASE: ObsRelease = {
 };
 
 /** Overrides the folder that holds Cappy's portable OBS. */
-export const PORTABLE_OBS_HOME_ENV = "CAPPY_OBS_HOME";
+export const PORTABLE_OBS_HOME_ENV = "CAPPY_OBS_HOME" as const;
 
 export const OBS_EXECUTABLE: string = "bin/64bit/obs64.exe";
 
@@ -114,7 +115,7 @@ export function unsupportedHost(host: PortableObsHost): CappyError | undefined {
 
 async function isFile(file: string): Promise<boolean> {
   return stat(file).then(
-    (stats): boolean => stats.isFile(),
+    (stats: Stats): boolean => stats.isFile(),
     (): boolean => false,
   );
 }
@@ -130,7 +131,7 @@ async function missingFiles(directory: string): Promise<readonly string[]> {
 export async function inspectPortableObs(host: PortableObsHost): Promise<PortableObsState> {
   const directory: string = path.join(host.home, host.release.version);
   const exists: boolean = await stat(directory).then(
-    (stats): boolean => stats.isDirectory(),
+    (stats: Stats): boolean => stats.isDirectory(),
     (): boolean => false,
   );
   if (!exists) {
@@ -153,13 +154,16 @@ function installFailure(message: string, details?: Record<string, unknown>): Cap
   return cappyError("TOOL_FAILED", message, OPERATION, details === undefined ? {} : { details });
 }
 
+/** The size and SHA-256 of what a download wrote. */
+type Downloaded = { readonly bytes: number; readonly sha256: string };
+
 async function writeResponse(
   body: ReadableStream<Uint8Array>,
   file: FileHandle,
   release: ObsRelease,
   options: InstallOptions,
   received: () => unknown,
-): Promise<{ bytes: number; sha256: string }> {
+): Promise<Downloaded> {
   const hash: Hash = createHash("sha256");
   let bytes: number = 0;
   let reported: number = 0;
@@ -191,7 +195,7 @@ async function download(release: ObsRelease, target: string, options: InstallOpt
       return err(installFailure(`the OBS download answered HTTP ${response.status}`, { url: release.url, status: response.status }));
     }
     file = await open(target, "wx");
-    const written = await writeResponse(response.body, file, release, options, (): NodeJS.Timeout => idle.refresh());
+    const written: Downloaded = await writeResponse(response.body, file, release, options, (): NodeJS.Timeout => idle.refresh());
     if (written.bytes !== release.bytes || written.sha256 !== release.sha256) {
       return err(
         installFailure("the OBS download does not match its published checksum; nothing was installed", {
@@ -227,7 +231,7 @@ async function renameWithRetries(from: string, to: string): Promise<void> {
       if (attempt >= RENAME_ATTEMPTS || (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY")) {
         throw cause;
       }
-      await new Promise<void>((resolve) => setTimeout(resolve, RENAME_RETRY_MS));
+      await new Promise<void>((resolve: () => void): NodeJS.Timeout => setTimeout(resolve, RENAME_RETRY_MS));
     }
   }
 }
@@ -278,7 +282,7 @@ export async function installPortableObs(host: PortableObsHost, options: Install
   if (unsupported !== undefined) {
     return err(unsupported);
   }
-  const { release } = host;
+  const { release }: PortableObsHost = host;
   const state: PortableObsState = await inspectPortableObs(host);
   if (state.kind === "installed") {
     return ok({ version: release.version, directory: state.directory, changed: false });
