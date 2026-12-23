@@ -11,9 +11,7 @@
       "default": "./dist/index.js"
     }
   },
-  "files": [
-    "dist"
-  ],
+  "files": ["dist"],
   "dependencies": {
     "@uppercut-labs/cappy-internal-core": "0.1.0",
     "ws": "^8.21.3",
