@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Interrupts, main } from "@uppercut-labs/cappy-internal-cli";
 import { sessionSchema } from "@uppercut-labs/cappy-internal-core";
 import { parseEnvelope } from "./support.js";
@@ -74,6 +74,18 @@ async function sessionFile(id: string): Promise<Record<string, any>> {
   return JSON.parse(await readFile(path.join(project, ".cappy/sessions", id, "session.json"), "utf8")) as Record<string, any>;
 }
 
+/** Wait until `record` has saved its session, which it does as soon as the game is connected. */
+async function sessionSaved(): Promise<void> {
+  const folder: string = path.join(project, ".cappy/sessions");
+  await vi.waitFor(
+    async (): Promise<void> => {
+      const [id]: string[] = await readdir(folder);
+      expect(existsSync(path.join(folder, String(id), "session.json"))).toBe(true);
+    },
+    { timeout: 30_000, interval: 25 },
+  );
+}
+
 async function recordSession(sim: Record<string, unknown> = {}): Promise<string> {
   const recorded = await cli(["record", "--duration", "0.2"], { sim });
   expect(recorded.code).toBe(0);
@@ -120,16 +132,20 @@ describe("cappy record", () => {
 
   it("stops when the developer asks and keeps the recording", async () => {
     const { controls, listen } = controllable();
-    setTimeout(() => controls.stop(), 300);
-    const recorded = await cli(["record"], { interrupts: listen });
+    const running = cli(["record"], { interrupts: listen });
+    await sessionSaved();
+    controls.stop();
+    const recorded = await running;
     expect(recorded.code).toBe(0);
     expect(recorded.result["data"]).toMatchObject({ replayable: true, session: { state: { kind: "completed" } } });
   });
 
   it("records cancellation as cancelled metadata, never success", async () => {
     const { controls, listen } = controllable();
-    setTimeout(() => controls.cancel(), 300);
-    const recorded = await cli(["record"], { interrupts: listen });
+    const running = cli(["record"], { interrupts: listen });
+    await sessionSaved();
+    controls.cancel();
+    const recorded = await running;
     expect(recorded.code).toBe(130);
     expect(recorded.result).toMatchObject({
       kind: "failed",
