@@ -62,6 +62,29 @@ The artifact name includes the package version and commit. Download the `.tgz`,
 `.sha256`, and `release-manifest.json` together. Keep that artifact as the exact
 candidate for review; do not rebuild it on a different commit when publishing.
 
+### The macOS window recorder
+
+The package carries `native/window-recorder/cappy-window-recorder`, a Swift
+program for Apple silicon macOS, beside its sources. It is built once and
+committed, so the release machine gets it from the checkout and needs neither a
+Mac nor a Swift compiler:
+
+1. After changing a Swift file in `packages/window/native/`, run
+   `npm run build:window-recorder` on Apple silicon macOS with Xcode installed.
+2. Commit `packages/window/prebuilt/cappy-window-recorder` together with the
+   sources. `npm test` fails on every platform while the two do not match.
+3. `npm run build:distribution` copies both into the package. It leaves out a
+   program built from other sources and says so.
+
+The package check refuses a tarball whose program is missing or was built from
+other sources than the ones beside it, on every platform. On macOS and Linux it
+also requires the installed program to be executable, and on Apple silicon macOS
+it runs it. Pack the release on macOS or Linux: npm on Windows cannot store the
+executable bit. Cappy sets the bit itself when it finds it missing, which fails
+where the package folder is read-only.
+
+The program is signed ad hoc, which is enough for a file that npm installs.
+
 ## Publishing
 
 Publishing a GitHub release is the whole release decision. No npm token, `npm

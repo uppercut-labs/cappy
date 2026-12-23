@@ -61,6 +61,9 @@ Run the failing command again with `--json` and read `error.code`, `error.messag
 | `MOVIE_FRAMES_MISSING`, `MOVIE_FRAMES_INVALID` | The game did not write every frame of the operation, or wrote frames of different or odd sizes. | Check that `launchArgs` start offline rendering into `{movieFile}`, and that the window size does not change during the operation. |
 | `MOVIE_FRAMES_BLANK` | Every sampled frame is a flat colour. | The game did not render: it ran with `--headless`, its camera saw nothing, or the renderer failed. |
 | `MOVIE_ENCODE_FAILED` | FFmpeg could not hash or encode the frames, or the master did not match them. | `error.details.stderr` has FFmpeg's message. A timeout means `timeouts.processMs` is too small for the render. |
+| `WINDOW_NOT_FOUND` | No window of the preset's `recorder.application` appeared within `waitMs`, or the window closed during the recording. | `error.details.applications` or `titles` lists what was on screen; use one of those names. Raise `waitMs` for a slow start. If the window closed, read the game's log for a crash. |
+| `SCREEN_RECORDING_DENIED` | macOS does not let the application Cappy runs in record the screen. | The user allows that terminal or editor in System Settings, Privacy & Security, Screen & System Audio Recording, then restarts it. |
+| `RECORDER_UNSUPPORTED` | The window recorder needs Apple silicon and macOS 14 or later. | Use an OBS preset on this machine. |
 | `BATCH_INVALID` | The batch file is missing, not JSON, or has an invalid job (exit 2). | `error.details.issues` lists every problem. Set params, presets, and builds in the file, not as flags. |
 | `BATCH_INCOMPLETE` | At least one batch job failed (exit 1). | `data.jobs` gives each job's status and error; rerun with `--keep-going` to run the rest anyway. |
 | `OPERATION_CANCELLED` | Ctrl+C (exit 130). | Cappy stopped any recording it started; `clean --failed --dry-run` shows leftovers. |

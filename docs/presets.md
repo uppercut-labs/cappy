@@ -125,6 +125,44 @@ The timeline is exact: frame n of the master starts at n * 1000 / fps ms (`timin
 
 Movie presets work with `run` and `replay`, and in batches. `record --capture` stays on OBS, and a movie preset may not set `scene`.
 
+### `window`: one macOS window, without OBS
+
+On Apple silicon macOS 14 or later, Cappy records one application's window and that application's sound by itself, in real time. OBS is not used, or needed.
+
+```json
+"window": {
+  "recorder": { "kind": "window", "application": "PPSSPP" },
+  "check": {}
+}
+```
+
+| Option | Meaning |
+| --- | --- |
+| `application` | The application's name or bundle identifier (`org.ppsspp.ppsspp`), whole and in any case. Required. |
+| `title` | Text the window's title contains, when the application has several windows. |
+| `waitMs` | How long to wait for the window once the game is ready (default 10000). |
+| `fps` | Frames per second of the master (1 to 240, default 60). |
+| `audio` | Record the application's sound (default `true`). Without it, set `check.sound` to `false` if the preset has a `check` key. |
+
+macOS must allow the application Cappy runs in (your terminal or editor) to record the screen: System Settings, Privacy & Security, Screen & System Audio Recording. Restart that application after allowing it. `cappy doctor` says whether it is allowed, and never opens the macOS prompt. Without the permission a capture fails with `SCREEN_RECORDING_DENIED`, and on another platform or an Intel Mac with `RECORDER_UNSUPPORTED`, both before the game launches.
+
+What happens:
+
+1. Once the adapter is ready, Cappy looks for the window. Among several it takes one that belongs to the game it launched, then the largest. If none appears within `waitMs`, the capture fails with `WINDOW_NOT_FOUND`, and `error.details` lists the applications or titles that were on screen.
+2. The operation starts once the first frame is in the file, and the recording stops after the operation ends.
+3. The master, `master.mp4`, is H.264 at a constant `fps`, tagged bt709, with AAC sound. Its size is the window's size in pixels when the recording started, at most 4096x2304.
+4. If the window closes in the middle, the capture fails with `WINDOW_NOT_FOUND`. A failed or cancelled capture keeps what was recorded until then as its master.
+
+`timing.sync` is `{ "reference": "window_first_frame", "adapterOffsetMs": …, "uncertaintyMs": …, "fps": 60 }`. Times count from the master's first frame, and the true time lies within `uncertaintyMs` either way: one frame, plus the error of comparing two clocks, which is usually well under a millisecond. The time the game itself takes to show an event comes on top, as with OBS; it was two to three frames in our test application. The manifest's `tooling.window` names the window that was recorded.
+
+What the picture and the sound hold:
+
+- **The whole window, with its title bar.** macOS may show a recording symbol in that title bar. Launch the game without a border for a picture of the game alone. A lit title bar also keeps the `black` check from failing on a game that renders nothing; the `frozen` check still finds it.
+- **Only that window.** Other windows may cover it. It must stay on the current desktop, and on one display. A window that is dragged is out of place in the picture for a moment. The mouse pointer is not recorded.
+- **Only the application's sound.** macOS counts programs started from the same terminal session as one application, so the sound of another program you started there is recorded too. The level is the application's own on a stereo output. On an audio interface with many channels macOS lowers it, by 20 dB on one with 20 channels.
+
+Window presets work with `run` and `replay`, and in batches. `record --capture` stays on OBS, and a window preset may not set `scene`.
+
 ## Finished-video check
 
 Every capture's master is checked before the capture counts as succeeded, whichever recorder made it. FFmpeg decodes the master once and measures three things:
@@ -232,4 +270,4 @@ This produces `hit-1.mp4`, `hit-2.mp4`, and so on.
 - `"every"` is not allowed on a clip's `end`, and a clip that uses it needs an `end` anchor or a `duration`, not a fixed `end` time.
 - Another derivative in the same preset may not be named like a generated output (`hit-2`).
 
-With OBS, event times carry the recorder synchronization uncertainty recorded in the manifest (`timing.sync.uncertaintyMs`). Cappy does not pad for it; widen `offset` if you need margin. With the movie recorder there is none.
+With OBS and the window recorder, event times carry the recorder synchronization uncertainty recorded in the manifest (`timing.sync.uncertaintyMs`). Cappy does not pad for it; widen `offset` if you need margin. With the movie recorder there is none.

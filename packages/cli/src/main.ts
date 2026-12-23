@@ -209,6 +209,7 @@ export async function main(argv: readonly string[], io: CliIO): Promise<number> 
     correlationId: newCorrelationId(),
     positionals: positionals.slice(1),
     flags: values,
+    ...(io.windowHelper === undefined ? {} : { windowHelper: io.windowHelper }),
     progress: (text) => {
       if (!json) {
         io.writeError(text);

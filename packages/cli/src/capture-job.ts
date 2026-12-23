@@ -15,6 +15,7 @@ import {
   type ScenarioParameters,
   type TimelineEvent,
   type VideoCheck,
+  type WindowRecorderConfig,
   canTransition,
   cappyError,
   commandFailure,
@@ -36,6 +37,7 @@ import {
 } from "@uppercut-labs/cappy-internal-media";
 import type { ObsRecorder, RecordingStarted } from "@uppercut-labs/cappy-internal-obs";
 import type { AdapterConnection, AdapterOperation, OperationOutcome } from "@uppercut-labs/cappy-internal-protocol";
+import { type HelperCommand, type RecordedWindow, type WindowRecorder, prepareWindowHelper } from "@uppercut-labs/cappy-internal-window";
 import { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
 import { collectMaster, isPictureError, prepareRecorder, publishMaster, selectPreset } from "./capture.js";
 import type { CommandContext, Interrupts } from "./context.js";
@@ -47,6 +49,7 @@ import {
   type MovieCapture,
   checkMovieLaunch,
   discardMovieFrames,
+  discardScratch,
   movieTimeline,
   operationFrames,
   prepareMovieCapture,
@@ -54,22 +57,25 @@ import {
 } from "./movie.js";
 import { SessionStore, reconcileOrphanedSessions } from "./sessions.js";
 import { loadCommandConfig, requestedBuild } from "./project.js";
+import { WINDOW_SCRATCH, collectWindowMaster, startWindowRecording, windowTimeline } from "./window-capture.js";
 
 export interface CaptureSync {
-  readonly reference: "obs_recording_confirmed" | "movie_frames";
+  readonly reference: "obs_recording_confirmed" | "movie_frames" | "window_first_frame";
   readonly adapterOffsetMs: number;
   readonly uncertaintyMs: number;
-  /** movie_frames: the master's frame rate. */
+  /** movie_frames and window_first_frame: the master's frame rate. */
   readonly fps?: number;
 }
 
 /**
  * The recorder a capture uses (SPEC 12): OBS records in real time, connected
- * during preflight; the movie recorder has the game render its frames offline.
+ * during preflight; the movie recorder has the game render its frames offline;
+ * the window recorder records the application's window with a helper program.
  */
 export type CaptureRecorder =
   | { readonly kind: "obs"; readonly obs: ObsRecorder; readonly scene?: string }
-  | { readonly kind: "movie"; readonly config: MovieRecorderConfig };
+  | { readonly kind: "movie"; readonly config: MovieRecorderConfig }
+  | { readonly kind: "window"; readonly config: WindowRecorderConfig; readonly helper: HelperCommand };
 
 export interface CaptureReport {
   readonly captureId: string;
@@ -81,11 +87,13 @@ export interface CaptureReport {
   readonly sessionId?: string;
   readonly take?: number;
   readonly preset: string;
-  readonly recorder: "obs" | "movie";
+  readonly recorder: CaptureRecorder["kind"];
   /** The OBS recorder, when it made the master. */
   readonly obs?: { readonly version: string; readonly scene?: string };
   /** The movie recorder's frames, when it made the master. Frame hashes are in the manifest. */
   readonly movie?: Omit<MovieRecording, "frameHashes">;
+  /** The window the window recorder recorded, with the master's size. */
+  readonly window?: RecordedWindow;
   readonly artifacts: readonly Artifact[];
   readonly manifest?: string;
   readonly log: string;
@@ -203,6 +211,12 @@ export async function preflightCapture(
   let portableSecrets: readonly string[] = [];
   if (recorderConfig.kind === "movie") {
     recorder = { kind: "movie", config: recorderConfig };
+  } else if (recorderConfig.kind === "window") {
+    const prepared: Result<HelperCommand> = await prepareWindowHelper(context.windowHelper);
+    if (!prepared.ok) {
+      return prepared;
+    }
+    recorder = { kind: "window", config: recorderConfig, helper: prepared.value };
   } else {
     const prepared = await prepareRecorder(config, preset, context.env);
     if (!prepared.ok) {
@@ -289,6 +303,9 @@ export async function executeCapture(
   let movie: MovieRecording | undefined;
   let videoCheck: VideoCheck | undefined;
   let movieCapture: MovieCapture | undefined;
+  /** The window recorder while its file has not been collected. */
+  let windowRecording: WindowRecorder | undefined;
+  let recordedWindow: RecordedWindow | undefined;
   let captured: CapturePlan | undefined;
   let take: number | undefined;
   let manifestPath: string | undefined;
@@ -306,6 +323,7 @@ export async function executeCapture(
     recorder: recorder.kind,
     ...(recorder.kind === "obs" ? { obs: { version: recorder.obs.obsVersion, ...(recorder.scene === undefined ? {} : { scene: recorder.scene }) } } : {}),
     ...(movie === undefined ? {} : { movie: movieSummary(movie) }),
+    ...(recordedWindow === undefined ? {} : { window: recordedWindow }),
     artifacts,
     ...(manifestPath === undefined ? {} : { manifest: manifestPath }),
     log: log.path,
@@ -350,6 +368,9 @@ export async function executeCapture(
             },
           }
         : {}),
+      ...(recorder.kind === "window" && recordedWindow !== undefined
+        ? { window: { version: CAPPY_VERSION, ...recordedWindow, fps: recorder.config.fps, audio: recorder.config.audio } }
+        : {}),
       ...(setup.tools.ffmpeg === undefined ? {} : { ffmpeg: { version: setup.tools.ffmpeg.version } }),
       ...(setup.tools.ffprobe === undefined ? {} : { ffprobe: { version: setup.tools.ffprobe.version } }),
       preset: { name: setup.presetName, fingerprint: presetFingerprint(setup.preset) },
@@ -363,6 +384,15 @@ export async function executeCapture(
   const fail = async (error: CappyError): Promise<CommandResult<CaptureReport>> => {
     await obs?.abort(config.timeouts.obsMs);
     warnings.push(...(obs?.takeWarnings() ?? []));
+    if (windowRecording !== undefined) {
+      // What was recorded until now is a complete file; keep it for a person to look at.
+      const partial: Result<Artifact> = await collectWindowMaster(windowRecording, workspace, directory);
+      windowRecording = undefined;
+      if (partial.ok) {
+        artifacts.push(partial.value);
+      }
+      log.record("recording.ended", partial.ok ? { path: partial.value.path, bytes: partial.value.bytes } : { code: partial.error.code });
+    }
     const cancelled = error.code === "OPERATION_CANCELLED" && job.state !== "finalizing" && job.state !== "processing";
     job.to(cancelled ? "cancelled" : "failed");
     log.record(`job.${job.state}`, { code: error.code, message: error.message });
@@ -475,6 +505,20 @@ export async function executeCapture(
       checks.push({ name: "obs.recording.started", passed: true });
       log.record("recording.started", { requestedAt: started.value.requestedAt.toISOString(), confirmedAt: started.value.confirmedAt.toISOString() });
     }
+    if (recorder.kind === "window") {
+      const started: Result<WindowRecorder> = await startWindowRecording(recorder.helper, recorder.config, workspace, directory, {
+        gameGroup: game.process.pid,
+        cancel: interrupts.cancel,
+      });
+      if (!started.ok) {
+        await operation.cancel("the window recorder did not start");
+        return await fail(started.error);
+      }
+      windowRecording = started.value;
+      recordedWindow = started.value.window;
+      checks.push({ name: "window.recording.started", passed: true });
+      log.record("recording.started", { window: recordedWindow, uncertaintyMs: started.value.uncertaintyMs });
+    }
     const recordingConfirmed = performance.now();
     job.to("recording");
     context.progress(
@@ -496,6 +540,7 @@ export async function executeCapture(
       interrupts.cancel.then(() => ({ kind: "cancel" as const })),
       interrupts.stop.then(() => ({ kind: "stop" as const })),
       (obs?.failed ?? never).then((error: CappyError) => ({ kind: "obs" as const, error })),
+      (windowRecording?.interrupted ?? never).then((error: CappyError) => ({ kind: "window" as const, error })),
     ]);
     let outcome: Result<OperationOutcome>;
     if (ending.kind === "cancel") {
@@ -506,6 +551,9 @@ export async function executeCapture(
     } else if (ending.kind === "obs") {
       // The recorder is gone or is not recording the game, so the operation cannot be captured; report why.
       await operation.cancel(isPictureError(ending.error) ? ending.error.message : "OBS disconnected");
+      outcome = { ok: false, error: ending.error };
+    } else if (ending.kind === "window") {
+      await operation.cancel("the window recording ended");
       outcome = { ok: false, error: ending.error };
     } else {
       outcome = ending.result;
@@ -627,6 +675,37 @@ export async function executeCapture(
       masterDurationMs = probe.value.durationMs;
       artifacts.push(master);
       checks.push({ name: "master.probe", passed: true, detail: `${probe.value.formatName}, ${probe.value.videoCodec ?? "unknown codec"}` });
+    } else if (recorder.kind === "window" && windowRecording !== undefined) {
+      const recording: WindowRecorder = windowRecording;
+      const recordingStopped: number = performance.now();
+      windowRecording = undefined;
+      const collected: Result<Artifact> = await collectWindowMaster(recording, workspace, directory);
+      if (!collected.ok) {
+        return await fail(collected.error);
+      }
+      const placed = windowTimeline(
+        events,
+        { firstFrameAt: recording.firstFrameAt, operationStarted, operationEnded, recordingStopped },
+        captured.label,
+        context.correlationId,
+        () => newId("evt"),
+      );
+      timeline = placed.timeline;
+      sync = { reference: "window_first_frame", adapterOffsetMs: placed.adapterOffsetMs, uncertaintyMs: round(recording.uncertaintyMs), fps: recorder.config.fps };
+      checks.push({ name: "window.recording.stopped", passed: true });
+      log.record("master.published", { path: collected.value.path, bytes: collected.value.bytes, sha256: collected.value.sha256 });
+
+      job.to("processing");
+      const masterHost: string = workspace.managed(collected.value.path)?.hostPath ?? "";
+      const probe = await probeMedia(setup.tools.ffprobe?.path ?? "ffprobe", masterHost, { timeoutMs: config.timeouts.processMs });
+      if (!probe.ok) {
+        artifacts.push(collected.value);
+        return await fail(probe.error);
+      }
+      masterDurationMs = probe.value.durationMs;
+      master = { ...collected.value, width: recording.window.width, height: recording.window.height, ...(masterDurationMs === undefined ? {} : { durationMs: masterDurationMs }) };
+      artifacts.push(master);
+      checks.push({ name: "master.probe", passed: true, detail: `${probe.value.formatName}, ${probe.value.videoCodec ?? "unknown codec"}` });
     } else {
       return await fail(cappyError("INTERNAL_ERROR", "the capture has no recorder", command));
     }
@@ -709,6 +788,10 @@ export async function executeCapture(
   } finally {
     await closeGame(recorder.kind === "movie" ? MOVIE_EXIT_GRACE_MS : undefined);
     await obs?.close();
+    if (recorder.kind === "window") {
+      await windowRecording?.stop();
+      await discardScratch(workspace, `${directory}/${WINDOW_SCRATCH}`);
+    }
     if (movieCapture !== undefined) {
       await discardMovieFrames(workspace, directory);
     }

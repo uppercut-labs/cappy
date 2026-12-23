@@ -17,6 +17,8 @@ In OBS, create the scene Cappy should record (for example `Capture`) with a Game
 
 On Windows there are two shorter ways. A preset with [`managed`](presets.md#a-managed-scene) has Cappy make the scene from the game's window title or executable, and [`obs.portable`](presets.md#a-portable-obs) records with a separate OBS that `cappy obs install` downloads, so you need not install or set up OBS at all.
 
+On Apple silicon macOS you can record without OBS: give the preset a [window recorder](presets.md#window-one-macos-window-without-obs).
+
 ## 2. Install Cappy
 
 Install the public package globally, or run it once with its scoped name:

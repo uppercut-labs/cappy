@@ -171,6 +171,26 @@ describe("recorders", () => {
     ]);
   });
 
+  it("gives the window recorder its defaults and refuses what it cannot use", () => {
+    const config = valid({ ...minimal, presets: { window: { recorder: { kind: "window", application: "PPSSPP" } } } });
+    expect(recorderOf(config.presets["window"] ?? {})).toEqual({ kind: "window", application: "PPSSPP", waitMs: 10_000, fps: 60, audio: true });
+    const issues = issuesOf({
+      ...minimal,
+      presets: {
+        nameless: { recorder: { kind: "window" } },
+        blank: { recorder: { kind: "window", application: " ", fps: 0, waitMs: -1 } },
+        scene: { scene: "Capture", recorder: { kind: "window", application: "PPSSPP" } },
+      },
+    });
+    expect(issues.map((issue) => issue.path)).toEqual([
+      "presets.nameless.recorder.application",
+      "presets.blank.recorder.application",
+      "presets.blank.recorder.waitMs",
+      "presets.blank.recorder.fps",
+      "presets.scene.scene",
+    ]);
+  });
+
   it("validates the movie recorder", () => {
     const paths: string[] = issuesOf({
       ...minimal,

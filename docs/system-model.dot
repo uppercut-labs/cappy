@@ -19,6 +19,7 @@ digraph Cappy {
   timeline [label="Timeline\non the master clock"];
   obs [label="OBS\nReal-time recorder (default)"];
   movie [label="Movie Recorder\noffline frames, trimmed to the operation\nper-frame SHA-256, encoded master"];
+  window [label="Window Recorder\nApple silicon macOS, no OBS\none window + its application's sound"];
   ffmpeg [label="FFmpeg / ffprobe"];
   artifacts [label="Capture\nmaster + derivatives + manifest"];
   comparisons [label="Comparison\ntriptych + scores + worst frames\n+ timeline diff + gates + manifest"];
@@ -52,6 +53,8 @@ digraph Cappy {
 
   core -> obs [label="start / stop / verify"];
   obs -> artifacts [label="master (moved in, hashed)"];
+  core -> window [label="start / stop / clock"];
+  window -> artifacts [label="master (moved in, hashed)"];
   game -> movie [label="numbered PNG frames\n(frame_exact adapter)"];
   core -> movie [label="launch args + frame range"];
   movie -> ffmpeg [label="hash / encode"];
