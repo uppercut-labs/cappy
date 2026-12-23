@@ -1,10 +1,17 @@
-import { type LoadedConfig, type Result, loadConfig, ok, selectBuild } from "@uppercut-labs/cappy-internal-core";
-import type { CommandContext } from "./context.js";
+import { type CappyConfig, type LoadedConfig, type Result, loadConfig, ok, selectBuild } from "@uppercut-labs/cappy-internal-core";
+import { type CommandContext, textFlag } from "./context.js";
 
 /** The build named with `--build`, if any. */
 export function requestedBuild(context: CommandContext): string | undefined {
-  const build = context.flags["build"];
-  return typeof build === "string" ? build : undefined;
+  return textFlag(context, "build");
+}
+
+/** Load the project configuration, from `--config` when it was given. */
+export function loadProjectConfig(context: Pick<CommandContext, "projectDir" | "configPath">): Promise<Result<LoadedConfig>> {
+  return loadConfig({
+    projectDir: context.projectDir,
+    ...(context.configPath === undefined ? {} : { configPath: context.configPath }),
+  });
 }
 
 /**
@@ -13,13 +20,10 @@ export function requestedBuild(context: CommandContext): string | undefined {
  * fails with `BUILD_NOT_FOUND` before anything launches.
  */
 export async function loadCommandConfig(context: CommandContext): Promise<Result<LoadedConfig>> {
-  const loaded = await loadConfig({
-    projectDir: context.projectDir,
-    ...(context.configPath === undefined ? {} : { configPath: context.configPath }),
-  });
+  const loaded: Result<LoadedConfig> = await loadProjectConfig(context);
   if (!loaded.ok) {
     return loaded;
   }
-  const selected = selectBuild(loaded.value.config, requestedBuild(context));
+  const selected: Result<CappyConfig> = selectBuild(loaded.value.config, requestedBuild(context));
   return selected.ok ? ok({ ...loaded.value, config: selected.value }) : selected;
 }

@@ -16,12 +16,13 @@ import {
   ObsRecorder,
   type PortableObs,
   type RecordingStarted,
+  type VerifiedMaster,
   portableObsHost,
   startPortableObs,
   unansweredRequest,
   verifyMaster,
 } from "@uppercut-labs/cappy-internal-obs";
-import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
 
 const MEDIA_TYPES: Readonly<Record<string, string>> = {
   ".mkv": "video/x-matroska",
@@ -36,13 +37,18 @@ export function mediaTypeFor(file: string): string {
   return MEDIA_TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream";
 }
 
+export type SelectedPreset = {
+  readonly name: string;
+  readonly preset: CapturePreset;
+};
+
 /** The preset selected for a capture; an empty implicit preset when none are configured. */
-export function selectPreset(config: CappyConfig, requested: string | undefined): Result<{ name: string; preset: CapturePreset }> {
-  const name = requested ?? config.defaultPreset;
+export function selectPreset(config: CappyConfig, requested: string | undefined): Result<SelectedPreset> {
+  const name: string | undefined = requested ?? config.defaultPreset;
   if (name === undefined) {
     return ok({ name: "default", preset: { derivatives: [], requiredCapabilities: [], presentation: {} } });
   }
-  const preset = config.presets[name];
+  const preset: CapturePreset | undefined = config.presets[name];
   if (preset === undefined) {
     return err(
       cappyError("PRESET_NOT_FOUND", `capture preset "${name}" is not defined`, "capture", {
@@ -54,6 +60,9 @@ export function selectPreset(config: CappyConfig, requested: string | undefined)
   return ok({ name, preset });
 }
 
+/** The scene OBS will record, when one is known. */
+type PreparedScene = { readonly scene?: string };
+
 /** Errors about what OBS recorded, not about OBS: the recording is worth keeping to look at. */
 const PICTURE_ERRORS: readonly ErrorCode[] = ["OBS_WINDOW_NOT_FOUND", "OBS_PICTURE_BLACK"];
 
@@ -61,7 +70,7 @@ export function isPictureError(error: CappyError): boolean {
   return PICTURE_ERRORS.includes(error.code);
 }
 
-type PreparedRecorder = {
+export type PreparedRecorder = {
   readonly recorder: ObsRecorder;
   readonly scene?: string;
   /** A password that must not reach a manifest. */
@@ -99,7 +108,7 @@ export async function prepareRecorder(
 }
 
 async function startRecorder(config: CappyConfig, preset: CapturePreset, env: NodeJS.ProcessEnv): Promise<Result<PreparedRecorder>> {
-  const obs = config.obs;
+  const obs: CappyConfig["obs"] = config.obs;
   if (obs === undefined) {
     return err(cappyError("OBS_NOT_CONFIGURED", "capture needs an obs section in cappy.config.json", "capture", { retryable: false }));
   }
@@ -111,7 +120,7 @@ async function startRecorder(config: CappyConfig, preset: CapturePreset, env: No
     }
     portable = started.value;
   }
-  const connected = await ObsRecorder.connect(obs, {
+  const connected: Result<ObsRecorder> = await ObsRecorder.connect(obs, {
     env,
     timeoutMs: config.timeouts.obsMs,
     ...(portable === undefined ? {} : { portable }),
@@ -121,7 +130,7 @@ async function startRecorder(config: CappyConfig, preset: CapturePreset, env: No
     return connected;
   }
   const recorder: RecorderConfig = recorderOf(preset);
-  const prepared = await connected.value.prepare(preset.scene ?? obs.scene, {
+  const prepared: Result<PreparedScene> = await connected.value.prepare(preset.scene ?? obs.scene, {
     switchScene: obs.switchScene,
     timeoutMs: config.timeouts.obsMs,
     ...(recorder.kind === "obs" ? { recorder } : {}),
@@ -148,11 +157,11 @@ export async function publishMaster(
   workspace: ManagedWorkspace,
   directory: string,
 ): Promise<Result<Artifact>> {
-  const verified = await verifyMaster(outputPath, started.requestedAt);
+  const verified: Result<VerifiedMaster> = await verifyMaster(outputPath, started.requestedAt);
   if (!verified.ok) {
     return verified;
   }
-  const published = await workspace.publishFile(
+  const published: Result<ManagedFile> = await workspace.publishFile(
     verified.value.path,
     `${directory}/master${path.extname(verified.value.path).toLowerCase()}`,
     {
@@ -182,7 +191,7 @@ export async function collectMaster(
   directory: string,
   timeoutMs: number,
 ): Promise<Result<Artifact>> {
-  const stopped = await recorder.stop(timeoutMs);
+  const stopped: Result<string> = await recorder.stop(timeoutMs);
   if (!stopped.ok) {
     return stopped;
   }

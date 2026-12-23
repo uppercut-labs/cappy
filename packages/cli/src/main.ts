@@ -1,7 +1,7 @@
 import path from "node:path";
-import { parseArgs } from "node:util";
 import {
   CAPPY_VERSION,
+  type CappyError,
   type CommandResult,
   cappyError,
   commandFailure,
@@ -9,22 +9,20 @@ import {
   newCorrelationId,
   serializeCommandResult,
 } from "@uppercut-labs/cappy-internal-core";
-import type { PortableInstallReport } from "@uppercut-labs/cappy-internal-obs";
-import { type AddonReport } from "./addon.js";
 import { addon, renderAddon } from "./commands/addon.js";
-import { type BatchReport, batch } from "./commands/batch.js";
-import { type CleanReport, clean } from "./commands/clean.js";
-import { type CompareBuildsReport, compareBuilds } from "./commands/compare-builds.js";
-import { type CompareReport, compare } from "./commands/compare.js";
+import { batch } from "./commands/batch.js";
+import { clean } from "./commands/clean.js";
+import { compareBuilds } from "./commands/compare-builds.js";
+import { compare } from "./commands/compare.js";
 import { type TimelineExportReport, timeline } from "./commands/timeline.js";
-import { type DoctorReport, doctor } from "./commands/doctor.js";
+import { doctor } from "./commands/doctor.js";
 import { obs, renderObs } from "./commands/obs.js";
-import { type RecordReport, record } from "./commands/record.js";
+import { record } from "./commands/record.js";
 import { type ReplayReport, replay } from "./commands/replay.js";
-import { type RunReport, run } from "./commands/run.js";
+import { run } from "./commands/run.js";
 import { type ScenariosReport, scenarios } from "./commands/scenarios.js";
-import { type CliIO, type CommandContext, noInterrupts } from "./context.js";
-import { parseOptions, translateShorthands } from "./flags.js";
+import { type CliIO, type CommandContext, type Interrupts, noInterrupts } from "./context.js";
+import { type ParsedFlags, type Translation, parseFlags, translateShorthands } from "./flags.js";
 import {
   renderBatch,
   renderClean,
@@ -37,8 +35,9 @@ import {
   renderRun,
   renderScenarios,
 } from "./render.js";
+import { thrownMessage } from "./thrown.js";
 
-export const HELP = `Usage: cappy <command> [options]
+export const HELP: string = `Usage: cappy <command> [options]
 
 Commands:
   doctor               Check configuration, workspace, Godot addon, game, FFmpeg, and OBS without capturing
@@ -90,74 +89,67 @@ Exit codes: 0 success, 1 operation failed, 2 invalid usage, 3 configuration,
 4 missing dependency, 70 internal error, 130 cancelled.
 `;
 
-interface Command<T> {
-  run(context: CommandContext): Promise<CommandResult<T>>;
-  render(result: CommandResult<T>): string;
+/** A finished command: its result, and the text that shows it to a person. */
+type Finished = {
+  readonly result: CommandResult<unknown>;
+  text(): string;
+};
+
+interface Command {
+  run(context: CommandContext): Promise<Finished>;
 }
 
-const COMMANDS: Record<string, Command<unknown>> = {
-  addon: {
-    run: addon,
-    render: (result) => renderAddon(result as CommandResult<AddonReport>),
-  } as Command<unknown>,
-  obs: {
-    run: obs,
-    render: (result) => renderObs(result as CommandResult<PortableInstallReport>),
-  } as Command<unknown>,
-  doctor: {
-    run: doctor,
-    render: (result) => renderDoctor(result as CommandResult<DoctorReport>),
-  } as Command<unknown>,
-  scenarios: {
-    run: scenarios,
-    render: (result) => (result.ok ? renderScenarios(result.data as ScenariosReport) : ""),
-  } as Command<unknown>,
-  run: {
-    run,
-    render: (result) => renderRun(result as CommandResult<RunReport>),
-  } as Command<unknown>,
-  record: {
-    run: record,
-    render: (result) => renderRecord(result as CommandResult<RecordReport>),
-  } as Command<unknown>,
-  replay: {
-    run: replay,
-    render: (result) => (result.ok ? renderReplay(result.data as ReplayReport) : ""),
-  } as Command<unknown>,
-  clean: {
-    run: clean,
-    render: (result) => renderClean(result as CommandResult<CleanReport>),
-  } as Command<unknown>,
-  compare: {
-    run: compare,
-    render: (result) => renderCompare(result as CommandResult<CompareReport>),
-  } as Command<unknown>,
-  timeline: {
-    run: timeline,
-    render: (result) =>
-      result.ok
-        ? ((result.data as TimelineExportReport).content ??
-          `Wrote ${(result.data as TimelineExportReport).events} event(s) to ${(result.data as TimelineExportReport).path ?? ""}\n`)
-        : "",
-  } as Command<unknown>,
-  batch: {
-    run: batch,
-    render: (result) => renderBatch(result as CommandResult<BatchReport>),
-  } as Command<unknown>,
-  "compare-builds": {
-    run: compareBuilds,
-    render: (result) => renderCompareBuilds(result as CommandResult<CompareBuildsReport>),
-  } as Command<unknown>,
+/** Tie a command to the renderer of its own report. */
+function rendered<T>(run: (context: CommandContext) => Promise<CommandResult<T>>, render: (result: CommandResult<T>) => string): Command {
+  return {
+    async run(context: CommandContext): Promise<Finished> {
+      const result: CommandResult<T> = await run(context);
+      return { result, text: (): string => render(result) };
+    },
+  };
+}
+
+function renderTimeline(result: CommandResult<TimelineExportReport>): string {
+  if (!result.ok) {
+    return "";
+  }
+  const { content, events, path: file }: TimelineExportReport = result.data;
+  return content ?? `Wrote ${events} event(s) to ${file ?? ""}\n`;
+}
+
+const COMMANDS: Readonly<Record<string, Command>> = {
+  addon: rendered(addon, renderAddon),
+  obs: rendered(obs, renderObs),
+  doctor: rendered(doctor, renderDoctor),
+  scenarios: rendered(scenarios, (result: CommandResult<ScenariosReport>): string => (result.ok ? renderScenarios(result.data) : "")),
+  run: rendered(run, renderRun),
+  record: rendered(record, renderRecord),
+  replay: rendered(replay, (result: CommandResult<ReplayReport>): string => (result.ok ? renderReplay(result.data) : "")),
+  clean: rendered(clean, renderClean),
+  compare: rendered(compare, renderCompare),
+  timeline: rendered(timeline, renderTimeline),
+  batch: rendered(batch, renderBatch),
+  "compare-builds": rendered(compareBuilds, renderCompareBuilds),
 };
 
 /** Commands that take positional arguments after their name. */
-const TAKES_ARGUMENTS: Set<string> = new Set(["addon", "obs", "replay", "run", "clean", "compare", "compare-builds", "timeline", "batch"]);
+const TAKES_ARGUMENTS: ReadonlySet<string> = new Set([
+  "addon",
+  "obs",
+  "replay",
+  "run",
+  "clean",
+  "compare",
+  "compare-builds",
+  "timeline",
+  "batch",
+]);
 
 /** Run the CLI in-process and return the exit code. */
 export async function main(argv: readonly string[], io: CliIO): Promise<number> {
-  const translated = translateShorthands(argv);
+  const translated: Translation = translateShorthands(argv);
   // Judged after translation, so a value such as `--config -j` is not mistaken for the flag.
-  const json = translated.ok ? translated.args.includes("--json") : argv.includes("--json") || argv.includes("-j");
+  const json: boolean = translated.ok ? translated.args.includes("--json") : argv.includes("--json") || argv.includes("-j");
   const emit = (result: CommandResult<unknown>, human: string): number => {
     if (json) {
       io.write(`${serializeCommandResult(result)}\n`);
@@ -176,29 +168,31 @@ export async function main(argv: readonly string[], io: CliIO): Promise<number> 
   };
 
   if (!translated.ok) {
-    const error = cappyError("USAGE_INVALID", `unknown option "${translated.token}"`, "cli", { details: { hint: "run cappy --help" } });
+    const error: CappyError = cappyError("USAGE_INVALID", `unknown option "${translated.token}"`, "cli", {
+      details: { hint: "run cappy --help" },
+    });
     return emit(commandFailure("cli", error), "");
   }
-  let parsed;
+  let parsed: ParsedFlags;
   try {
-    parsed = parseArgs({ args: translated.args, allowPositionals: true, strict: true, options: parseOptions() });
+    parsed = parseFlags(translated.args);
   } catch (cause) {
-    const error = cappyError("USAGE_INVALID", (cause as Error).message, "cli", { details: { hint: "run cappy --help" } });
+    const error: CappyError = cappyError("USAGE_INVALID", thrownMessage(cause), "cli", { details: { hint: "run cappy --help" } });
     return emit(commandFailure("cli", error), "");
   }
 
-  const { values, positionals } = parsed;
+  const { values, positionals }: ParsedFlags = parsed;
   if (values.version === true) {
     io.write(`${CAPPY_VERSION}\n`);
     return 0;
   }
-  const name = positionals[0];
+  const name: string | undefined = positionals[0];
   if (values.help === true || name === undefined) {
     (name === undefined && values.help !== true ? io.writeError : io.write)(HELP);
     return name === undefined && values.help !== true ? 2 : 0;
   }
   if (name === "mcp") {
-    const unsupported = Object.keys(values).filter((key) => key !== "project" && key !== "config");
+    const unsupported: readonly string[] = Object.keys(values).filter((key: string): boolean => key !== "project" && key !== "config");
     if (positionals.length !== 1 || unsupported.length > 0) {
       io.writeError("cappy mcp accepts only --project and --config; stdout is reserved for MCP messages\n");
       return 2;
@@ -211,9 +205,9 @@ export async function main(argv: readonly string[], io: CliIO): Promise<number> 
       progress: io.writeError,
     });
   }
-  const command = COMMANDS[name];
+  const command: Command | undefined = COMMANDS[name];
   if (command === undefined || (positionals.length > 1 && !TAKES_ARGUMENTS.has(name))) {
-    const message = command === undefined ? `unknown command "${name}"` : `unexpected argument "${positionals[1] ?? ""}"`;
+    const message: string = command === undefined ? `unknown command "${name}"` : `unexpected argument "${positionals[1] ?? ""}"`;
     return emit(commandFailure(name, cappyError("USAGE_INVALID", message, "cli", { details: { hint: "run cappy --help" } })), "");
   }
 
@@ -225,24 +219,25 @@ export async function main(argv: readonly string[], io: CliIO): Promise<number> 
     positionals: positionals.slice(1),
     flags: values,
     ...(io.windowHelper === undefined ? {} : { windowHelper: io.windowHelper }),
-    progress: (text) => {
+    progress: (text: string): void => {
       if (!json) {
         io.writeError(text);
       }
     },
-    listenForInterrupts: () => io.listenForInterrupts?.() ?? noInterrupts(),
+    listenForInterrupts: (): Interrupts => io.listenForInterrupts?.() ?? noInterrupts(),
   };
-  let result: CommandResult<unknown>;
+  let finished: Finished;
   try {
-    result = await command.run(context);
+    finished = await command.run(context);
   } catch (cause) {
-    result = commandFailure(
+    const failure: CommandResult<never> = commandFailure(
       name,
-      cappyError("INTERNAL_ERROR", `unexpected failure: ${(cause as Error).message}`, name, {
-        details: { stack: (cause as Error).stack ?? "" },
+      cappyError("INTERNAL_ERROR", `unexpected failure: ${thrownMessage(cause)}`, name, {
+        details: { stack: (cause instanceof Error ? cause.stack : undefined) ?? "" },
       }),
       { correlationId: context.correlationId },
     );
+    return emit(failure, "");
   }
-  return emit(result, json ? "" : command.render(result));
+  return emit(finished.result, json ? "" : finished.text());
 }

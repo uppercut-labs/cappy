@@ -1,6 +1,8 @@
+import type { Stats } from "node:fs";
 import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  type CappyError,
   type ReplayEnvelope,
   type Result,
   type Session,
@@ -12,17 +14,19 @@ import {
   sessionSchema,
 } from "@uppercut-labs/cappy-internal-core";
 import { MAX_INLINE_REPLAY_BYTES, type ReplayHandoff } from "@uppercut-labs/cappy-internal-protocol";
-import { type ManagedWorkspace, hashBytes, hashFile } from "@uppercut-labs/cappy-internal-workspace";
+import { type FileDigest, type ManagedFile, type ManagedWorkspace, hashBytes, hashFile } from "@uppercut-labs/cappy-internal-workspace";
 
-const SESSION_ID = /^ses_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const OPERATION = "sessions";
+const SESSION_ID: RegExp = /^ses_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const OPERATION = "sessions" as const;
 
 /** Largest adapter replay file Cappy will copy into the managed workspace. */
-export const MAX_REPLAY_FILE_BYTES = 2 * 1024 * 1024 * 1024;
+export const MAX_REPLAY_FILE_BYTES: number = 2 * 1024 * 1024 * 1024;
 
 export function newSessionId(): string {
   return newId("ses");
 }
+
+type ParsedSession = ReturnType<typeof sessionSchema.safeParse>;
 
 function sessionDir(id: string): string {
   return `sessions/${id}`;
@@ -38,7 +42,7 @@ export class SessionStore {
 
   /** Write or replace a session's metadata. */
   async save(session: Session): Promise<Result<Session>> {
-    const validated = sessionSchema.safeParse(session);
+    const validated: ParsedSession = sessionSchema.safeParse(session);
     if (!validated.success) {
       return err(
         cappyError("SESSION_INVALID", `session ${session.id} failed validation`, OPERATION, {
@@ -46,8 +50,8 @@ export class SessionStore {
         }),
       );
     }
-    const target = `${sessionDir(session.id)}/session.json`;
-    const written = await this.workspace.writeManaged(target, `${JSON.stringify(validated.data, null, 2)}\n`, {
+    const target: string = `${sessionDir(session.id)}/session.json`;
+    const written: Result<ManagedFile> = await this.workspace.writeManaged(target, `${JSON.stringify(validated.data, null, 2)}\n`, {
       role: "session",
       replace: this.workspace.managed(target) !== undefined,
     });
@@ -55,8 +59,10 @@ export class SessionStore {
   }
 
   async saveTimeline(id: string, events: readonly TimelineEvent[]): Promise<Result<string>> {
-    const target = `${sessionDir(id)}/timeline.json`;
-    const written = await this.workspace.writeManaged(target, `${JSON.stringify(events, null, 2)}\n`, { role: "timeline" });
+    const target: string = `${sessionDir(id)}/timeline.json`;
+    const written: Result<ManagedFile> = await this.workspace.writeManaged(target, `${JSON.stringify(events, null, 2)}\n`, {
+      role: "timeline",
+    });
     return written.ok ? ok(written.value.path) : written;
   }
 
@@ -64,7 +70,7 @@ export class SessionStore {
     if (!SESSION_ID.test(id)) {
       return err(cappyError("SESSION_NOT_FOUND", `"${id}" is not a session ID`, OPERATION, { retryable: false }));
     }
-    const file = this.workspace.managed(`${sessionDir(id)}/session.json`);
+    const file: ManagedFile | undefined = this.workspace.managed(`${sessionDir(id)}/session.json`);
     if (file === undefined) {
       return err(cappyError("SESSION_NOT_FOUND", `no session ${id} in ${this.workspace.root}`, OPERATION, { retryable: false }));
     }
@@ -74,7 +80,7 @@ export class SessionStore {
     } catch (cause) {
       return err(cappyError("SESSION_INVALID", `session ${id} metadata is unreadable`, OPERATION, { details: { cause: String(cause) } }));
     }
-    const parsed = sessionSchema.safeParse(raw);
+    const parsed: ParsedSession = sessionSchema.safeParse(raw);
     return parsed.success
       ? ok(parsed.data)
       : err(cappyError("SESSION_INVALID", `session ${id} metadata is invalid`, OPERATION, { details: { reason: parsed.error.message } }));
@@ -86,10 +92,10 @@ export class SessionStore {
    * from the adapter's path. Both are verified against the declared SHA-256.
    */
   async storeReplay(id: string, handoff: ReplayHandoff, requiredCapabilities: readonly string[]): Promise<Result<ReplayEnvelope>> {
-    const target = `${sessionDir(id)}/replay.bin`;
-    let stored;
+    const target: string = `${sessionDir(id)}/replay.bin`;
+    let stored: Result<ManagedFile>;
     if (handoff.kind === "inline") {
-      const bytes = Buffer.from(handoff.data, "base64");
+      const bytes: Buffer = Buffer.from(handoff.data, "base64");
       if (hashBytes(bytes).sha256 !== handoff.sha256) {
         return err(invalidPayload("inline replay payload does not match its declared SHA-256"));
       }
@@ -97,8 +103,8 @@ export class SessionStore {
     } else {
       // Adapter-supplied paths are untrusted: only a regular file, not a link,
       // within the size limit, and matching its declared digest is accepted.
-      const source = path.resolve(handoff.path);
-      const stats = await lstat(source).catch(() => undefined);
+      const source: string = path.resolve(handoff.path);
+      const stats: Stats | undefined = await lstat(source).catch((): undefined => undefined);
       if (!path.isAbsolute(handoff.path) || stats === undefined || !stats.isFile()) {
         return err(invalidPayload("replay payload file must be an absolute path to a regular file", { path: handoff.path }));
       }
@@ -128,28 +134,28 @@ export class SessionStore {
    * the adapter: inline when small, otherwise a path inside the managed root.
    */
   async replayHandoff(session: Session): Promise<Result<ReplayHandoff>> {
-    const envelope = session.replay;
+    const envelope: ReplayEnvelope | undefined = session.replay;
     if (envelope === undefined) {
       return err(cappyError("SESSION_NOT_REPLAYABLE", `session ${session.id} has no replay payload`, OPERATION, { retryable: false }));
     }
-    const file = this.workspace.managed(envelope.path);
+    const file: ManagedFile | undefined = this.workspace.managed(envelope.path);
     if (file === undefined) {
       return err(invalidPayload("replay payload is not a managed file in this workspace", { path: envelope.path }));
     }
-    const digest = await hashFile(file.hostPath).catch(() => undefined);
+    const digest: FileDigest | undefined = await hashFile(file.hostPath).catch((): undefined => undefined);
     if (digest?.sha256 !== envelope.sha256 || digest.bytes !== envelope.bytes) {
       return err(invalidPayload("stored replay payload is missing or no longer matches its SHA-256", { path: envelope.path }));
     }
-    const format = envelope.format === undefined ? {} : { format: envelope.format };
+    const format: Pick<ReplayEnvelope, "format"> = envelope.format === undefined ? {} : { format: envelope.format };
     if (envelope.bytes <= MAX_INLINE_REPLAY_BYTES) {
-      const data = await readFile(file.hostPath);
+      const data: Buffer = await readFile(file.hostPath);
       return ok({ kind: "inline", encoding: "base64", data: data.toString("base64"), sha256: envelope.sha256, ...format });
     }
     return ok({ kind: "file", path: file.hostPath, sha256: envelope.sha256, bytes: envelope.bytes, ...format });
   }
 }
 
-function invalidPayload(message: string, details?: Record<string, unknown>) {
+function invalidPayload(message: string, details?: Record<string, unknown>): CappyError {
   return cappyError("REPLAY_PAYLOAD_INVALID", message, OPERATION, { ...(details === undefined ? {} : { details }), retryable: false });
 }
 
@@ -164,18 +170,23 @@ export async function reconcileOrphanedSessions(
   live: ReadonlySet<string>,
 ): Promise<string[]> {
   const reconciled: string[] = [];
-  for (const file of workspace.listManaged("sessions/").filter((entry) => entry.path.endsWith("/session.json"))) {
-    const id = file.path.split("/")[1] ?? "";
-    const loaded = await store.load(id);
+  for (const file of workspace.listManaged("sessions/").filter((entry: ManagedFile): boolean => entry.path.endsWith("/session.json"))) {
+    const id: string = file.path.split("/")[1] ?? "";
+    const loaded: Result<Session> = await store.load(id);
     if (!loaded.ok || loaded.value.status !== "active" || live.has(loaded.value.correlationId)) {
       continue;
     }
-    const saved = await store.save({ ...loaded.value, status: "failed", endedAt: new Date().toISOString() });
+    const saved: Result<Session> = await store.save({ ...loaded.value, status: "failed", endedAt: new Date().toISOString() });
     if (saved.ok) {
       reconciled.push(id);
     }
   }
   return reconciled;
+}
+
+/** The warning for sessions that `reconcileOrphanedSessions` marked as failed. */
+export function reconciledWarning(sessions: readonly string[]): string {
+  return `marked ${sessions.length} session(s) left active by an interrupted command as failed: ${sessions.join(", ")}`;
 }
 
 /**

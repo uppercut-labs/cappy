@@ -11,9 +11,9 @@ import {
   err,
   newId,
   ok,
+  assertNever,
 } from "@uppercut-labs/cappy-internal-core";
 import type { RawData, default as WebSocket } from "ws";
-import { assertNever } from "./assert-never.js";
 import { type AdapterMessage, type ControllerMessage, type ParseResult, type ReplayHandoff, parseAdapterMessage } from "./messages.js";
 
 export type OperationKind = "scenario" | "freeform" | "replay";

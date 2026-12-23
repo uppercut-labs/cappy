@@ -3,6 +3,7 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import {
   type Artifact,
+  type CappyConfig,
   type CappyError,
   type MovieLaunch,
   type MovieRecorderConfig,
@@ -29,7 +30,9 @@ import {
   masterArguments,
   probeEncodedVideo,
 } from "@uppercut-labs/cappy-internal-media";
-import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+import type { VerificationCheck } from "./manifest.js";
+import { roundMs } from "./timeline-clock.js";
 
 /*
  * The movie recorder (SPEC 12.1, ADR-029): the game renders every frame
@@ -44,6 +47,12 @@ export const MOVIE_SCRATCH = ".movie" as const;
 /** How long a game launched for the movie recorder may take to quit, so its audio is finalized. */
 export const MOVIE_EXIT_GRACE_MS = 30_000 as const;
 
+/** A path in the managed workspace, and where it is on this computer. */
+type ManagedTarget = {
+  readonly path: string;
+  readonly hostPath: string;
+};
+
 export type MovieCapture = {
   readonly config: MovieRecorderConfig;
   /** Host path of the scratch directory. */
@@ -56,7 +65,7 @@ function launchFor(config: MovieRecorderConfig, hostDir: string): MovieLaunch {
 }
 
 /** Check, before anything launches, that the game's arguments tell it where to write frames. */
-export function checkMovieLaunch(game: Parameters<typeof gameArguments>[0], config: MovieRecorderConfig): Result<void> {
+export function checkMovieLaunch(game: CappyConfig["game"], config: MovieRecorderConfig): Result<void> {
   const checked: Result<string[]> = gameArguments(game, launchFor(config, path.resolve("movie")));
   return checked.ok ? ok(undefined) : checked;
 }
@@ -88,9 +97,9 @@ export async function discardScratch(workspace: ManagedWorkspace, relative: stri
   if ((await workspace.linkedDirectoryReason(relative)) !== undefined) {
     return;
   }
-  const resolved = workspace.resolve(relative);
+  const resolved: Result<ManagedTarget> = workspace.resolve(relative);
   if (resolved.ok) {
-    await rm(resolved.value.hostPath, { recursive: true, force: true }).catch(() => undefined);
+    await rm(resolved.value.hostPath, { recursive: true, force: true }).catch((): undefined => undefined);
   }
 }
 
@@ -126,6 +135,12 @@ export function operationFrames(started: number | undefined, completed: number |
   return ok({ start: started, end: completed });
 }
 
+export type MovieTimeline = {
+  readonly timeline: TimelineEvent[];
+  readonly endMs: number;
+  readonly warnings: readonly string[];
+};
+
 /**
  * Put an operation's events on the master's frame clock: adapter times are
  * already milliseconds since the operation's first frame, which is the
@@ -140,10 +155,10 @@ export function movieTimeline(
   label: string,
   correlationId: string,
   newEventId: () => string,
-): { timeline: TimelineEvent[]; endMs: number; warnings: string[] } {
+): MovieTimeline {
   const count: number = frames.end - frames.start;
   const frameMs: number = 1000 / fps;
-  const endMs: number = round((count * 1000) / fps);
+  const endMs: number = roundMs((count * 1000) / fps);
   const lifecycle = (type: string, t: number, frame?: number): TimelineEvent => ({
     id: newEventId(),
     source: "cappy",
@@ -154,23 +169,23 @@ export function movieTimeline(
     correlationId,
   });
   const drifting: string[] = [];
-  const adapter = events.map((event) => {
+  const adapter: readonly TimelineEvent[] = events.map((event: TimelineEvent): TimelineEvent => {
     if (event.frame === undefined) {
       return event;
     }
     const frame: number = event.frame - frames.start;
     if (Math.abs(event.t - frame * frameMs) >= frameMs) {
-      drifting.push(`${event.type} at ${event.t} ms is on frame ${frame} (${round(frame * frameMs)} ms)`);
+      drifting.push(`${event.type} at ${event.t} ms is on frame ${frame} (${roundMs(frame * frameMs)} ms)`);
     }
     return { ...event, frame };
   });
-  const timeline = [
+  const timeline: TimelineEvent[] = [
     lifecycle("RECORDING_STARTED", 0, 0),
     lifecycle(`${label}_STARTED`, 0, 0),
     ...adapter,
     lifecycle(`${label}_COMPLETED`, endMs),
     lifecycle("RECORDING_STOPPED", endMs),
-  ].map((event, seq: number) => ({ ...event, seq }));
+  ].map((event: TimelineEvent, seq: number): TimelineEvent => ({ ...event, seq }));
   const warnings: string[] =
     drifting.length === 0
       ? []
@@ -184,10 +199,18 @@ export type MovieMaster = {
   /** The master, then `sequence` when the preset keeps a lossless copy. */
   readonly artifacts: readonly Artifact[];
   readonly movie: MovieRecording;
-  readonly checks: readonly { name: string; passed: boolean; detail?: string }[];
+  readonly checks: readonly VerificationCheck[];
   readonly warnings: readonly string[];
   readonly durationMs: number;
 };
+
+type FrameSize = {
+  readonly width: number;
+  readonly height: number;
+};
+
+/** The sampled frames that hold a flat picture. */
+type BlankFrames = { readonly blank: readonly number[] };
 
 type Tools = {
   readonly ffmpeg: ToolInfo;
@@ -199,7 +222,7 @@ function encodeFailure(message: string, details: Record<string, unknown>): Cappy
 }
 
 /** Check an encoded master against the frames it was made from. */
-function verifyMaster(video: EncodedVideo, range: FrameRange, size: { width: number; height: number }, fps: number): string[] {
+function verifyMaster(video: EncodedVideo, range: FrameRange, size: FrameSize, fps: number): string[] {
   const problems: string[] = [];
   if (video.frames !== range.count) {
     problems.push(`${String(video.frames)} frames, expected ${range.count}`);
@@ -234,12 +257,12 @@ export async function produceMovieMaster(
   tools: Tools,
   timeoutMs: number,
 ): Promise<Result<MovieMaster>> {
-  const { config } = capture;
+  const { config }: MovieCapture = capture;
   const range: FrameRange = { directory: capture.hostDir, start: frames.start, count: frames.end - frames.start };
-  const checks: { name: string; passed: boolean; detail?: string }[] = [];
+  const checks: VerificationCheck[] = [];
   const warnings: string[] = [];
 
-  const size = await inspectFrames(range);
+  const size: Result<FrameSize> = await inspectFrames(range);
   if (!size.ok) {
     return size;
   }
@@ -248,12 +271,12 @@ export async function produceMovieMaster(
     passed: true,
     detail: `${range.count} frame(s) ${frames.start}-${frames.end - 1}, ${size.value.width}x${size.value.height}`,
   });
-  const blank = await checkFramesNotBlank(tools.ffmpeg.path, range, timeoutMs);
+  const blank: Result<BlankFrames> = await checkFramesNotBlank(tools.ffmpeg.path, range, timeoutMs);
   if (!blank.ok) {
     return blank;
   }
   checks.push({ name: "movie.not_blank", passed: true });
-  for (const index of blank.value.blank.filter((frame: number) => frame === frames.start || frame === frames.end - 1)) {
+  for (const index of blank.value.blank.filter((frame: number): boolean => frame === frames.start || frame === frames.end - 1)) {
     warnings.push(`movie frame ${index} (the ${index === frames.start ? "first" : "last"} of the master) is blank`);
   }
   const hashes: Result<string[]> = await hashFrames(tools.ffmpeg.path, range, path.join(capture.hostDir, ".frames.sha256"), timeoutMs);
@@ -271,7 +294,7 @@ export async function produceMovieMaster(
     }
   }
 
-  const masterTarget = workspace.resolve(`${directory}/master.mp4`);
+  const masterTarget: Result<ManagedTarget> = workspace.resolve(`${directory}/master.mp4`);
   if (!masterTarget.ok) {
     return masterTarget;
   }
@@ -296,12 +319,12 @@ export async function produceMovieMaster(
     passed: true,
     detail: `${video.value.frames} frames, h264 yuv420p bt709, ${config.fps}/1${audio === undefined ? "" : ", aac"}`,
   });
-  const published = await workspace.publishFile(temp, masterTarget.value.path, { move: true, role: "master" });
+  const published: Result<ManagedFile> = await workspace.publishFile(temp, masterTarget.value.path, { move: true, role: "master" });
   if (!published.ok) {
     await rm(temp, { force: true });
     return published;
   }
-  const durationMs: number = round((range.count * 1000) / config.fps);
+  const durationMs: number = roundMs((range.count * 1000) / config.fps);
   const artifacts: Artifact[] = [
     {
       role: "master",
@@ -318,7 +341,15 @@ export async function produceMovieMaster(
   ];
 
   if (config.lossless) {
-    const sequence = await produceLosslessSequence(range, config.fps, hashes.value, workspace, directory, tools, timeoutMs);
+    const sequence: Result<Artifact> = await produceLosslessSequence(
+      range,
+      config.fps,
+      hashes.value,
+      workspace,
+      directory,
+      tools,
+      timeoutMs,
+    );
     if (!sequence.ok) {
       return sequence;
     }
@@ -352,7 +383,7 @@ async function produceLosslessSequence(
   tools: Tools,
   timeoutMs: number,
 ): Promise<Result<Artifact>> {
-  const target = workspace.resolve(`${directory}/sequence.mkv`);
+  const target: Result<ManagedTarget> = workspace.resolve(`${directory}/sequence.mkv`);
   if (!target.ok) {
     return target;
   }
@@ -363,11 +394,11 @@ async function produceLosslessSequence(
   }
   // Decode the sequence and hash it like the frames: lossless means identical pixels.
   const decoded: Result<string[]> = await hashFrames(tools.ffmpeg.path, { video: temp, count: range.count }, `${temp}.sha256`, timeoutMs);
-  if (!decoded.ok || decoded.value.some((hash: string, index: number) => hash !== expected[index])) {
+  if (!decoded.ok || decoded.value.some((hash: string, index: number): boolean => hash !== expected[index])) {
     await rm(temp, { force: true });
     return err(encodeFailure("the lossless sequence does not decode to the original frames", { decoded: decoded.ok }));
   }
-  const published = await workspace.publishFile(temp, target.value.path, { move: true, role: "sequence" });
+  const published: Result<ManagedFile> = await workspace.publishFile(temp, target.value.path, { move: true, role: "sequence" });
   if (!published.ok) {
     await rm(temp, { force: true });
     return published;
@@ -381,8 +412,4 @@ async function produceLosslessSequence(
     sha256: published.value.entry.sha256,
     source: { tool: "ffmpeg", version: tools.ffmpeg.version },
   });
-}
-
-function round(value: number): number {
-  return Math.round(value * 1000) / 1000;
 }
