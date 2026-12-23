@@ -293,6 +293,35 @@ describe.skipIf(process.platform === "win32")("running the portable OBS", () => 
     expect(await listHome()).toEqual(["1.2.3", "recordings"]);
   });
 
+  it.each([
+    ["loads", { FAKE_OBS_LOADING: JSON.stringify({ untilMs: 60_000 }) }, 1_000],
+    ["settles", {}, 60_000],
+  ])("ends one whose start is cancelled while it %s", async (_stage, loading, settleMs) => {
+    await installed("serves");
+    const controller: AbortController = new AbortController();
+    const starting = startPortableObs(host, { env: { ...process.env, ...loading }, settleMs, signal: controller.signal });
+    const file: string = path.join(home, "instance.json");
+    const instance = async (): Promise<{ obsPid?: number }> =>
+      JSON.parse(await readFile(file, "utf8").catch(() => "{}")) as { obsPid?: number };
+    await expect.poll(async () => (await instance()).obsPid).toBeGreaterThan(0);
+    const obsPid: number = (await instance()).obsPid ?? 0;
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    controller.abort();
+    expect(await starting).toMatchObject({ kind: "failed", error: { code: "OPERATION_CANCELLED" } });
+    expect(() => process.kill(obsPid, 0)).toThrow();
+    expect(await listHome()).toEqual(["1.2.3", "recordings"]);
+  });
+
+  it("starts nothing once it has been cancelled", async () => {
+    await installed("serves");
+    expect(await startPortableObs(host, { env: process.env, signal: AbortSignal.abort() })).toMatchObject({
+      kind: "failed",
+      error: { code: "OPERATION_CANCELLED" },
+    });
+    await expect(launch()).rejects.toThrow();
+    expect(await listHome()).toEqual(["1.2.3", "recordings"]);
+  });
+
   it("reports an OBS that closes while it starts without waiting for the timeout", async () => {
     await installed("exits");
     const result = await startPortableObs(host, { env: process.env, settleMs: 50 });

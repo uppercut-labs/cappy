@@ -1,5 +1,5 @@
 import type { Stats } from "node:fs";
-import { stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import {
@@ -79,6 +79,10 @@ const PICTURE_SETTLE_MS: number = 2_000;
 /** Samples that may fail in a row before Cappy stops sampling. */
 const MAX_SAMPLE_FAILURES: number = 5;
 const DEFAULT_REQUEST_TIMEOUT_MS: number = 10_000;
+/** How long an OBS that did not stop as asked gets to say whether it still records. */
+const STATUS_TIMEOUT_MS: number = 2_000;
+/** Filesystems round the time a file was written. */
+const TIMESTAMP_SLACK_MS: number = 2_000;
 
 const screenshotSchema = z.object({ imageData: z.string() });
 
@@ -105,6 +109,15 @@ export type RecordingStarted = {
   /** Wall-clock time OBS confirmed the output active. */
   readonly confirmedAt: Date;
 };
+
+/** Nothing to keep: no recording was running, or it is in an OBS that is not Cappy's. */
+type NothingToKeep = { readonly kind: "nothing" };
+/** The portable OBS confirmed that it stopped, and left this file. */
+type PartialRecording = { readonly kind: "stopped"; readonly path: string; readonly requestedAt: Date };
+/** The portable OBS never confirmed that it stopped. It may still write the file, when there is one. */
+type UnconfirmedRecording = { readonly kind: "unconfirmed"; readonly path: string | undefined };
+/** What an aborted recording leaves. */
+export type AbandonedRecording = NothingToKeep | PartialRecording | UnconfirmedRecording;
 
 export type VerifiedMaster = {
   readonly path: string;
@@ -153,6 +166,8 @@ export class ObsRecorder {
   /** Set once this recorder started a recording that it has not stopped. */
   private owned: boolean = false;
   private lastOutputPath: string | undefined;
+  /** When Cappy asked OBS to start. */
+  private requestedAt: Date | undefined;
   /** Requests this capture's options allow. */
   private allowed: ReadonlySet<string> = ALLOWED_OBS_REQUESTS;
   private picture: CapturePicture | undefined;
@@ -235,6 +250,11 @@ export class ObsRecorder {
   /** True while a recording this recorder started is still running. */
   get recording(): boolean {
     return this.owned;
+  }
+
+  /** Where the portable OBS records; undefined for the user's own OBS. */
+  get portableRecordings(): string | undefined {
+    return this.portable?.recordings;
   }
 
   get disconnected(): Promise<CappyError> {
@@ -352,6 +372,7 @@ export class ObsRecorder {
     }
     this.lastOutputPath = undefined;
     const requestedAt: Date = new Date();
+    this.requestedAt = requestedAt;
     const started: Result<unknown> = await this.request("StartRecord", undefined, timeoutMs);
     if (started.kind === "failed") {
       return err(
@@ -389,6 +410,7 @@ export class ObsRecorder {
     if (stopped.kind === "failed") {
       return err(recordError("OBS_STOP_FAILED", `OBS refused to stop recording: ${stopped.error.message}`, { cause: stopped.error.code }));
     }
+    this.lastOutputPath = stopReplyPath(stopped.value) ?? this.lastOutputPath;
     const inactive: Result<true> = await this.waitForActive(false, timeoutMs);
     if (inactive.kind === "failed") {
       return err(
@@ -397,7 +419,7 @@ export class ObsRecorder {
     }
     this.owned = false;
     await this.restoreSound();
-    const outputPath: string | undefined = stopReplyPath(stopped.value) ?? this.lastOutputPath;
+    const outputPath: string | undefined = this.lastOutputPath;
     if (outputPath === undefined || outputPath === "") {
       return err(recordError("MASTER_MISSING", "OBS did not report where it wrote the recording"));
     }
@@ -406,12 +428,25 @@ export class ObsRecorder {
 
   /**
    * Best-effort stop for cancellation and failure paths. Only stops a
-   * recording this recorder started.
+   * recording this recorder started, and says what the portable OBS left. A
+   * partial recording in the user's own OBS is theirs.
    */
-  async abort(timeoutMs: number): Promise<void> {
-    if (this.owned) {
-      await this.stop(timeoutMs);
+  async abort(timeoutMs: number): Promise<AbandonedRecording> {
+    const { requestedAt }: ObsRecorder = this;
+    if (!this.owned || requestedAt === undefined) {
+      return { kind: "nothing" };
     }
+    const stopped: Result<string> = await this.stop(timeoutMs);
+    if (this.portable === undefined) {
+      return { kind: "nothing" };
+    }
+    // An earlier request to stop may have been met late: OBS then refuses the second one.
+    const hasStopped: boolean = stopped.kind === "succeeded" || (await this.waitForActive(false, STATUS_TIMEOUT_MS)).kind === "succeeded";
+    if (hasStopped && this.lastOutputPath !== undefined) {
+      this.owned = false;
+      return { kind: "stopped", path: this.lastOutputPath, requestedAt };
+    }
+    return { kind: "unconfirmed", path: this.lastOutputPath ?? (await newestRecording(this.portable.recordings, requestedAt)) };
   }
 
   /**
@@ -654,6 +689,25 @@ export class ObsRecorder {
   }
 }
 
+/** The last file written to a folder since a recording was requested. Only one capture at a time uses the portable OBS. */
+async function newestRecording(directory: string, requestedAt: Date): Promise<string | undefined> {
+  const files: readonly string[] = (await readdir(directory).catch((): string[] => [])).map((name: string): string =>
+    path.join(directory, name),
+  );
+  let newest: { readonly file: string; readonly writtenMs: number } | undefined;
+  for (const file of files) {
+    const written: Stats | undefined = await stat(file).catch((): undefined => undefined);
+    if (
+      written?.isFile() === true &&
+      written.mtimeMs >= requestedAt.getTime() - TIMESTAMP_SLACK_MS &&
+      written.mtimeMs > (newest?.writtenMs ?? 0)
+    ) {
+      newest = { file, writtenMs: written.mtimeMs };
+    }
+  }
+  return newest?.file;
+}
+
 /**
  * Verify the master OBS wrote: an absolute path to a regular, non-empty file
  * written during this recording whose size has stopped changing.
@@ -673,8 +727,7 @@ export async function verifyMaster(
   if (!first.isFile() || first.size === 0) {
     return err(recordError("MASTER_INVALID", "the recording OBS reported is empty or not a file", { path: outputPath, bytes: first.size }));
   }
-  // Allow for filesystem timestamp granularity.
-  if (first.mtimeMs < recordingStartedAt.getTime() - 2_000) {
+  if (first.mtimeMs < recordingStartedAt.getTime() - TIMESTAMP_SLACK_MS) {
     return err(recordError("MASTER_INVALID", "the recording OBS reported predates this capture", { path: outputPath }));
   }
   await new Promise((resolve: (value: unknown) => void): NodeJS.Timeout => setTimeout(resolve, options.settleMs ?? 200));

@@ -89,8 +89,9 @@ export function installOptions(progress: (text: string) => void = (): void => un
  * and serves the fake OBS on their port. Only POSIX hosts can run a script
  * under that name. `silent` never answers, and `exits` closes at once.
  * `FAKE_OBS_LOADING` makes it load slowly, and `FAKE_OBS_LOCKUPS` makes that
- * many launches lock up on their first change. It counts launches in
- * `launches`, beside itself.
+ * many launches lock up on their first change. `FAKE_OBS_RECORDING` holds the
+ * fake OBS's misbehaviors while it records. It counts launches in `launches`,
+ * beside itself, and writes its process ID to `recording` once it records.
  */
 export async function writeFakeObsProgram(directory: string, behavior: "serves" | "silent" | "exits"): Promise<void> {
   const fakeObs: string = pathToFileURL(
@@ -116,7 +117,10 @@ if (${JSON.stringify(behavior)} === "serves") {
     scenes: collection.scene_order.map((scene) => scene.name), currentScene: collection.current_program_scene,
     windows: JSON.parse(process.env.FAKE_OBS_WINDOWS || "[]"),
     ...(process.env.FAKE_OBS_LOADING ? { loading: JSON.parse(process.env.FAKE_OBS_LOADING) } : {}),
-  }));
+    ...(process.env.FAKE_OBS_RECORDING ? { recording: JSON.parse(process.env.FAKE_OBS_RECORDING) } : {}),
+  })).then((server) => setInterval(() => {
+    if (server.recording && !fs.existsSync("recording")) fs.writeFileSync("recording", String(process.pid));
+  }, 20));
 }
 `;
   const file: string = path.join(directory, "bin/64bit/obs64.exe");
