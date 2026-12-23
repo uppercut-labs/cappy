@@ -35,11 +35,27 @@ allow_release_builds=true
 
 The adapter also refuses any endpoint that is not on loopback.
 
+## Classes and types
+
+The addon declares two global classes, `CappyAdapter` (the `Cappy` autoload) and `CappyOperation` (one scenario, recording or replay), so game code can name them as types without loading the addon's scripts. Godot learns global class names when it imports the project. After installing or upgrading the addon, open the project in the editor once, or run this before a launch that has no editor, such as in CI:
+
+```bash
+godot --headless --path ./path-to-godot-project --import
+```
+
+The public methods have written types. Where a method or property takes a JSON object with named keys, the type is `Dictionary[String, Variant]`: the `parameters` and `options` of `register_scenario`, and an operation's `parameters` and `presentation`. `declare_capabilities` takes an `Array[String]`. `op.complete()` takes any `Dictionary` as its result, and `op.event()` any value as its payload.
+
+Godot converts a `{...}` or `[...]` literal to these types when it knows the type of the object being called, as it does for `Cappy` and for a variable typed `CappyOperation`. A value built earlier in a plain `Dictionary` or `Array`, or any literal passed through `call()` or through a variable without a static type, is refused with a script error such as:
+
+```text
+SCRIPT ERROR: Invalid type in function 'register_scenario' in base 'Node (CappyAdapter)'. The dictionary of argument 3 (Dictionary) does not have the same element type as the expected typed dictionary argument.
+```
+
+A refused `register_scenario` leaves the scenario unregistered, so Cappy does not list it.
+
 ## Register a scenario
 
 ```gdscript
-const CappyOperation := preload("res://addons/cappy/cappy_operation.gd")
-
 func _ready() -> void:
 	Cappy.register_scenario(
 		"boss_intro", "Boss intro",
@@ -47,7 +63,7 @@ func _ready() -> void:
 		_prepare_boss, _start_boss,
 		{"validate": _validate_boss})
 
-func _validate_boss(parameters: Dictionary) -> String:
+func _validate_boss(parameters: Dictionary[String, Variant]) -> String:
 	return ""  # A non-empty string rejects the parameters.
 
 func _prepare_boss(op: CappyOperation) -> void:
@@ -111,6 +127,57 @@ When `Engine.get_write_movie_path()` is set, the addon is frame-exact. It advert
 Frame numbering, measured with Godot 4.7.2 (Windows, Forward+ on Vulkan, at 30 and 60 fps): Movie Maker writes the frame drawn at the end of main-loop iteration N as `frame<N as 8 digits>.png`, starting at 0 with the first iteration. Throughout iteration N, in `_physics_process` and `_process` alike, `Engine.get_process_frames()` is N, and `Engine.get_frames_drawn()` read in `_process` is N too (it counts up once the frame is drawn). So the frame on which the addon handles Cappy's `start` shows the game's state right after the scenario's start callback, and frame N + k shows k frames of simulation later. Engine command-line arguments such as `--fixed-fps` do not appear in `OS.get_cmdline_args()`, which is why Cappy passes the rate in `CAPPY_FRAME_RATE`. Movie Maker also writes `frame.wav` (48 kHz, 1600 samples per frame at 30 fps), which Cappy trims to the same frames.
 
 Determinism: the operation's frames depend only on what the game draws from the start frame on. Two renders of the demo's `orb_launch` started on different Movie Maker frames (4 and 5) produced identical per-frame hashes and byte-identical masters. Anything that reads the wall clock, unseeded randomness, or work that finishes on another thread can still differ from run to run.
+
+## Upgrading game code from the 1.x addon
+
+Cappy 2.0.0 changes the addon's interface. Run `cappy addon install` again, then check the following. A game that only passes literals to `Cappy` and to typed operations needs no change.
+
+**Pass typed dictionaries and arrays.** A dictionary or array built in a variable needs a declared type:
+
+```gdscript
+# 1.x
+var specs: Dictionary = {}
+specs["difficulty"] = {"type": "integer", "default": 2}
+var names: Array = ["time_scale"]
+
+# 2.0
+var specs: Dictionary[String, Variant] = {}
+specs["difficulty"] = {"type": "integer", "default": 2}
+var names: Array[String] = ["time_scale"]
+
+Cappy.register_scenario("boss_intro", "Boss intro", specs, _prepare_boss, _start_boss)
+Cappy.declare_capabilities(names)
+```
+
+To convert a dictionary you already have, copy it into a typed one with `specs.assign(untyped)`.
+
+**Do the same for calls Godot cannot check in advance.** Code that reaches the addon through `call()`, or through a variable typed `Node` or `RefCounted`, cannot pass a literal to a typed parameter:
+
+```gdscript
+# 1.x
+cappy.call("register_scenario", "shot", "Shot", {"take": {"type": "integer"}}, _prepare, _start)
+
+# 2.0
+var specs: Dictionary[String, Variant] = {"take": {"type": "integer"}}
+cappy.call("register_scenario", "shot", "Shot", specs, _prepare, _start)
+```
+
+Typing the variable as `CappyAdapter` or `CappyOperation` and calling the method directly also works, because Godot then knows which type to convert the literal to.
+
+**Type values you assign to an operation.** Reading `op.parameters` and `op.presentation` is unchanged, including into a plain `Dictionary`. Code that assigns them, such as a game's own test that builds an operation, needs a `Dictionary[String, Variant]`.
+
+**Replace the preloads if you like.** These lines keep working, and are still the way to name the types in a project that must run before Godot has imported it:
+
+```gdscript
+# 1.x
+const CappyOperation := preload("res://addons/cappy/cappy_operation.gd")
+
+# 2.0: delete the line; CappyOperation is a global class.
+func _prepare_boss(op: CappyOperation) -> void:
+	op.mark_ready()
+```
+
+Godot warns (`shadowed_global_identifier`) about a constant named like a global class. A project that treats that warning as an error must delete the lines. A project with its own class named `CappyAdapter` or `CappyOperation` must rename it.
 
 ## Demo
 
