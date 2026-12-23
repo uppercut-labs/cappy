@@ -179,9 +179,12 @@ async function expectCancelled(running: Running): Promise<Extract<CommandEnvelop
 const readJson = async (relative: string): Promise<Record<string, any>> =>
   JSON.parse(await readFile(path.join(harness.project, ".cappy", relative), "utf8")) as Record<string, any>;
 
+/** The sessions on disk. A session whose folder is there and whose file is not yet is still being saved. */
 async function savedSessions(): Promise<readonly Record<string, any>[]> {
-  const ids: string[] = await readdir(path.join(harness.project, ".cappy/sessions")).catch((): string[] => []);
-  return Promise.all(ids.map((id: string) => readJson(`sessions/${id}/session.json`)));
+  const folder: string = path.join(harness.project, ".cappy/sessions");
+  const ids: string[] = await readdir(folder).catch((): string[] => []);
+  const saved: string[] = ids.filter((id: string): boolean => existsSync(path.join(folder, id, "session.json")));
+  return Promise.all(saved.map((id: string) => readJson(`sessions/${id}/session.json`)));
 }
 
 async function recordedSessionId(): Promise<string> {
