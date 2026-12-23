@@ -32,7 +32,13 @@ function listenForEnter(onEnter: () => void): () => void {
   };
 }
 
-/** Enter stops a running command; Ctrl+C or SIGTERM cancels it, and a second one ends Cappy at once. */
+/**
+ * What cancels a running command: Ctrl+C, SIGTERM, and a closed terminal. Windows also has Ctrl+Break, and ends a
+ * program some seconds after its console window was closed, whatever the program does.
+ */
+const CANCEL_SIGNALS: readonly NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP", ...(process.platform === "win32" ? (["SIGBREAK"] as const) : [])];
+
+/** Enter stops a running command; Ctrl+C, SIGTERM or a closed terminal cancels it, and a second one ends Cappy at once. */
 function listenForInterrupts(options: ListenOptions = {}): Interrupts {
   const stop: Request = newRequest();
   const cancel: Request = newRequest();
@@ -45,14 +51,16 @@ function listenForInterrupts(options: ListenOptions = {}): Interrupts {
     }
     cancel.make();
   };
-  process.on("SIGINT", onSignal);
-  process.on("SIGTERM", onSignal);
+  for (const signal of CANCEL_SIGNALS) {
+    process.on(signal, onSignal);
+  }
   return {
     stop: stop.made,
     cancel: cancel.made,
     dispose(): void {
-      process.off("SIGINT", onSignal);
-      process.off("SIGTERM", onSignal);
+      for (const signal of CANCEL_SIGNALS) {
+        process.off(signal, onSignal);
+      }
       stopListening();
     },
   };
