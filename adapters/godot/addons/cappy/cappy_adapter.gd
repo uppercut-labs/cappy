@@ -1,3 +1,4 @@
+class_name CappyAdapter
 extends Node
 
 ## Cappy adapter and Autoload. It owns registration, protocol routing and
@@ -9,7 +10,8 @@ signal disconnected
 
 enum LinkState { INERT, CONNECTING, HANDSHAKING, ACTIVE, CLOSED }
 
-const CappyOperation: GDScript = preload("res://addons/cappy/cappy_operation.gd")
+# Preloaded, not named by class_name: the game may run before Godot has listed the addon's classes.
+const Operation: GDScript = preload("res://addons/cappy/cappy_operation.gd")
 const ReplayPayload = preload("res://addons/cappy/cappy_replay_payload.gd")
 
 const PROTOCOL_VERSION: int = 1
@@ -39,7 +41,7 @@ var _state: LinkState = LinkState.INERT
 var _scenarios: Dictionary[String, ScenarioRegistration] = {}
 var _scenario_order: Array[String] = []
 var _replay_provider: ReplayProvider = null
-var _operation: CappyOperation = null
+var _operation: Operation = null
 var _frame_rate: int = 0
 
 
@@ -121,10 +123,10 @@ func current_frame() -> int:
 func register_scenario(
 	id: String,
 	display_name: String,
-	parameters: Dictionary,
+	parameters: Dictionary[String, Variant],
 	prepare: Callable,
 	start: Callable,
-	options: Dictionary = {},
+	options: Dictionary[String, Variant] = {},
 ) -> void:
 	var problem: String = _parameter_specs_problem(parameters)
 	if not problem.is_empty():
@@ -174,11 +176,10 @@ func set_replay_provider(
 
 
 ## Declare extra capabilities, such as time_scale or alternate_cameras.
-func declare_capabilities(names: Array) -> void:
-	for value: Variant in names:
-		var name: String = str(value)
-		if not _extra_capabilities.has(name):
-			_extra_capabilities.append(name)
+func declare_capabilities(names: Array[String]) -> void:
+	for capability: String in names:
+		if not _extra_capabilities.has(capability):
+			_extra_capabilities.append(capability)
 
 
 func _movie_frame_rate() -> int:
@@ -273,11 +274,11 @@ func _refuse(op: String, code: String, reason: String) -> void:
 	_send({"type": "failed", "op": op, "code": code, "message": reason.left(2000)})
 
 
-func _begin(op: String, kind: String) -> CappyOperation:
+func _begin(op: String, kind: String) -> Operation:
 	if _operation != null and not _operation.done:
 		_refuse(op, "OPERATION_BUSY", "another operation is active")
 		return null
-	var operation: CappyOperation = CappyOperation.new(op, kind)
+	var operation: Operation = Operation.new(op, kind)
 	operation.message_ready.connect(_send)
 	operation.finished.connect(_release, CONNECT_ONE_SHOT)
 	_operation = operation
@@ -298,16 +299,16 @@ func _prepare_scenario(message: Dictionary) -> void:
 	if resolved.has("error"):
 		_refuse(op, "INVALID_PARAMETERS", str(resolved["error"]))
 		return
-	var values: Dictionary = _dictionary(resolved["values"])
+	var values: Dictionary[String, Variant] = resolved["values"]
 	if scenario.validate.is_valid():
 		var problem: String = str(scenario.validate.call(values))
 		if not problem.is_empty():
 			_refuse(op, "INVALID_PARAMETERS", problem)
 			return
-	var operation: CappyOperation = _begin(op, "scenario")
+	var operation: Operation = _begin(op, "scenario")
 	if operation == null:
 		return
-	operation.configure_scenario(id, values, _dictionary(message.get("presentation")))
+	operation.configure_scenario(id, values, _object(message.get("presentation")))
 	scenario.prepare.call(operation)
 
 
@@ -316,7 +317,7 @@ func _record_start(message: Dictionary) -> void:
 	if _replay_provider == null:
 		_refuse(op, "UNSUPPORTED_OPERATION", "this game does not support freeform recording")
 		return
-	var operation: CappyOperation = _begin(op, "freeform")
+	var operation: Operation = _begin(op, "freeform")
 	if operation == null:
 		return
 	operation.begin_running(_frame_rate)
@@ -333,19 +334,19 @@ func _prepare_replay(message: Dictionary) -> void:
 	if not replay.error_code.is_empty():
 		_refuse(op, replay.error_code, replay.problem)
 		return
-	var operation: CappyOperation = _begin(op, "replay")
+	var operation: Operation = _begin(op, "replay")
 	if operation == null:
 		return
 	operation.configure_replay(
 		replay.bytes,
 		str(handoff.get("format", "")),
-		_dictionary(message.get("presentation")),
+		_object(message.get("presentation")),
 	)
 	_replay_provider.prepare.call(operation)
 
 
 func _start(op: String) -> void:
-	var operation: CappyOperation = _operation
+	var operation: Operation = _operation
 	if operation == null or operation.id != op or not operation.is_ready_to_start():
 		return
 	# Announce started before invoking game code, so its events come after it.
@@ -357,7 +358,7 @@ func _start(op: String) -> void:
 
 
 func _stop(op: String) -> void:
-	var operation: CappyOperation = _operation
+	var operation: Operation = _operation
 	if operation == null or operation.id != op or operation.done:
 		return
 	if operation.kind == "freeform" and _replay_provider != null:
@@ -371,7 +372,7 @@ func _cancel(op: String) -> void:
 		_operation.cancel_operation()
 
 
-func _release(operation: RefCounted) -> void:
+func _release(operation: Operation) -> void:
 	if _operation == operation:
 		_operation = null
 
@@ -429,7 +430,7 @@ func _resolve_parameters(specs: Dictionary, raw: Variant) -> Dictionary:
 	if not raw is Dictionary:
 		return {"error": "parameters must be an object"}
 	var provided: Dictionary = raw
-	var values: Dictionary = {}
+	var values: Dictionary[String, Variant] = {}
 	for name: Variant in provided:
 		if not specs.has(name):
 			return {"error": "unknown parameter \"%s\"" % name}
@@ -512,6 +513,13 @@ func _dictionary(value: Variant) -> Dictionary:
 	if value is Dictionary:
 		return value
 	return {}
+
+
+## A JSON object from the controller, with the String keys the operation declares.
+func _object(value: Variant) -> Dictionary[String, Variant]:
+	var object: Dictionary[String, Variant] = {}
+	object.assign(_dictionary(value))
+	return object
 
 
 ## The endpoint's host must be exactly a loopback host, with no userinfo.
