@@ -161,7 +161,7 @@ describe("cappy record --capture with an OBS window", () => {
     expect(failed.result).toMatchObject({
       kind: "failed",
       error: { code: "OBS_WINDOW_NOT_FOUND" },
-      data: { replayable: false, master: { role: "master" }, session: { status: "failed" } },
+      data: { replayable: false, master: { role: "master" }, session: { state: { kind: "failed" } } },
     });
   });
 });

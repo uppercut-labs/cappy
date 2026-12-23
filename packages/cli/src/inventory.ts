@@ -34,7 +34,7 @@ type ReadComparisonRecord = {
   readonly createdAt: string;
 };
 
-/** What a capture's manifest says, read isoTimestamp so a newer or damaged manifest is still recognized. */
+/** What a capture's manifest says, read loosely so a newer or damaged manifest is still recognized. */
 export type CaptureRecord = AbsentRecord | UnreadableRecord | ReadCaptureRecord;
 export type SessionRecord = AbsentRecord | UnreadableRecord | ReadSessionRecord;
 export type ComparisonRecord = AbsentRecord | UnreadableRecord | ReadComparisonRecord;
@@ -68,12 +68,26 @@ const comparisonManifest = z.object({
   createdAt: isoTimestamp,
 });
 
-const sessionMetadata = z.object({
-  status: z.enum(["active", "completed", "failed", "cancelled"]),
-  origin: z.enum(["scenario", "freeform"]),
-  startedAt: isoTimestamp,
-  correlationId: z.string().min(1),
+type SessionMetadata = Omit<ReadSessionRecord, "kind">;
+
+const sessionStatus = z.enum(["active", "completed", "failed", "cancelled"]);
+const sessionOrigin = z.enum(["scenario", "freeform"]);
+const sessionMetadataBase = { startedAt: isoTimestamp, correlationId: z.string().min(1) };
+const sessionMetadataV2 = z.object({
+  ...sessionMetadataBase,
+  state: z.object({ kind: sessionStatus }),
+  origin: z.object({ kind: sessionOrigin }),
 });
+
+/** A session's metadata, from the file of any version so far. */
+const sessionMetadata: z.ZodType<SessionMetadata> = z.union([
+  z.object({ ...sessionMetadataBase, status: sessionStatus, origin: sessionOrigin }),
+  sessionMetadataV2.transform(({ state, origin, ...rest }: z.output<typeof sessionMetadataV2>): SessionMetadata => ({
+    ...rest,
+    status: state.kind,
+    origin: origin.kind,
+  })),
+]);
 
 type ReadDocument<T> = { readonly kind: "read"; readonly document: T };
 
@@ -154,7 +168,7 @@ async function readCapture(file: ManagedFile | undefined): Promise<CaptureRecord
 }
 
 async function readSession(file: ManagedFile | undefined): Promise<SessionRecord> {
-  const read: AbsentRecord | UnreadableRecord | ReadDocument<z.output<typeof sessionMetadata>> = await readDocument(file, sessionMetadata);
+  const read: AbsentRecord | UnreadableRecord | ReadDocument<SessionMetadata> = await readDocument(file, sessionMetadata);
   return read.kind === "read" ? { kind: "read", ...read.document } : read;
 }
 

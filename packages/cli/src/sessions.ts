@@ -6,11 +6,14 @@ import {
   type ReplayEnvelope,
   type Result,
   type Session,
+  type StoredSession,
   type TimelineEvent,
+  assertNever,
   cappyError,
   err,
   newId,
   ok,
+  parseStoredSession,
   sessionSchema,
 } from "@uppercut-labs/cappy-internal-core";
 import { MAX_INLINE_REPLAY_BYTES, type ReplayHandoff } from "@uppercut-labs/cappy-internal-protocol";
@@ -35,7 +38,8 @@ function sessionDir(id: string): string {
 /**
  * Persists sessions under `sessions/<id>/` in the managed workspace:
  * `session.json` (metadata), `replay.bin` (the adapter's opaque payload), and
- * `timeline.json` (normalized events).
+ * `timeline.json` (normalized events). Reads the session files of Cappy 1.x too,
+ * and writes only the current form.
  */
 export class SessionStore {
   constructor(private readonly workspace: ManagedWorkspace) {}
@@ -66,6 +70,7 @@ export class SessionStore {
     return written.kind === "succeeded" ? ok(written.value.path) : written;
   }
 
+  /** Read a session's metadata. A 1.x session comes back in the current form; its file stays as it is. */
   async load(id: string): Promise<Result<Session>> {
     if (!SESSION_ID.test(id)) {
       return err(cappyError("SESSION_NOT_FOUND", `"${id}" is not a session ID`, OPERATION, { retryable: false }));
@@ -80,10 +85,24 @@ export class SessionStore {
     } catch (cause) {
       return err(cappyError("SESSION_INVALID", `session ${id} metadata is unreadable`, OPERATION, { details: { cause: String(cause) } }));
     }
-    const parsed: ParsedSession = sessionSchema.safeParse(raw);
-    return parsed.success
-      ? ok(parsed.data)
-      : err(cappyError("SESSION_INVALID", `session ${id} metadata is invalid`, OPERATION, { details: { reason: parsed.error.message } }));
+    const stored: StoredSession = parseStoredSession(raw);
+    switch (stored.kind) {
+      case "read":
+        return ok(stored.session);
+      case "newer":
+        return err(
+          cappyError(
+            "SESSION_INVALID",
+            `session ${id} was written by a newer version of Cappy (session schema ${stored.schemaVersion}); update Cappy to read it`,
+            OPERATION,
+            { details: { schemaVersion: stored.schemaVersion }, retryable: false },
+          ),
+        );
+      case "invalid":
+        return err(cappyError("SESSION_INVALID", `session ${id} metadata is invalid`, OPERATION, { details: { reason: stored.reason } }));
+      default:
+        return assertNever(stored);
+    }
   }
 
   /**
@@ -133,11 +152,7 @@ export class SessionStore {
    * Verify a stored replay payload and build the handoff that returns it to
    * the adapter: inline when small, otherwise a path inside the managed root.
    */
-  async replayHandoff(session: Session): Promise<Result<ReplayHandoff>> {
-    const envelope: ReplayEnvelope | undefined = session.replay;
-    if (envelope === undefined) {
-      return err(cappyError("SESSION_NOT_REPLAYABLE", `session ${session.id} has no replay payload`, OPERATION, { retryable: false }));
-    }
+  async replayHandoff(envelope: ReplayEnvelope): Promise<Result<ReplayHandoff>> {
     const file: ManagedFile | undefined = this.workspace.managed(envelope.path);
     if (file === undefined) {
       return err(invalidPayload("replay payload is not a managed file in this workspace", { path: envelope.path }));
@@ -173,10 +188,13 @@ export async function reconcileOrphanedSessions(
   for (const file of workspace.listManaged("sessions/").filter((entry: ManagedFile): boolean => entry.path.endsWith("/session.json"))) {
     const id: string = file.path.split("/")[1] ?? "";
     const loaded: Result<Session> = await store.load(id);
-    if (loaded.kind === "failed" || loaded.value.status !== "active" || live.has(loaded.value.correlationId)) {
+    if (loaded.kind === "failed" || loaded.value.state.kind !== "active" || live.has(loaded.value.correlationId)) {
       continue;
     }
-    const saved: Result<Session> = await store.save({ ...loaded.value, status: "failed", endedAt: new Date().toISOString() });
+    const saved: Result<Session> = await store.save({
+      ...loaded.value,
+      state: { kind: "failed", endedAt: new Date().toISOString() },
+    });
     if (saved.kind === "succeeded") {
       reconciled.push(id);
     }

@@ -2,6 +2,7 @@ import {
   type CappyConfig,
   type CommandResult,
   type LoadedConfig,
+  type ReplayEnvelope,
   type Result,
   type Session,
   type TimelineEvent,
@@ -53,6 +54,7 @@ type Replayable = {
   /** The ID the command was given. */
   readonly sessionId: string;
   readonly session: Session;
+  readonly replay: ReplayEnvelope;
   readonly handoff: ReplayHandoff;
 };
 
@@ -67,10 +69,11 @@ async function loadReplayable(store: SessionStore, sessionId: string, config: Ca
     return loaded;
   }
   const session: Session = loaded.value;
-  if (session.status !== "completed" || session.replay === undefined) {
+  const { state }: Session = session;
+  if (state.kind !== "completed" || state.replay === undefined) {
     return err(
-      cappyError("SESSION_NOT_REPLAYABLE", `session ${sessionId} is ${session.status} and has no stored replay`, "replay", {
-        details: { status: session.status },
+      cappyError("SESSION_NOT_REPLAYABLE", `session ${sessionId} is ${state.kind} and has no stored replay`, "replay", {
+        details: { status: state.kind },
         retryable: false,
       }),
     );
@@ -83,12 +86,12 @@ async function loadReplayable(store: SessionStore, sessionId: string, config: Ca
       }),
     );
   }
-  const handoff: Result<ReplayHandoff> = await store.replayHandoff(session);
-  return handoff.kind === "succeeded" ? ok({ sessionId, session, handoff: handoff.value }) : handoff;
+  const handoff: Result<ReplayHandoff> = await store.replayHandoff(state.replay);
+  return handoff.kind === "succeeded" ? ok({ sessionId, session, replay: state.replay, handoff: handoff.value }) : handoff;
 }
 
 /** Check the connected adapter can replay the session; returns warnings. */
-function checkCompatibility(recorded: Session, connection: AdapterConnection): Result<string[]> {
+function checkCompatibility({ session: recorded, replay }: Replayable, connection: AdapterConnection): Result<string[]> {
   const current: NegotiatedAdapter = connection.negotiated;
   if (current.adapter.name !== recorded.adapter.name) {
     return err(
@@ -103,7 +106,7 @@ function checkCompatibility(recorded: Session, connection: AdapterConnection): R
       ),
     );
   }
-  const missing: string[] = missingCapabilities(connection.capabilities, recorded.replay?.requiredCapabilities ?? ["replay"]);
+  const missing: string[] = missingCapabilities(connection.capabilities, replay.requiredCapabilities);
   if (missing.length > 0) {
     return err(
       cappyError("CAPABILITY_MISSING", `the current adapter cannot replay this session: missing ${missing.join(", ")}`, "replay", {
@@ -142,8 +145,8 @@ function planReplay(
   connection: AdapterConnection,
   replayable: Replayable,
 ): Result<CapturePlan> {
-  const { sessionId, session, handoff }: Replayable = replayable;
-  const compatible: Result<string[]> = checkCompatibility(session, connection);
+  const { sessionId, handoff }: Replayable = replayable;
+  const compatible: Result<string[]> = checkCompatibility(replayable, connection);
   if (compatible.kind === "failed") {
     return compatible;
   }
@@ -255,7 +258,7 @@ async function playback(context: CommandContext, sessionId: string): Promise<Com
   const { connection }: GameSession = game.value;
   const interrupts: Interrupts = context.listenForInterrupts();
   try {
-    const compatible: Result<string[]> = checkCompatibility(replayable.value.session, connection);
+    const compatible: Result<string[]> = checkCompatibility(replayable.value, connection);
     if (compatible.kind === "failed") {
       return commandFailure("replay", compatible.error, options);
     }

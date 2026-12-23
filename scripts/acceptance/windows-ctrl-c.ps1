@@ -46,7 +46,7 @@ elseif ($cappy.ExitCode -ne 130) { $failures += "exit code $($cappy.ExitCode), e
 if ($cappy.HasExited) {
   $result = $stdout.Result | ConvertFrom-Json
   if ($result.error.code -ne "OPERATION_CANCELLED") { $failures += "error $($result.error.code), expected OPERATION_CANCELLED" }
-  if ($result.data.session.status -ne "cancelled") { $failures += "session $($result.data.session.status), expected cancelled" }
+  if ($result.data.session.state.kind -ne "cancelled") { $failures += "session $($result.data.session.state.kind), expected cancelled" }
 }
 Start-Sleep 1
 $leftover = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*$project*" -or $_.CommandLine -like "*adapter-simulator*" }

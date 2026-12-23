@@ -160,7 +160,7 @@ describe("Node example adapter", () => {
     const recorded = await runCli(harness, ["record", "--duration", "0.9"]);
     expect(recorded.code, JSON.stringify(recorded.result["error"])).toBe(0);
     const session = recorded.result["data"]["session"];
-    expect(session).toMatchObject({ status: "completed", replay: { format: "ball-kicks-v1" } });
+    expect(session).toMatchObject({ state: { kind: "completed", replay: { format: "ball-kicks-v1" } } });
     const stored: Event[] = JSON.parse(
       await readFile(path.join(harness.project, ".cappy/sessions", session.id, "timeline.json"), "utf8"),
     ) as Event[];

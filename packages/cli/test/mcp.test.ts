@@ -202,7 +202,7 @@ describe("local MCP", () => {
         const ids = await readdir(path.join(harness.project, ".cappy/sessions"));
         return JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", ids[0] ?? "", "session.json"), "utf8")) as unknown;
       })
-      .toMatchObject({ status: "cancelled" });
+      .toMatchObject({ state: { kind: "cancelled" } });
     await expect.poll(async () => (await call("cappy_inventory")).kind === "succeeded").toBe(true);
     expect(harness.obs.requests.map((request) => request.requestType)).toContain("StopRecord");
   });
@@ -217,7 +217,7 @@ describe("local MCP", () => {
     await local.close();
     const ids = await readdir(path.join(harness.project, ".cappy/sessions"));
     expect(JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", ids[0] ?? "", "session.json"), "utf8"))).toMatchObject({
-      status: "cancelled",
+      state: { kind: "cancelled" },
     });
   });
 
@@ -265,7 +265,7 @@ describe("local MCP", () => {
       expect(result.isError).toBe(false);
       expect(commandEnvelope.parse(result.structuredContent)).toMatchObject({
         kind: "succeeded",
-        data: { session: { status: "completed" } },
+        data: { session: { state: { kind: "completed" } } },
       });
       // A second protocol message proves recording never attached readline to MCP stdin.
       expect((await executable.callTool({ name: "cappy_inventory", arguments: { kind: "session" } })).isError).toBe(false);
@@ -301,7 +301,7 @@ describe("local MCP", () => {
               await readFile(path.join(harness.project, ".cappy/sessions", ids[0] ?? "", "session.json"), "utf8"),
             ) as unknown;
           })
-          .toMatchObject({ status: "cancelled" });
+          .toMatchObject({ state: { kind: "cancelled" } });
       } finally {
         await executable.close();
       }

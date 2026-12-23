@@ -118,7 +118,7 @@ describe("derivatives and manifests", () => {
     const session = JSON.parse(
       await readFile(path.join(harness.project, ".cappy/sessions", manifest["identity"]["sessionId"], "session.json"), "utf8"),
     );
-    expect(session).toMatchObject({ origin: "scenario", status: "completed", scenario: { id: "boss_intro" } });
+    expect(session).toMatchObject({ origin: { kind: "scenario", id: "boss_intro" }, state: { kind: "completed" } });
   });
 
   it.each([
