@@ -105,13 +105,13 @@ npx cappy replay <session-id> -C <project-dir>                # then capture it
 ```
 
 - A capture is done only when `data.state` is `succeeded`. Its folder, `.cappy/captures/<capture-id>/`, holds the master, derivatives, and `manifest.json`.
-- The finished master is checked for a black or frozen picture and missing sound; report any warning about it, and see `videoCheck` in the manifest.
+- The finished master must not be black or frozen and must have sound, or the capture fails with `VIDEO_BLACK`, `VIDEO_FROZEN`, or `VIDEO_SILENT`. For a game without sound, set `"check": { "sound": false }` in the preset. The manifest's `videoCheck` has the measurements.
 - Takes never overwrite. Run the command again for the next take, or pass `--take <n>`; an existing take fails with `TAKE_EXISTS`.
 - `npx cappy run <scenario> --no-capture` checks a scenario's events without recording anything.
 - `npx cappy batch <file.json>` captures a list of scenario and replay jobs, each with its own params, preset, and build; `--keep-going` runs the rest after a failure.
 - `record --json` returns the session as `data.session`: replay it by `data.session.id`, and read how it ended from `data.session.state.kind` (`completed`, `failed`, or `cancelled`). Up to 1.x that was `data.session.status`. Sessions recorded by Cappy 1.x still replay.
 - Only sessions made by `record` can be replayed. `--headless` in `game.args` is fine for `scenarios`, `record`, and `replay --no-capture`, but OBS needs a visible window to capture.
-- Ctrl+C cancels (exit 130) and stops any recording Cappy started. During `record`, Enter stops and keeps the session.
+- Ctrl+C cancels, also while OBS or the game is still starting (exit 130). It closes the game and any OBS Cappy started and still prints a result. Send it once and wait: a second one ends Cappy without a result. During `record`, Enter stops and keeps the session.
 
 ### 6. Compare and export (when asked)
 
