@@ -22,13 +22,10 @@ function chunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([length, body, checksum]);
 }
 
+type Rgb = readonly [number, number, number];
+
 /** Encode an 8-bit RGB PNG, with an optional tEXt comment. */
-export function encodePng(
-  width: number,
-  height: number,
-  pixel: (x: number, y: number) => readonly [number, number, number],
-  comment?: string,
-): Buffer {
+export function encodePng(width: number, height: number, pixel: (x: number, y: number) => Rgb, comment?: string): Buffer {
   const header: Buffer<ArrayBuffer> = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
@@ -52,10 +49,10 @@ export function encodePng(
 /** A frame shown during an operation: a moving bar over a colour that changes every frame. */
 export function operationFrame(offset: number, blank: boolean): Buffer {
   if (blank) {
-    return encodePng(FRAME_WIDTH, FRAME_HEIGHT, () => [0, 0, 0], "BLANK");
+    return encodePng(FRAME_WIDTH, FRAME_HEIGHT, (): Rgb => [0, 0, 0], "BLANK");
   }
   const bar: number = offset % FRAME_WIDTH;
-  return encodePng(FRAME_WIDTH, FRAME_HEIGHT, (x: number, y: number) =>
+  return encodePng(FRAME_WIDTH, FRAME_HEIGHT, (x: number, y: number): Rgb =>
     x === bar ? [255, 255, 255] : [(offset * 7) % 256, (y * 6) % 256, (x * 4) % 256],
   );
 }
@@ -63,7 +60,7 @@ export function operationFrame(offset: number, blank: boolean): Buffer {
 /** A frame shown outside any operation; it differs from run to run, so it must never reach a master. */
 function idleFrame(frame: number): Buffer {
   const shade: number = (frame * 13 + Date.now()) % 200;
-  return encodePng(FRAME_WIDTH, FRAME_HEIGHT, (x: number) => [shade, (x * 2) % 256, 30]);
+  return encodePng(FRAME_WIDTH, FRAME_HEIGHT, (x: number): Rgb => [shade, (x * 2) % 256, 30]);
 }
 
 /** Write a 16-bit mono PCM WAV of `samples` samples: a tone whose pitch follows the frame. */
@@ -103,14 +100,15 @@ export type MovieOptions = {
 /** Renders frames on a timer and runs per-frame callbacks, like an engine's main loop. */
 export class MovieClock {
   /** The frame the next render produces. */
-  private next = 0;
+  private next: number = 0;
   private operationStart: number | undefined;
+  private isStopped: boolean = false;
   private readonly timer: NodeJS.Timeout;
-  private readonly callbacks = new Set<(frame: number) => void>();
+  private readonly callbacks: Set<(frame: number) => void> = new Set();
 
   constructor(private readonly options: MovieOptions) {
     mkdirSync(path.dirname(options.file), { recursive: true });
-    this.timer = setInterval(() => this.render(), options.frameIntervalMs ?? 2);
+    this.timer = setInterval((): void => this.render(), options.frameIntervalMs ?? 2);
   }
 
   get fps(): number {
@@ -135,19 +133,19 @@ export class MovieClock {
   /** Run `callback` for every frame from now on, before it is drawn, until it returns. */
   onFrame(callback: (frame: number) => void): () => void {
     this.callbacks.add(callback);
-    return () => this.callbacks.delete(callback);
+    return (): void => {
+      this.callbacks.delete(callback);
+    };
   }
 
-  private stopped = false;
-
   stop(): void {
-    if (this.stopped) {
+    if (this.isStopped) {
       return;
     }
-    this.stopped = true;
+    this.isStopped = true;
     clearInterval(this.timer);
     if (this.options.audio === true) {
-      const sampleRate = 48_000 as const;
+      const sampleRate: number = 48_000;
       writeWav(
         path.join(path.dirname(this.options.file), "frame.wav"),
         sampleRate,
