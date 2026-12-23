@@ -5,6 +5,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { HELP, main } from "@uppercut-labs/cappy-internal-cli";
+import { ok } from "@uppercut-labs/cappy-internal-core";
 import type * as Obs from "@uppercut-labs/cappy-internal-obs";
 import { type LocalMcp, createLocalMcp } from "../src/mcp.js";
 import {
@@ -27,7 +28,7 @@ vi.mock("@uppercut-labs/cappy-internal-obs", async (original) => ({
   ...(await original<typeof Obs>()),
   // `cappy obs install` downloads OBS; here it is already in place.
   installPortableObs: (host: Obs.PortableObsHost): ReturnType<typeof Obs.installPortableObs> =>
-    Promise.resolve({ kind: "succeeded", value: { version: host.release.version, directory: host.home, changed: false } }),
+    Promise.resolve(ok({ version: host.release.version, directory: host.home, changed: false })),
 }));
 
 /** What the cases work on, recorded once. */
