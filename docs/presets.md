@@ -157,7 +157,7 @@ What happens:
 
 What the picture and the sound hold:
 
-- **The whole window, with its title bar.** macOS may show a recording symbol in that title bar. Launch the game without a border, or full screen, for a picture of the game alone. A lit title bar also keeps the `black` check from failing on a game that renders nothing; the `frozen` check still finds it.
+- **The whole window, with its title bar.** macOS may show a recording symbol in that title bar. Launch the game without a border for a picture of the game alone. A lit title bar also keeps the `black` check from failing on a game that renders nothing; the `frozen` check still finds it.
 - **Only that window.** Other windows may cover it. It must stay on the current desktop, and on one display. A window that is dragged is out of place in the picture for a moment. The mouse pointer is not recorded.
 - **Only the application's sound.** macOS counts programs started from the same terminal session as one application, so the sound of another program you started there is recorded too. The level is the application's own on a stereo output. On an audio interface with many channels macOS lowers it, by 20 dB on one with 20 channels.
 

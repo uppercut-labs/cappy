@@ -1,6 +1,6 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync } from "node:fs";
-import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -146,6 +146,37 @@ describe.skipIf(skipReason !== undefined)(`window recorder on a real window${ski
     const { code, result } = await long;
     expect(code, JSON.stringify(result["error"])).toBe(0);
     expect(decoded(await masterOf(result)).frames).toBeGreaterThan(9 * 60 - 1);
+  });
+
+  it("records an application's own sound and not another's, and knows an application without a Dock icon", async () => {
+    // Started by macOS itself, so it is an application of its own and not part of this terminal session.
+    const contents: string = path.join(holder, "Sounding.app/Contents");
+    await mkdir(path.join(contents, "MacOS"), { recursive: true });
+    await copyFile(application, path.join(contents, "MacOS/sounding"));
+    await writeFile(
+      path.join(contents, "Info.plist"),
+      `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.cappy-sounding</string><key>CFBundleExecutable</key><string>sounding</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/></dict></plist>`,
+    );
+    execFileSync("open", ["-n", path.dirname(contents), "--args", "--sound-for", "25"]);
+    const silent = spawn(application, [], { stdio: ["pipe", "ignore", "inherit"] });
+    try {
+      const peakOf = async (name: string): Promise<number> => {
+        const output: string = path.join(project, "sound.mp4");
+        await rm(output, { force: true });
+        const recording = spawn(recorder, ["record", "--application", name, "--output", output], { stdio: ["pipe", "ignore", "inherit"] });
+        const closed = new Promise<void>((resolve) => recording.once("close", () => resolve()));
+        await delay(5_000);
+        recording.stdin.end();
+        await closed;
+        return Number(/max_volume: (-?[\d.]+) dB/.exec(media("ffmpeg", ["-i", output, "-af", "volumedetect", "-f", "null", "-"]))?.[1]);
+      };
+      expect(await peakOf("com.example.cappy-sounding")).toBeGreaterThan(-70);
+      expect(await peakOf("cappy-window-app")).toBeLessThan(-70);
+      // Still sounding, so the silence before was not the end of the tone.
+      expect(await peakOf("com.example.cappy-sounding")).toBeGreaterThan(-70);
+    } finally {
+      silent.stdin.end();
+    }
   });
 
   it("names the titles it saw when none matches", async () => {

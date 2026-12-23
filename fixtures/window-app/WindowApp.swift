@@ -3,6 +3,7 @@ import AppKit
 
 // A window to record: a square that moves without end on a dark background. A line on standard input
 // changes it: `flash` turns the background white and starts a tone, `quit` ends the application.
+// With `--sound-for <seconds>` it sounds the tone from the start and quits by itself, without standard input.
 
 private let sampleRate: Double = 48_000
 private let toneFrequency: Double = 440
@@ -68,6 +69,13 @@ private let timer: Timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { _ in
     MainActor.assumeIsolated { scene.advance() }
 }
 RunLoop.main.add(timer, forMode: .common)
+
+private let arguments: [String] = CommandLine.arguments
+if let option: Int = arguments.firstIndex(of: "--sound-for"), option + 1 < arguments.count, let seconds: Double = Double(arguments[option + 1]) {
+    tone.isOn = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { exit(0) }
+    app.run()
+}
 
 Thread.detachNewThread {
     while let line: String = readLine() {

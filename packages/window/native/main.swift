@@ -138,10 +138,11 @@ private final class RecordCommand {
 
 private func candidate(_ window: SCWindow, gameGroup: Int?) -> WindowCandidate {
     let pid: pid_t = window.owningApplication?.processID ?? 0
+    let owner: WindowOwner = WindowOwner(window)
     return WindowCandidate(
         id: window.windowID,
-        application: window.owningApplication?.applicationName ?? "",
-        bundleIdentifier: window.owningApplication?.bundleIdentifier ?? "",
+        application: owner.name,
+        bundleIdentifier: owner.bundleIdentifier,
         title: window.title ?? "",
         layer: window.windowLayer,
         width: window.frame.width,
