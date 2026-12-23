@@ -9,8 +9,10 @@ export interface Interrupts {
   dispose(): void;
 }
 
+export type CommandFlags = Readonly<Record<string, string | boolean | readonly string[] | undefined>>;
+
 /** What every command receives from the CLI shell. */
-export interface CommandContext {
+export type CommandContext = {
   readonly projectDir: string;
   /** Explicit config path from `--config`, relative to the project. */
   readonly configPath?: string;
@@ -18,7 +20,7 @@ export interface CommandContext {
   readonly correlationId: string;
   /** Command arguments after the command name. */
   readonly positionals: readonly string[];
-  readonly flags: Readonly<Record<string, string | boolean | readonly string[] | undefined>>;
+  readonly flags: CommandFlags;
   /** MCP request cancellation, including transport disconnect and server shutdown. */
   readonly signal?: AbortSignal;
   /** Replaces the shipped window recorder program, for tests. */
@@ -27,6 +29,12 @@ export interface CommandContext {
   progress(text: string): void;
   /** Start listening for stop/cancel requests. */
   listenForInterrupts(): Interrupts;
+};
+
+/** The value of a flag that takes one, such as `--preset`; undefined when it was not given. */
+export function textFlag(context: Pick<CommandContext, "flags">, name: string): string | undefined {
+  const value: CommandFlags[string] = context.flags[name];
+  return typeof value === "string" ? value : undefined;
 }
 
 /** Output sinks and operator input, injectable so the CLI can run in-process under test. */
@@ -41,6 +49,6 @@ export interface CliIO {
 
 /** Interrupts that never fire, for non-interactive use. */
 export function noInterrupts(): Interrupts {
-  const never = new Promise<void>(() => undefined);
-  return { stop: never, cancel: never, dispose: () => undefined };
+  const never: Promise<void> = new Promise<void>((): void => undefined);
+  return { stop: never, cancel: never, dispose: (): void => undefined };
 }
