@@ -89,7 +89,8 @@ export function installOptions(progress: (text: string) => void = (): void => un
  * and serves the fake OBS on their port. Only POSIX hosts can run a script
  * under that name. `silent` never answers, and `exits` closes at once.
  * `FAKE_OBS_LOADING` makes it load slowly, and `FAKE_OBS_LOCKUPS` makes that
- * many launches lock up on their first change. `FAKE_OBS_RECORDING` holds the
+ * many launches lock up on their first change. `FAKE_OBS_DEAF` makes it ignore
+ * a request to close, as a loading OBS does. `FAKE_OBS_RECORDING` holds the
  * fake OBS's misbehaviors while it records. It counts launches in `launches`,
  * beside itself, and writes its process ID to `recording` once it records.
  */
@@ -108,6 +109,7 @@ fs.writeFileSync("launch.json", JSON.stringify({ args: process.argv.slice(2), se
 fs.mkdirSync(root + ".sentinel", { recursive: true });
 if (${JSON.stringify(behavior)} === "exits") process.exit(3);
 setInterval(() => undefined, 1000);
+if (process.env.FAKE_OBS_DEAF) process.on("SIGTERM", () => undefined);
 if (${JSON.stringify(behavior)} === "serves") {
   const settings = JSON.parse(fs.readFileSync(root + "plugin_config/obs-websocket/config.json", "utf8"));
   const recordDirectory = /^FilePath=(.*)$/m.exec(fs.readFileSync(root + "basic/profiles/Cappy/basic.ini", "utf8"))[1];
