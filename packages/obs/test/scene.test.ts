@@ -305,6 +305,15 @@ describe("a managed scene", () => {
     expect(obs.audibleAtStart).toEqual([]);
   });
 
+  it("gives the user's OBS its scene and sound back when a capture is abandoned, before the recorder is closed", async () => {
+    await start({ windows: [GAME], inputs: [{ name: "Desktop Audio", kind: "wasapi_output_capture", muted: false }] });
+    await prepare(managed);
+    await recorder.start(TIMEOUT_MS);
+    expect([obs.currentScene, obs.inputs.get("Desktop Audio")?.muted]).toEqual(["Capture", true]);
+    await recorder.abort(TIMEOUT_MS);
+    expect([obs.currentScene, obs.inputs.get("Desktop Audio")?.muted]).toEqual(["Gameplay", false]);
+  });
+
   it("leaves the live scene alone when someone switched it during the capture", async () => {
     await start({ scenes: ["Gameplay", "Break"], windows: [GAME] });
     await prepare(managed);
