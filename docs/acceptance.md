@@ -22,35 +22,35 @@ Then follow [getting-started.md](getting-started.md) end to end with the Godot d
 
 Host: macOS 27.0 (arm64), Node.js 24.18.0, Godot 4.7.2, FFmpeg/ffprobe 9.0.1, OBS Studio 32.2.2 (WebSocket 5.7.4). Run 2026-09-25 (America/Chicago).
 
-| Area | Result | Evidence |
-| --- | --- | --- |
-| Typecheck, lint, whitespace | Pass | `npm run typecheck`, `npm run lint`, `git diff --check` |
-| Normal suite | Pass | `npm test`: 189 passed, 10 skipped (opt-in real-tool tests) |
-| Real FFmpeg/ffprobe | Pass | `CAPPY_REAL_TOOLS=1 npm test`: a real H.264/AAC master probed; real mp4, clip, thumbnail, and still derivatives; a zero-frame still fails and keeps the master |
-| Real Godot scenario and replay | Pass | headless Godot 4.7.2: scenario registry, deterministic `orb_launch` timelines, validation hook, freeform record and replay, replay captured through the full pipeline (with the fake OBS) |
-| Processes | Pass | game launched with endpoint and token; process group stopped after `scenarios`; a game that never connects is killed after `connectMs`; a game that exits early is reported |
-| Signals | Pass | the real `cappy` binary exits 130 on SIGINT with cancelled metadata; Enter stops a recording |
-| Paths | Pass | traversal, absolute, drive-letter, symlinked-directory, and swapped-symlink cases rejected; real paths used for Git-ignore checks under `/private/var` temp folders |
-| Getting started, steps 1-6 | Pass | build, `godot:demo`, config, `doctor`, `scenarios`, `record`, `replay --no-capture` followed literally in a new project |
-| Real OBS capture | Pass | `CAPPY_OBS_SMOKE=1 CAPPY_OBS_SCENE=Capture npm test`: doctor passes against real OBS with password authentication; a real recording is confirmed started and stopped, verified, moved out of `~/Movies`, probed, and processed; the manifest does not contain the password |
-| Getting started, step 7 | Pass | with real OBS and real Godot: `run orb_launch --param power=4` produced a 1280x720 QuickTime master, MP4 and thumbnail derivatives, and a manifest with `timing.sync`; `replay <session-id>` captured the recorded Godot run the same way |
-| Graphviz model check | Pass | `npm run model:check` with Graphviz 16.1.0 (WebAssembly); a malformed model is rejected; `npm run model:render` writes `docs/system-model.svg` |
+| Area                           | Result | Evidence                                                                                                                                                                                                                                                                   |
+| ------------------------------ | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Typecheck, lint, whitespace    | Pass   | `npm run typecheck`, `npm run lint`, `git diff --check`                                                                                                                                                                                                                    |
+| Normal suite                   | Pass   | `npm test`: 189 passed, 10 skipped (opt-in real-tool tests)                                                                                                                                                                                                                |
+| Real FFmpeg/ffprobe            | Pass   | `CAPPY_REAL_TOOLS=1 npm test`: a real H.264/AAC master probed; real mp4, clip, thumbnail, and still derivatives; a zero-frame still fails and keeps the master                                                                                                             |
+| Real Godot scenario and replay | Pass   | headless Godot 4.7.2: scenario registry, deterministic `orb_launch` timelines, validation hook, freeform record and replay, replay captured through the full pipeline (with the fake OBS)                                                                                  |
+| Processes                      | Pass   | game launched with endpoint and token; process group stopped after `scenarios`; a game that never connects is killed after `connectMs`; a game that exits early is reported                                                                                                |
+| Signals                        | Pass   | the real `cappy` binary exits 130 on SIGINT with cancelled metadata; Enter stops a recording                                                                                                                                                                               |
+| Paths                          | Pass   | traversal, absolute, drive-letter, symlinked-directory, and swapped-symlink cases rejected; real paths used for Git-ignore checks under `/private/var` temp folders                                                                                                        |
+| Getting started, steps 1-6     | Pass   | build, `godot:demo`, config, `doctor`, `scenarios`, `record`, `replay --no-capture` followed literally in a new project                                                                                                                                                    |
+| Real OBS capture               | Pass   | `CAPPY_OBS_SMOKE=1 CAPPY_OBS_SCENE=Capture npm test`: doctor passes against real OBS with password authentication; a real recording is confirmed started and stopped, verified, moved out of `~/Movies`, probed, and processed; the manifest does not contain the password |
+| Getting started, step 7        | Pass   | with real OBS and real Godot: `run orb_launch --param power=4` produced a 1280x720 QuickTime master, MP4 and thumbnail derivatives, and a manifest with `timing.sync`; `replay <session-id>` captured the recorded Godot run the same way                                  |
+| Graphviz model check           | Pass   | `npm run model:check` with Graphviz 16.1.0 (WebAssembly); a malformed model is rejected; `npm run model:render` writes `docs/system-model.svg`                                                                                                                             |
 
 ## Windows: accepted
 
 Host: Windows 11 (NT 10.0.26200, x64), Node.js 24.18.0, Godot 4.7.2, FFmpeg/ffprobe 6.0, OBS Studio 32.2.2 (WebSocket 5.7.4). Run 2026-09-25 (America/Chicago).
 
-| Area | Result | Evidence |
-| --- | --- | --- |
-| Typecheck, lint | Pass | `npm run typecheck`, `npm run lint` |
-| Normal suite | Pass | `npm test`: 187 passed, 12 skipped (10 opt-in real-tool tests, 2 POSIX-only signal tests) |
-| Real FFmpeg, Godot, and OBS | Pass | with every opt-in switch on: 197 passed, 2 skipped (the POSIX-only signal tests) |
-| `cmd.exe` launches | Pass | fake FFmpeg/ffprobe run through `.cmd` launchers across the doctor, capture, derivative, and failure tests |
-| Processes | Pass | a game that never connects is stopped with `taskkill /T /F`; game processes end after each command |
-| Paths | Pass | drive-letter, traversal, and junction cases rejected; masters moved from `C:\Users\<user>\Videos` into the workspace; nothing left behind |
-| Getting started, steps 1-7 | Pass | `doctor` (all checks pass), `scenarios`, `record`, `replay --no-capture`, `run orb_launch --param power=4`, and `replay <session-id>` with real Godot and OBS; both manifests `succeeded` with 1280x720 MP4 masters, MP4 and thumbnail derivatives, and `timing.sync` |
-| Graphviz model check | Pass | `npm run model:check` (WebAssembly Graphviz 16.1.0) |
-| Ctrl+C from a Windows console | Pass | `scripts/acceptance/windows-ctrl-c.ps1`, run in an interactive console: exit 130, `OPERATION_CANCELLED`, session `cancelled`, no processes left |
+| Area                          | Result | Evidence                                                                                                                                                                                                                                                              |
+| ----------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Typecheck, lint               | Pass   | `npm run typecheck`, `npm run lint`                                                                                                                                                                                                                                   |
+| Normal suite                  | Pass   | `npm test`: 187 passed, 12 skipped (10 opt-in real-tool tests, 2 POSIX-only signal tests)                                                                                                                                                                             |
+| Real FFmpeg, Godot, and OBS   | Pass   | with every opt-in switch on: 197 passed, 2 skipped (the POSIX-only signal tests)                                                                                                                                                                                      |
+| `cmd.exe` launches            | Pass   | fake FFmpeg/ffprobe run through `.cmd` launchers across the doctor, capture, derivative, and failure tests                                                                                                                                                            |
+| Processes                     | Pass   | a game that never connects is stopped with `taskkill /T /F`; game processes end after each command                                                                                                                                                                    |
+| Paths                         | Pass   | drive-letter, traversal, and junction cases rejected; masters moved from `C:\Users\<user>\Videos` into the workspace; nothing left behind                                                                                                                             |
+| Getting started, steps 1-7    | Pass   | `doctor` (all checks pass), `scenarios`, `record`, `replay --no-capture`, `run orb_launch --param power=4`, and `replay <session-id>` with real Godot and OBS; both manifests `succeeded` with 1280x720 MP4 masters, MP4 and thumbnail derivatives, and `timing.sync` |
+| Graphviz model check          | Pass   | `npm run model:check` (WebAssembly Graphviz 16.1.0)                                                                                                                                                                                                                   |
+| Ctrl+C from a Windows console | Pass   | `scripts/acceptance/windows-ctrl-c.ps1`, run in an interactive console: exit 130, `OPERATION_CANCELLED`, session `cancelled`, no processes left                                                                                                                       |
 
 The OBS run used a separate portable OBS (`--portable`, WebSocket port 4456) with a color-source test scene, so the host's own OBS configuration was not touched.
 
@@ -89,15 +89,15 @@ cappy replay <session> -p replay -t 1        # refused: take 1 is retired
 
 Host: macOS 27.0 (arm64), Node.js 24.18.0, Godot 4.7.2 (windowed), FFmpeg/ffprobe 9.0.1, OBS Studio 32.2.2 (WebSocket 5.7.4). Run 2026-09-25 (America/Chicago) with the final code, after every fix listed on this page.
 
-| Area | Result | Evidence |
-| --- | --- | --- |
-| Typecheck, lint, whitespace, model | Pass | `npm run typecheck`, `npm run lint`, `git diff --check`, `npm run model:check` |
-| Normal suite | Pass | `npm test`: 253 passed, 14 skipped (opt-in) |
-| Every real tool | Pass | `CAPPY_REAL_TOOLS=1 CAPPY_OBS_SMOKE=1 CAPPY_OBS_SCENE=Capture npx vitest run`: 267 passed |
-| Anchored derivatives | Pass | The `second-bounce` clip ran from `BOUNCE` (`bounce` = 2) minus 0.5 s (1322.9 ms) through `SETTLED` plus 0.5 s, and was clamped to the master's end (2300 ms) with a warning. This master ended before `SETTLED` (2322.9 ms), so the `settled` still was clamped to 2300 ms, with a warning, and still got the master's last frame (1280x720 PNG). The `launch` thumbnail is at `LAUNCH`. The manifest records every window and event ID. |
-| Comparison | Pass | Two replay captures of one recorded session compared `succeeded`, aligned on `REPLAY_STARTED` over 2984 ms at 1280x720 and 30 fps (89 frames, SSIM 1.0 against the static test scene). Worst frames at 0, 1000, and 2000 ms. The timeline diff shows five event types with equal counts and 0 ms drift (deterministic replay). The same-build warning appeared. |
-| Cleanup | Pass | `clean --all -dr` on a project with no workspace created nothing. `clean --failed -dr` previewed the failed capture (`DERIVATIVE_ANCHOR_UNRESOLVED`) and its scenario session, and the real run removed exactly those files. `clean <comparison> <capture-1>` removed both, exactly as previewed, retired take 1 of the replayed session, and kept the session. Repeating it exits 1 with `not_found`. Registry schema 2. `replay … -t 1` exits 2 with `TAKE_EXISTS` (retired). No registry lock file was left behind. |
-| Shorthands | Pass | Every command above used shorthands (`-pa`, `-p`, `-d`, `-ms`, `-dr`, `-t`, `-j`) |
+| Area                               | Result | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ---------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Typecheck, lint, whitespace, model | Pass   | `npm run typecheck`, `npm run lint`, `git diff --check`, `npm run model:check`                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Normal suite                       | Pass   | `npm test`: 253 passed, 14 skipped (opt-in)                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Every real tool                    | Pass   | `CAPPY_REAL_TOOLS=1 CAPPY_OBS_SMOKE=1 CAPPY_OBS_SCENE=Capture npx vitest run`: 267 passed                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Anchored derivatives               | Pass   | The `second-bounce` clip ran from `BOUNCE` (`bounce` = 2) minus 0.5 s (1322.9 ms) through `SETTLED` plus 0.5 s, and was clamped to the master's end (2300 ms) with a warning. This master ended before `SETTLED` (2322.9 ms), so the `settled` still was clamped to 2300 ms, with a warning, and still got the master's last frame (1280x720 PNG). The `launch` thumbnail is at `LAUNCH`. The manifest records every window and event ID.                                                                              |
+| Comparison                         | Pass   | Two replay captures of one recorded session compared `succeeded`, aligned on `REPLAY_STARTED` over 2984 ms at 1280x720 and 30 fps (89 frames, SSIM 1.0 against the static test scene). Worst frames at 0, 1000, and 2000 ms. The timeline diff shows five event types with equal counts and 0 ms drift (deterministic replay). The same-build warning appeared.                                                                                                                                                        |
+| Cleanup                            | Pass   | `clean --all -dr` on a project with no workspace created nothing. `clean --failed -dr` previewed the failed capture (`DERIVATIVE_ANCHOR_UNRESOLVED`) and its scenario session, and the real run removed exactly those files. `clean <comparison> <capture-1>` removed both, exactly as previewed, retired take 1 of the replayed session, and kept the session. Repeating it exits 1 with `not_found`. Registry schema 2. `replay … -t 1` exits 2 with `TAKE_EXISTS` (retired). No registry lock file was left behind. |
+| Shorthands                         | Pass   | Every command above used shorthands (`-pa`, `-p`, `-d`, `-ms`, `-dr`, `-t`, `-j`)                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 Found and fixed during this run: an anchored still at `SETTLED` got no frame. The OBS master reported 2333 ms, but its last decodable frame was at 2267 ms, and seeking past it yields nothing. Stills, thumbnails, and comparison worst-frame stills now read the second of video that ends at the requested time and keep its last frame, the frame at or before that time. A real-FFmpeg regression test with a master whose audio outlasts its video covers this.
 
@@ -115,15 +115,15 @@ Found and fixed after an independent review of CAP-011 to CAP-015, before the fi
 
 Host: Windows 11 (NT 10.0.26200, x64), Node.js 24.18.0, Godot 4.7.2 (headless), FFmpeg/ffprobe 6.0, portable OBS Studio 32.2.2 (WebSocket 5.7.4, port 4456, color test scene). Run 2026-09-25 (America/Chicago) over SSH, with the tree synced from macOS.
 
-| Area | Result | Evidence |
-| --- | --- | --- |
-| Typecheck, lint, model | Pass | `npm run typecheck`, `npm run lint`, `npm run model:check` |
-| Normal suite | Pass | `npx vitest run`: 251 passed, 16 skipped (opt-in and POSIX-only) |
-| Every real tool | Pass | `CAPPY_REAL_TOOLS=1 CAPPY_OBS_SMOKE=1` with real FFmpeg, Godot, and OBS: 265 passed, 2 skipped (the POSIX-only signal tests). The OBS smoke file also passes on its own (2 passed), and the final version of `compare.test.ts` passes with real FFmpeg (13 passed). |
-| Anchored derivatives | Pass | The `second-bounce` clip ran from `BOUNCE` (`bounce` = 2) minus 0.5 s (1300.9 ms) through `SETTLED` plus 0.5 s, and was clamped to the master's end (2333 ms) with a warning. The `settled` still is at `SETTLED` (2300.9 ms), 1280x720, and the `launch` thumbnail is at `LAUNCH`. |
-| Comparison | Pass | Two replay captures of one recorded session compared `succeeded`, aligned on `REPLAY_STARTED` over 3014 ms at 1280x720 and 30 fps (90 frames, SSIM 1.0). Worst frames at 0, 1000, and 2000 ms, and all 12 outputs present. The timeline diff shows five event types with equal counts and at most 0.001 ms drift. The same-build warning appeared. |
-| Cleanup | Pass | `clean --failed -dr` previewed the failed capture (`DERIVATIVE_ANCHOR_UNRESOLVED`) and its scenario session, and the real run removed exactly the previewed files. `clean <comparison> <capture-1>` did the same, retired take 1 of the replayed session, and kept the session. Repeating it exits 1 with `CLEAN_INCOMPLETE`. Registry schema 2. `replay … -t 1` exits 2 with `TAKE_EXISTS`. No master was left in `Videos`. |
-| Shorthands in PowerShell | Pass | Typed at a prompt, `npx cappy clean --all -dr -C <dir> -j` and `npx cappy doctor -j -c missing.json` behave as documented. (A PowerShell script function must call `node packages/cli/bin/cappy.js @args`, because npm's `npx.ps1` shim drops splatted arguments there.) |
+| Area                     | Result | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------ | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Typecheck, lint, model   | Pass   | `npm run typecheck`, `npm run lint`, `npm run model:check`                                                                                                                                                                                                                                                                                                                                                                   |
+| Normal suite             | Pass   | `npx vitest run`: 251 passed, 16 skipped (opt-in and POSIX-only)                                                                                                                                                                                                                                                                                                                                                             |
+| Every real tool          | Pass   | `CAPPY_REAL_TOOLS=1 CAPPY_OBS_SMOKE=1` with real FFmpeg, Godot, and OBS: 265 passed, 2 skipped (the POSIX-only signal tests). The OBS smoke file also passes on its own (2 passed), and the final version of `compare.test.ts` passes with real FFmpeg (13 passed).                                                                                                                                                          |
+| Anchored derivatives     | Pass   | The `second-bounce` clip ran from `BOUNCE` (`bounce` = 2) minus 0.5 s (1300.9 ms) through `SETTLED` plus 0.5 s, and was clamped to the master's end (2333 ms) with a warning. The `settled` still is at `SETTLED` (2300.9 ms), 1280x720, and the `launch` thumbnail is at `LAUNCH`.                                                                                                                                          |
+| Comparison               | Pass   | Two replay captures of one recorded session compared `succeeded`, aligned on `REPLAY_STARTED` over 3014 ms at 1280x720 and 30 fps (90 frames, SSIM 1.0). Worst frames at 0, 1000, and 2000 ms, and all 12 outputs present. The timeline diff shows five event types with equal counts and at most 0.001 ms drift. The same-build warning appeared.                                                                           |
+| Cleanup                  | Pass   | `clean --failed -dr` previewed the failed capture (`DERIVATIVE_ANCHOR_UNRESOLVED`) and its scenario session, and the real run removed exactly the previewed files. `clean <comparison> <capture-1>` did the same, retired take 1 of the replayed session, and kept the session. Repeating it exits 1 with `CLEAN_INCOMPLETE`. Registry schema 2. `replay … -t 1` exits 2 with `TAKE_EXISTS`. No master was left in `Videos`. |
+| Shorthands in PowerShell | Pass   | Typed at a prompt, `npx cappy clean --all -dr -C <dir> -j` and `npx cappy doctor -j -c missing.json` behave as documented. (A PowerShell script function must call `node packages/cli/bin/cappy.js @args`, because npm's `npx.ps1` shim drops splatted arguments there.)                                                                                                                                                     |
 
 Found and fixed during the Windows runs:
 
@@ -144,13 +144,13 @@ The owner granted OBS Screen Recording permission and approved a separate OBS sc
 
 "Cappy Game" holds a macOS Screen Capture source of the main display, cropped to the demo window's content. The game is launched with `--position 240,240 --always-on-top`, so the window is always in the same place. Application capture of `org.godotengine.godot` produced no frames of the demo window on this host, which is why display capture is used.
 
-| Area | Result | Evidence |
-| --- | --- | --- |
-| Suites | Pass | typecheck, lint, `npm test` (284 passed, 18 skipped), and every real tool including OBS (`CAPPY_REAL_TOOLS=1 CAPPY_OBS_SMOKE=1 …`: 302 passed), plus `npm run model:check` |
-| Every-match clips | Pass | One clip per bounce: `bounce-1` to `bounce-4`, each window 150 ms either side of its `BOUNCE`. The last is clamped to the master's end with a warning. |
-| `compare-builds` catches a visual change | Pass | `compare-builds orb_launch base b -pa power=4 --min-ssim 0.999` exits 1 with `COMPARISON_REGRESSED` (`failedGates: ["minSsim"]`): mean SSIM 0.9971, minimum 0.9954, mean PSNR 36.6 dB. The builds report `0.1.0` and `0.1.0+b`, and B's manifest has `build.name: "b"`. The worst-frame stills show the base's small orange orb, the variant's larger green orb, and a difference image highlighting exactly the orbs. The same comparison without gates exits 0. |
-| Timeline export | Pass | `timeline export <capture> -fo vtt -o events.vtt`: FFmpeg reads all 10 cues. |
-| Slow-motion replay | Pass | A recorded session replayed with `slowmo` produces the same 13 events in the same order over 2.0 times the span (3017 ms to 6033 ms), with each `simT` equal to the normal-speed time. Comparing it with the normal-speed replay warns about the different presentation. |
+| Area                                     | Result | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ---------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Suites                                   | Pass   | typecheck, lint, `npm test` (284 passed, 18 skipped), and every real tool including OBS (`CAPPY_REAL_TOOLS=1 CAPPY_OBS_SMOKE=1 …`: 302 passed), plus `npm run model:check`                                                                                                                                                                                                                                                                                        |
+| Every-match clips                        | Pass   | One clip per bounce: `bounce-1` to `bounce-4`, each window 150 ms either side of its `BOUNCE`. The last is clamped to the master's end with a warning.                                                                                                                                                                                                                                                                                                            |
+| `compare-builds` catches a visual change | Pass   | `compare-builds orb_launch base b -pa power=4 --min-ssim 0.999` exits 1 with `COMPARISON_REGRESSED` (`failedGates: ["minSsim"]`): mean SSIM 0.9971, minimum 0.9954, mean PSNR 36.6 dB. The builds report `0.1.0` and `0.1.0+b`, and B's manifest has `build.name: "b"`. The worst-frame stills show the base's small orange orb, the variant's larger green orb, and a difference image highlighting exactly the orbs. The same comparison without gates exits 0. |
+| Timeline export                          | Pass   | `timeline export <capture> -fo vtt -o events.vtt`: FFmpeg reads all 10 cues.                                                                                                                                                                                                                                                                                                                                                                                      |
+| Slow-motion replay                       | Pass   | A recorded session replayed with `slowmo` produces the same 13 events in the same order over 2.0 times the span (3017 ms to 6033 ms), with each `simT` equal to the normal-speed time. Comparing it with the normal-speed replay warns about the different presentation.                                                                                                                                                                                          |
 
 Found during this run: querying the capture source's display list over OBS WebSocket (`GetInputPropertiesListPropertyItems` for `display_uuid`) crashed OBS 32.2.2 on macOS. The display UUID was read from macOS instead, and OBS was restarted.
 
@@ -158,13 +158,13 @@ Found during this run: querying the capture source's display list over OBS WebSo
 
 Host: Windows 11 (NT 10.0.26200), Node.js 24.18.0, Godot 4.7.2 (headless), FFmpeg 6.0, portable OBS 32.2.2 on port 4456 with its color-source "Capture" scene. Run 2026-09-25 (America/Chicago).
 
-| Area | Result | Evidence |
-| --- | --- | --- |
-| Suites | Pass | typecheck, lint, `npx vitest run` (282 passed, 20 skipped), and every real tool including OBS: 300 passed, 2 skipped (the POSIX-only signal tests) |
-| Every-match clips | Pass | Four clips, one per `BOUNCE`, the last clamped with a warning. |
-| `compare-builds` | Pass (pipeline) | The base build and variant `b` (`0.1.0` and `0.1.0+b`) captured and compared `succeeded`. The color-source scene cannot show the game's pixels, so a visual regression is verified on macOS only. |
-| Timeline export | Pass | FFmpeg reads all 10 WebVTT cues. |
-| Slow-motion replay | Pass | The same 14 events over 2.000 times the span, and the presentation warning when compared with the normal-speed replay. |
+| Area               | Result          | Evidence                                                                                                                                                                                          |
+| ------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Suites             | Pass            | typecheck, lint, `npx vitest run` (282 passed, 20 skipped), and every real tool including OBS: 300 passed, 2 skipped (the POSIX-only signal tests)                                                |
+| Every-match clips  | Pass            | Four clips, one per `BOUNCE`, the last clamped with a warning.                                                                                                                                    |
+| `compare-builds`   | Pass (pipeline) | The base build and variant `b` (`0.1.0` and `0.1.0+b`) captured and compared `succeeded`. The color-source scene cannot show the game's pixels, so a visual regression is verified on macOS only. |
+| Timeline export    | Pass            | FFmpeg reads all 10 WebVTT cues.                                                                                                                                                                  |
+| Slow-motion replay | Pass            | The same 14 events over 2.000 times the span, and the presentation warning when compared with the normal-speed replay.                                                                            |
 
 ## Linux: accepted, OBS unverified
 
@@ -172,13 +172,13 @@ Linux became a supported host post-V1 (ADR-021, amending ADR-003). It is accepte
 
 Host: Debian GNU/Linux 12 (bookworm), aarch64 (OrbStack on the owner's Mac, kernel 7.0.11), Node.js 24.21.0, npm 11.19.0, FFmpeg 5.1.9 (Debian), Godot 4.7.2 (official linux.arm64, headless). Run 2026-09-25 (America/Chicago) at CAP-021's code.
 
-| Area | Result | Evidence |
-| --- | --- | --- |
-| Typecheck, lint, model | Pass | `npm run typecheck`, `npm run lint`, `npm run model:check` |
-| Normal suite | Pass | `npx vitest run`: 284 passed, 18 skipped (opt-in) |
-| Real FFmpeg and Godot | Pass | `CAPPY_REAL_TOOLS=1 npx vitest run`: 300 passed, 2 skipped (the real-OBS smoke tests). This includes all 7 headless Godot tests: scenarios, record and replay, replay capture, the variant build through `compare-builds`, and half-speed close-camera replay. It also includes real-FFmpeg derivatives and every-match clips, comparisons with SSIM and worst frames, and WebVTT export read back by FFmpeg. |
-| POSIX processes and signals | Pass | The process-group, signal, and Ctrl+C-cancellation tests (skipped on Windows) pass on Linux. |
-| Real OBS capture | Unverified | Not run. OBS on a headless Linux host needs a virtual display (for example Xvfb) or a Linux desktop; `Ideas.md` keeps this. Capture tests on Linux use the fake OBS with real masters. |
+| Area                        | Result     | Evidence                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Typecheck, lint, model      | Pass       | `npm run typecheck`, `npm run lint`, `npm run model:check`                                                                                                                                                                                                                                                                                                                                                    |
+| Normal suite                | Pass       | `npx vitest run`: 284 passed, 18 skipped (opt-in)                                                                                                                                                                                                                                                                                                                                                             |
+| Real FFmpeg and Godot       | Pass       | `CAPPY_REAL_TOOLS=1 npx vitest run`: 300 passed, 2 skipped (the real-OBS smoke tests). This includes all 7 headless Godot tests: scenarios, record and replay, replay capture, the variant build through `compare-builds`, and half-speed close-camera replay. It also includes real-FFmpeg derivatives and every-match clips, comparisons with SSIM and worst frames, and WebVTT export read back by FFmpeg. |
+| POSIX processes and signals | Pass       | The process-group, signal, and Ctrl+C-cancellation tests (skipped on Windows) pass on Linux.                                                                                                                                                                                                                                                                                                                  |
+| Real OBS capture            | Unverified | Not run. OBS on a headless Linux host needs a virtual display (for example Xvfb) or a Linux desktop; `Ideas.md` keeps this. Capture tests on Linux use the fake OBS with real masters.                                                                                                                                                                                                                        |
 
 No Linux-specific fix was needed.
 
@@ -189,11 +189,11 @@ acceptance above. No npm package, GitHub release, or tag was published by this
 migration. The repository was transferred intact to `uppercut-labs/cappy` and
 made public after reviewing tracked contents and scanning all prior commits.
 
-| Host | Source validation | Installed package evidence |
-| --- | --- | --- |
-| macOS 27, arm64, Node 24.21.0 | Typecheck, lint, 284 tests passed / 18 skipped, model, distribution build | Local/global npm launchers; help/version; missing-config and missing-tools JSON; scenario discovery; record/replay without capture; SIGINT cancellation |
-| Windows 11, x64, Node 24.18.0, npm 11.16.0 | Clean checkout and npm ci; typecheck, lint, 282 tests passed / 20 skipped with four workers; model, distribution build | Same tarball as macOS/Linux installed locally/globally; actual `.cmd` launchers; diagnostics, discovery, record/replay; installed entrypoint cancelled through a native console Ctrl+C event |
-| Debian bookworm container, arm64, Node 24.21.0, npm 11.19.0 | Fresh source copy and npm ci; build, typecheck, lint, 284 tests passed / 18 skipped, model, distribution build | Local/global npm launchers; help/version; diagnostics, discovery, record/replay; SIGINT cancellation |
+| Host                                                        | Source validation                                                                                                      | Installed package evidence                                                                                                                                                                   |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS 27, arm64, Node 24.21.0                               | Typecheck, lint, 284 tests passed / 18 skipped, model, distribution build                                              | Local/global npm launchers; help/version; missing-config and missing-tools JSON; scenario discovery; record/replay without capture; SIGINT cancellation                                      |
+| Windows 11, x64, Node 24.18.0, npm 11.16.0                  | Clean checkout and npm ci; typecheck, lint, 282 tests passed / 20 skipped with four workers; model, distribution build | Same tarball as macOS/Linux installed locally/globally; actual `.cmd` launchers; diagnostics, discovery, record/replay; installed entrypoint cancelled through a native console Ctrl+C event |
+| Debian bookworm container, arm64, Node 24.21.0, npm 11.19.0 | Fresh source copy and npm ci; build, typecheck, lint, 284 tests passed / 18 skipped, model, distribution build         | Local/global npm launchers; help/version; diagnostics, discovery, record/replay; SIGINT cancellation                                                                                         |
 
 The tested `@uppercut-labs/cappy@0.1.0` archive contains four files: manifest,
 README, MIT license, and the executable. Its only runtime dependencies are
@@ -232,12 +232,12 @@ Godot Movie Maker frame numbering was measured with a probe project that painted
 
 End to end, through the built CLI (`node packages/cli/bin/cappy.js`) with the assembled demo, `game.args` `["--path", "<demo>", "--position", "-10000,-10000"]`, and a preset with `recorder: { kind: "movie", fps: 30, lossless: true, launchArgs: ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"] }` plus still, clip, and mp4 derivatives:
 
-| Run | Tree | Game frames | Master frames | SHA-256 of the 69 frame hashes | Master SHA-256 |
-| --- | --- | --- | --- | --- | --- |
-| `run orb_launch -pa power=4` #1 | before the 0.2.0 bump | 4-72 | 69 (2300 ms, 960x540) | `fd2284f6c8fda39cb3ed4edcaec2149c5becc9c0b641f00cddba8e54500649d7` | `3e5b8383e1878c20…` |
-| #2 | before the 0.2.0 bump | 5-73 | 69 | same | same |
-| #1 | 0.2.0 | 5-73 | 69 | same | `12a6862908fdfd6781a4571668ee7f1313931e8972c761105e9e08186449e291` |
-| #2 | 0.2.0 | 5-73 | 69 | same | same |
+| Run                             | Tree                  | Game frames | Master frames         | SHA-256 of the 69 frame hashes                                     | Master SHA-256                                                     |
+| ------------------------------- | --------------------- | ----------- | --------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `run orb_launch -pa power=4` #1 | before the 0.2.0 bump | 4-72        | 69 (2300 ms, 960x540) | `fd2284f6c8fda39cb3ed4edcaec2149c5becc9c0b641f00cddba8e54500649d7` | `3e5b8383e1878c20…`                                                |
+| #2                              | before the 0.2.0 bump | 5-73        | 69                    | same                                                               | same                                                               |
+| #1                              | 0.2.0                 | 5-73        | 69                    | same                                                               | `12a6862908fdfd6781a4571668ee7f1313931e8972c761105e9e08186449e291` |
+| #2                              | 0.2.0                 | 5-73        | 69                    | same                                                               | same                                                               |
 
 In every run the first frame's pixel hash is `c32504b95bc5d54fc19793022f8a0b6150a13bb36e0457c15d001f8476323ac2` and the last frame's is `aee9c3737f2fec76aa4357063b118db82f6c535d2177120bce6e9bdb2fc7a9f8`. The master read back as h264 High, yuv420p, tv range, bt709 primaries, transfer, and matrix, 30/1, 69 frames, with 48 kHz AAC. The timeline: `LAUNCH` at 0 ms (frame 0), `BOUNCE` at 1166.67 ms (frame 35), 1800 (54), 2133.33 (64), and 2300 (69), and `SETTLED` at 2300 (69), with no clock warnings. The lossless sequence decoded to the same hashes, and the scratch frames were gone afterwards.
 
@@ -277,10 +277,10 @@ The same suite with `@uppercut-labs/cappy-adapter` 1.1.2 in place of 1.1.0 found
 
 **Windows 11 x64** (Node.js 24.22.2, FFmpeg 8.1.2, Godot 4.7.2 on Vulkan, a separate portable OBS Studio 33.0.3 with WebSocket 5.7.6): the tarball was installed into an empty project, `cappy addon install` put its Godot addon in the demo, and `cappy doctor` passed every check.
 
-| Capture of `run orb_launch --param power=4` | Result |
-| --- | --- |
-| OBS, window capture of the demo at 1280x720 and 60 fps | `succeeded`: 140 frames. The picture was checked by eye from launch to settle. Master SHA-256 `9d60fe57a10812f2a2cc471994096c98a3232b37e48dfc9decf70ede656622f8` |
-| Movie recorder at 60 fps, twice | `succeeded` both times: 138 frames from source frames 5 to 143, identical frame hashes, byte-identical masters. Master SHA-256 `3a82c3a20ac8c71490238a723cb2b5b98201e07e2861a101d93a051b2892c1cd` |
+| Capture of `run orb_launch --param power=4`            | Result                                                                                                                                                                                            |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OBS, window capture of the demo at 1280x720 and 60 fps | `succeeded`: 140 frames. The picture was checked by eye from launch to settle. Master SHA-256 `9d60fe57a10812f2a2cc471994096c98a3232b37e48dfc9decf70ede656622f8`                                  |
+| Movie recorder at 60 fps, twice                        | `succeeded` both times: 138 frames from source frames 5 to 143, identical frame hashes, byte-identical masters. Master SHA-256 `3a82c3a20ac8c71490238a723cb2b5b98201e07e2861a101d93a051b2892c1cd` |
 
 A capture made while the OBS scene had no game source recorded a black picture and still reported `succeeded`. Cappy checks that the master is a valid video, not that it shows the game.
 
@@ -292,18 +292,18 @@ The npm tarball packed from this tree has SHA-256 `32de151e546688c5cea2c1a35e5ec
 
 **Windows 11 x64** (Node.js 24.22.2, FFmpeg 8.1.2, Godot 4.7.2 on Vulkan, OBS Studio 33.0.3 with WebSocket 5.7.6), from the tarball in an empty project, while a person was working on the same computer:
 
-| Check | Result |
-| --- | --- |
-| `cappy obs install` | Downloads, verifies and unpacks OBS, starts it once and closes it. A second run changes nothing |
+| Check                                                                                                 | Result                                                                                                                |
+| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `cappy obs install`                                                                                   | Downloads, verifies and unpacks OBS, starts it once and closes it. A second run changes nothing                       |
 | Managed capture through the portable OBS, twice, with a game window that opens after recording starts | `succeeded`. The picture appears within 1.3 seconds of the window, fills the frame, and carries only the game's sound |
-| The same capture in an OBS the user already had open, twice | `succeeded`, and the scene that was live is live again afterwards |
-| The other OBS during the portable captures | Its scenes, inputs and mutes are unchanged |
-| A window that stays black | Fails with `OBS_PICTURE_BLACK` and keeps the master |
-| A window that never opens | Fails with `OBS_WINDOW_NOT_FOUND` and keeps the master |
-| An OBS scene with no source | Fails with `VIDEO_BLACK`. 1.1.0 reported success |
-| A silent recording with `check` set | Fails with `VIDEO_SILENT` |
-| Movie recorder, twice | `succeeded`, byte-identical masters |
-| Keyboard focus, sampled about seven times a second for 228 seconds | Never taken by OBS or the game, and no OBS left running |
+| The same capture in an OBS the user already had open, twice                                           | `succeeded`, and the scene that was live is live again afterwards                                                     |
+| The other OBS during the portable captures                                                            | Its scenes, inputs and mutes are unchanged                                                                            |
+| A window that stays black                                                                             | Fails with `OBS_PICTURE_BLACK` and keeps the master                                                                   |
+| A window that never opens                                                                             | Fails with `OBS_WINDOW_NOT_FOUND` and keeps the master                                                                |
+| An OBS scene with no source                                                                           | Fails with `VIDEO_BLACK`. 1.1.0 reported success                                                                      |
+| A silent recording with `check` set                                                                   | Fails with `VIDEO_SILENT`                                                                                             |
+| Movie recorder, twice                                                                                 | `succeeded`, byte-identical masters                                                                                   |
+| Keyboard focus, sampled about seven times a second for 228 seconds                                    | Never taken by OBS or the game, and no OBS left running                                                               |
 
 Found and fixed on real OBS, which the fake OBS had not shown:
 
@@ -321,21 +321,42 @@ The package check refused a tarball without the recorder, one with changed Swift
 
 The tarball was installed into an empty folder and its `cappy` made these captures. The contact sheets were checked by eye.
 
-| Capture | Result |
-| --- | --- |
+| Capture                                                                           | Result                                                                                                                                                                                    |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PPSSPP 1.19.3 running the PSP SDK's cube sample with a tone added, twice in a row | `succeeded` both times: 1920x1144 at 60 fps, 364 and 365 frames, sound for the whole length, all three video checks passed. The cube turns in every picture, under the window's title bar |
-| The Godot demo, `run orb_launch --param power=4`, twice in a row | `succeeded` both times: 960x604, 143 and 142 frames, the orb from launch to rest. The demo has no sound, so the preset turns that check off |
-| Two projects at the same time, six rounds | All 12 captures `succeeded`. They recorded side by side for about two seconds in each round |
-| A title and an application that do not exist | `WINDOW_NOT_FOUND`, exit 1, with the titles or applications that were on screen |
-| PPSSPP quits in the middle | `WINDOW_NOT_FOUND`, exit 1. The manifest is `failed` and keeps a playable master of 208 frames |
-| Ctrl+C in a terminal during the recording | Exit 130. The manifest is `cancelled` and keeps a playable master of 251 frames |
-| Cappy ended with SIGKILL during the recording | The recorder stopped by itself within two seconds and left a playable file in the capture's `.window/` folder |
+| The Godot demo, `run orb_launch --param power=4`, twice in a row                  | `succeeded` both times: 960x604, 143 and 142 frames, the orb from launch to rest. The demo has no sound, so the preset turns that check off                                               |
+| Two projects at the same time, six rounds                                         | All 12 captures `succeeded`. They recorded side by side for about two seconds in each round                                                                                               |
+| A title and an application that do not exist                                      | `WINDOW_NOT_FOUND`, exit 1, with the titles or applications that were on screen                                                                                                           |
+| PPSSPP quits in the middle                                                        | `WINDOW_NOT_FOUND`, exit 1. The manifest is `failed` and keeps a playable master of 208 frames                                                                                            |
+| Ctrl+C in a terminal during the recording                                         | Exit 130. The manifest is `cancelled` and keeps a playable master of 251 frames                                                                                                           |
+| Cappy ended with SIGKILL during the recording                                     | The recorder stopped by itself within two seconds and left a playable file in the capture's `.window/` folder                                                                             |
 
 In a session with the Screen Recording permission, `cappy doctor`, the installed recorder and a copy of it in a capture folder all reported it, and a capture succeeded. In a session without it, two copies of the recorder at different paths both reported that it is missing, and the one asked to record refused.
 
 The recorder kept another application's sound out: with that application sounding at a peak of -40 dBFS, the recording of a silent one stayed at digital silence. The same test records an application without a Dock icon, which ScreenCaptureKit gives no name for.
 
 A test application turns its window white and starts a tone when its adapter reports an event. In six measured captures the first white frame was 24 to 43 ms after the event on the timeline, and the tone 0 to 21 ms after it. That includes the time the application and macOS take to show and sound the change.
+
+## 1.3.1 release candidate (2026-12-22)
+
+The npm tarball packed from this tree has SHA-256 `c11c629c6647ca783e64ff8636f4ab00eda6796a4460be51c1916882de2f8064`.
+
+| Host                                                           | Suite                                                                                | Result                 |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------- |
+| Apple silicon macOS (Node.js 24.22.3, FFmpeg 9.1, Godot 4.7.2) | `CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 npm test`                                    | 589 passed, 12 skipped |
+| The same                                                       | the tests that record a real application window                                      | 6 passed               |
+| Linux x64 (Ubuntu 24.04)                                       | `CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 xvfb-run -a npm test`, and the package check | 586 passed, 15 skipped |
+
+On Windows 11 x64 with OBS Studio 33.0.3, the tarball's `cappy` made these captures while someone worked at the computer. No capture window took the focus.
+
+| Capture                                                                               | Result                                                                                 |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| The Godot demo through OBS                                                            | `succeeded`                                                                            |
+| The Godot demo with the movie recorder, twice                                         | `succeeded`, byte-identical, and the same bytes as from 1.3.0                          |
+| An empty OBS scene, and a silent take whose preset wants sound                        | refused with `VIDEO_BLACK` and `VIDEO_SILENT`                                          |
+| A window that opens three seconds into the recording, through the portable OBS, twice | `succeeded`; the picture follows the window within a second                            |
+| A window that stays black, and one that never opens                                   | refused with `OBS_PICTURE_BLACK` and `OBS_WINDOW_NOT_FOUND`, each with its master kept |
+| A managed scene in the user's own OBS                                                 | `succeeded`, and that OBS was left as it was                                           |
 
 ## Remaining limitations
 
