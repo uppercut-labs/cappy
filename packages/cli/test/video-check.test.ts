@@ -77,6 +77,21 @@ describe("finished-video check", () => {
     expect(manifest["tooling"]["ffmpeg"]).toEqual({ version: "9.9.9-fake" });
   });
 
+  it("warns when the scenario starts on a black picture, in the result and in the manifest", async () => {
+    await capturing("VIDEOLATE");
+    const { code, result } = await run();
+    expect(code, JSON.stringify(result["error"])).toBe(0);
+    const manifest = await readJson(result["data"]["manifest"]);
+    const started = manifest["timing"]["timeline"].find((event: { type: string }) => event.type === "SCENARIO_STARTED");
+    const { black } = manifest["videoCheck"];
+    expect(black).toMatchObject({ verdict: "passed", blackMs: 1_500, durationMs: 2_000 });
+    expect(Math.abs(black["blackAtStartMs"] - (1_500 - started["t"]))).toBeLessThanOrEqual(1);
+    const seconds: number = Number((black["blackAtStartMs"] / 1000).toFixed(2));
+    const warning: string = `the picture is black for the first ${seconds} s of the scenario; its window may have opened late`;
+    expect(result["warnings"]).toEqual([warning]);
+    expect(manifest).toMatchObject({ status: "succeeded", result: { warnings: [warning] } });
+  });
+
   it("fails a black master by default, keeping the master and making nothing from it", async () => {
     await capturing("VIDEOBLACK");
     const { code, result } = await run();
