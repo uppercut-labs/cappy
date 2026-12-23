@@ -21,6 +21,7 @@ import { z } from "zod";
 import type { CaptureReport } from "../capture-job.js";
 import { type SelectedPreset, selectPreset } from "../capture.js";
 import { type CommandContext, textFlag } from "../context.js";
+import { interruptible } from "../interrupts.js";
 import { loadProjectConfig } from "../project.js";
 import { thrownMessage } from "../thrown.js";
 import { type ReplayReport, replay } from "./replay.js";
@@ -137,6 +138,76 @@ function parameterFlags(params: JobParams): string[] {
   return Object.entries(params).map(([key, value]: [string, string | number | boolean]): string => `${key}=${String(value)}`);
 }
 
+type FinishedJobs = {
+  readonly reports: readonly BatchJobReport[];
+  readonly warnings: readonly string[];
+  /** The batch was cancelled before every job had succeeded. */
+  readonly isCancelled: boolean;
+};
+
+/** Run the jobs in order. A cancel ends the running job, and no other starts after it. */
+async function runJobs(context: CommandContext, jobs: readonly BatchJob[], continueOnFailure: boolean): Promise<FinishedJobs> {
+  const reports: BatchJobReport[] = [];
+  const warnings: string[] = [];
+  let stopped: boolean = false;
+  for (const [index, job] of jobs.entries()) {
+    const base: BatchJobBase = {
+      index: index + 1,
+      ...(job.name === undefined ? {} : { name: job.name }),
+      kind: job.scenario === undefined ? "replay" : "scenario",
+      ...(job.scenario === undefined ? {} : { scenario: job.scenario }),
+      ...(job.session === undefined ? {} : { session: job.session }),
+      params: job.params,
+      ...(job.preset === undefined ? {} : { preset: job.preset }),
+      ...(job.build === undefined ? {} : { build: job.build }),
+    };
+    if (stopped || context.signal?.aborted === true) {
+      reports.push({ ...base, status: "skipped" });
+      continue;
+    }
+    const subject: string = job.scenario === undefined ? `replay of ${job.session ?? ""}` : `scenario ${job.scenario}`;
+    context.progress(
+      `Job ${index + 1}/${jobs.length}: ${job.name ?? subject}${job.preset === undefined ? "" : `, preset ${job.preset}`}${job.build === undefined ? "" : `, build ${job.build}`}\n`,
+    );
+    const step: CommandContext = {
+      ...context,
+      correlationId: newCorrelationId(),
+      positionals: [job.scenario ?? job.session ?? ""],
+      flags: {
+        json: context.flags["json"],
+        ...(job.preset === undefined ? {} : { preset: job.preset }),
+        ...(job.build === undefined || job.build === BASE_BUILD ? {} : { build: job.build }),
+        ...(job.scenario === undefined ? {} : { param: parameterFlags(job.params) }),
+      },
+    };
+    const result: CommandResult<RunReport | ReplayReport> = job.scenario === undefined ? await replay(step) : await run(step);
+    // Without a capture there is no capture ID; a batch never asks for that, so only a failure leaves it out.
+    const capture: CaptureReport | undefined = result.data !== undefined && "captureId" in result.data ? result.data : undefined;
+    const captured: BatchJobCapture = {
+      ...(capture === undefined ? {} : { captureId: capture.captureId }),
+      ...(capture?.take === undefined ? {} : { take: capture.take }),
+      ...(capture?.manifest === undefined ? {} : { manifest: capture.manifest }),
+      ...(result.warnings.length === 0 ? {} : { warnings: result.warnings }),
+    };
+    warnings.push(...result.warnings.map((warning: string): string => `job ${index + 1}: ${warning}`));
+    if (result.kind === "succeeded") {
+      reports.push({ ...base, status: "succeeded", exitCode: 0, ...captured });
+      continue;
+    }
+    const cancelled: boolean = result.error.code === "OPERATION_CANCELLED";
+    reports.push({
+      ...base,
+      status: cancelled ? "cancelled" : "failed",
+      exitCode: exitCodeFor(result),
+      ...captured,
+      error: { code: result.error.code, message: result.error.message },
+    });
+    stopped = cancelled || !continueOnFailure;
+  }
+  const hasUnfinished: boolean = reports.some((entry: BatchJobReport): boolean => entry.status !== "succeeded");
+  return { reports, warnings, isCancelled: hasUnfinished && context.signal?.aborted === true };
+}
+
 /**
  * Run a list of captures one after another (scenarios as `cappy run`,
  * sessions as `cappy replay`), each with its own params, preset, and build.
@@ -204,63 +275,11 @@ export async function batch(context: CommandContext): Promise<CommandResult<Batc
   const out: string | undefined = outFlag === undefined ? undefined : path.resolve(context.projectDir, outFlag);
 
   const startedAt: string = new Date().toISOString();
-  const reports: BatchJobReport[] = [];
-  const warnings: string[] = [];
-  let stopped: boolean = false;
-  for (const [index, job] of jobs.entries()) {
-    const base: BatchJobBase = {
-      index: index + 1,
-      ...(job.name === undefined ? {} : { name: job.name }),
-      kind: job.scenario === undefined ? "replay" : "scenario",
-      ...(job.scenario === undefined ? {} : { scenario: job.scenario }),
-      ...(job.session === undefined ? {} : { session: job.session }),
-      params: job.params,
-      ...(job.preset === undefined ? {} : { preset: job.preset }),
-      ...(job.build === undefined ? {} : { build: job.build }),
-    };
-    if (stopped) {
-      reports.push({ ...base, status: "skipped" });
-      continue;
-    }
-    const subject: string = job.scenario === undefined ? `replay of ${job.session ?? ""}` : `scenario ${job.scenario}`;
-    context.progress(
-      `Job ${index + 1}/${jobs.length}: ${job.name ?? subject}${job.preset === undefined ? "" : `, preset ${job.preset}`}${job.build === undefined ? "" : `, build ${job.build}`}\n`,
-    );
-    const step: CommandContext = {
-      ...context,
-      correlationId: newCorrelationId(),
-      positionals: [job.scenario ?? job.session ?? ""],
-      flags: {
-        json: context.flags["json"],
-        ...(job.preset === undefined ? {} : { preset: job.preset }),
-        ...(job.build === undefined || job.build === BASE_BUILD ? {} : { build: job.build }),
-        ...(job.scenario === undefined ? {} : { param: parameterFlags(job.params) }),
-      },
-    };
-    const result: CommandResult<RunReport | ReplayReport> = job.scenario === undefined ? await replay(step) : await run(step);
-    // Without a capture there is no capture ID; a batch never asks for that, so only a failure leaves it out.
-    const capture: CaptureReport | undefined = result.data !== undefined && "captureId" in result.data ? result.data : undefined;
-    const captured: BatchJobCapture = {
-      ...(capture === undefined ? {} : { captureId: capture.captureId }),
-      ...(capture?.take === undefined ? {} : { take: capture.take }),
-      ...(capture?.manifest === undefined ? {} : { manifest: capture.manifest }),
-      ...(result.warnings.length === 0 ? {} : { warnings: result.warnings }),
-    };
-    warnings.push(...result.warnings.map((warning: string): string => `job ${index + 1}: ${warning}`));
-    if (result.kind === "succeeded") {
-      reports.push({ ...base, status: "succeeded", exitCode: 0, ...captured });
-      continue;
-    }
-    const cancelled: boolean = result.error.code === "OPERATION_CANCELLED";
-    reports.push({
-      ...base,
-      status: cancelled ? "cancelled" : "failed",
-      exitCode: exitCodeFor(result),
-      ...captured,
-      error: { code: result.error.code, message: result.error.message },
-    });
-    stopped = cancelled || !continueOnFailure;
-  }
+  const { reports, warnings, isCancelled }: FinishedJobs = await interruptible(
+    context,
+    (listening: CommandContext): Promise<FinishedJobs> => runJobs(listening, jobs, continueOnFailure),
+    { stopOnEnter: false },
+  );
 
   const count = (status: BatchJobStatus): number => reports.filter((entry: BatchJobReport): boolean => entry.status === status).length;
   const summary: BatchReport = {
@@ -298,7 +317,7 @@ export async function batch(context: CommandContext): Promise<CommandResult<Batc
   if (unfinished.length === 0) {
     return commandSuccess(COMMAND, report, { correlationId, warnings });
   }
-  const cancelled: boolean = reports.some((entry: BatchJobReport): boolean => entry.status === "cancelled");
+  const cancelled: boolean = isCancelled || reports.some((entry: BatchJobReport): boolean => entry.status === "cancelled");
   return commandFailure(
     COMMAND,
     cancelled

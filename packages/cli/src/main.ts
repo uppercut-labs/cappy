@@ -21,7 +21,7 @@ import { record } from "./commands/record.js";
 import { type ReplayReport, replay } from "./commands/replay.js";
 import { run } from "./commands/run.js";
 import { type ScenariosReport, scenarios } from "./commands/scenarios.js";
-import { type CliIO, type CommandContext, type Interrupts, noInterrupts } from "./context.js";
+import { type CliIO, type CommandContext, type Interrupts, type ListenOptions, noInterrupts } from "./context.js";
 import { type ParsedFlags, type Translation, parseFlags, translateShorthands } from "./flags.js";
 import {
   renderBatch,
@@ -227,7 +227,7 @@ export async function main(argv: readonly string[], io: CliIO): Promise<number> 
         io.writeError(text);
       }
     },
-    listenForInterrupts: (): Interrupts => io.listenForInterrupts?.() ?? noInterrupts(),
+    listenForInterrupts: (options?: ListenOptions): Interrupts => io.listenForInterrupts?.(options) ?? noInterrupts(),
   };
   let finished: Finished;
   try {

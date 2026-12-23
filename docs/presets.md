@@ -76,6 +76,8 @@ On Windows x64, `"obs": { "portable": true }` records with an OBS of Cappy's own
 
 It records at 1920x1080 and 60 fps with x264. To change that, edit `config/obs-studio/basic/profiles/Cappy/basic.ini` in its folder after the first capture; Cappy keeps your changes. One Cappy command at a time can use it.
 
+A capture that fails or is cancelled in the middle keeps what this OBS had recorded as its `master`. If OBS never confirms that it stopped, the file stays in the `recordings` folder of the [portable OBS's directory](cli.md#cappy-obs-install), and a warning names it. Your own OBS keeps its files: Cappy stops a recording there and leaves it where it is.
+
 ### `movie`: offline and frame-exact
 
 The game renders every frame offline at a fixed frame rate, however long each frame takes, and Cappy builds the master from exactly the frames of the operation. Use it for motion graphics, backgrounds, and anything that must be identical on every run.
@@ -89,15 +91,15 @@ The game renders every frame offline at a fixed frame rate, however long each fr
     "crf": 16,
     "lossless": true
   },
+  "check": { "sound": false },
   "derivatives": [{ "kind": "still", "role": "poster", "options": { "at": { "event": "SCENARIO_STARTED", "offset": 1 } } }]
 }
-  "check": { "sound": false },
 ```
+
+This background has no sound, so its preset turns the [sound check](#finished-video-check) off.
 
 | Option | Meaning |
 | --- | --- |
-This background has no sound, so its preset turns the [sound check](#finished-video-check) off.
-
 | `fps` | Frames per second the game renders and the master plays at (1 to 240). Required. |
 | `launchArgs` | Arguments added to the game launch, before the first `--` in `game.args` (or at the end). The example is Godot's Movie Maker. |
 | `crf`, `preset` | x264 quality (default 16) and speed preset (default `medium`) of the master. |

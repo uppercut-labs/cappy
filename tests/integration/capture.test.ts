@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { manifestSchema, sessionSchema } from "@uppercut-labs/cappy-internal-core";
 import { hashFile } from "@uppercut-labs/cappy-internal-workspace";
-import { type Harness, configure, createHarness, disposeHarness, runCli } from "../../packages/cli/test/support.js";
+import { type Harness, configure, cancelWhen, createHarness, disposeHarness, runCli } from "../../packages/cli/test/support.js";
 
 /*
  * End-to-end capture harness: the simulator runs as a real game process,
@@ -130,13 +130,9 @@ describe("takes", () => {
 
 describe("cancellation and crash reconciliation", () => {
   it("leaves a cancelled capture, its session, and its manifest non-successful", async () => {
-    let cancel!: () => void;
-    const cancelled = new Promise<void>((resolve) => (cancel = resolve));
-    const never = new Promise<void>(() => undefined);
-    setTimeout(() => cancel(), 400);
     const { code, result } = await runCli(harness, ["run", "boss_intro"], {
       sim: { timeScale: 5 },
-      interrupts: () => ({ stop: never, cancel: cancelled, dispose: () => undefined }),
+      interrupts: cancelWhen(() => harness.obs.recording),
     });
     expect(code).toBe(130);
     const manifest = await readJson(result["data"]["manifest"]);

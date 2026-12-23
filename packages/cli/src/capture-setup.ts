@@ -108,7 +108,7 @@ async function readyRecorder(context: CommandContext, config: CappyConfig, prese
   const recorder: RecorderConfig = recorderOf(preset);
   switch (recorder.kind) {
     case "obs": {
-      const prepared: Result<PreparedRecorder> = await prepareRecorder(config, preset, context.env);
+      const prepared: Result<PreparedRecorder> = await prepareRecorder(config, preset, context.env, context.signal);
       if (prepared.kind === "failed") {
         return prepared;
       }
@@ -132,7 +132,7 @@ async function readyRecorder(context: CommandContext, config: CappyConfig, prese
  * Everything a capture needs that can fail before the game launches:
  * configuration, preset and derivative options, media tools, workspace,
  * crash reconciliation, and the recorder (OBS, or the movie recorder's
- * launch arguments).
+ * launch arguments). A failed or cancelled preflight leaves nothing running.
  */
 export async function preflightCapture(
   context: CommandContext,
@@ -190,12 +190,17 @@ export async function preflightCapture(
     }
   }
 
-  const ready: Result<ReadyRecorder> = await readyRecorder(context, config, preset);
+  // The recorder comes last: nothing after it can fail and leave a portable OBS running.
+  const release: () => Promise<void> = await acquireRunLock(workspace, context.correlationId);
+  const ready: Result<ReadyRecorder> = await readyRecorder(context, config, preset).catch(async (cause: unknown): Promise<never> => {
+    await release();
+    throw cause;
+  });
   if (ready.kind === "failed") {
+    await release();
     return ready;
   }
   const { recorder }: ReadyRecorder = ready.value;
-  const release: () => Promise<void> = await acquireRunLock(workspace, context.correlationId);
   log.record("preflight.passed", {
     recorder: recorder.kind,
     ...(recorder.kind === "obs" ? { obs: recorder.obs.obsVersion } : { fps: recorder.config.fps }),

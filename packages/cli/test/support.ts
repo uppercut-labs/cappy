@@ -263,6 +263,22 @@ export async function configure(harness: Harness, obsOptions: FakeObsOptions = {
   );
 }
 
+/** Interrupts whose cancel, like a Ctrl+C, comes once something has happened, or `laterMs` after that. */
+export function cancelWhen(happened: () => boolean, laterMs: number = 0): () => Interrupts {
+  return (): Interrupts => {
+    let poll: NodeJS.Timeout | undefined;
+    const cancel: Promise<void> = new Promise<void>((resolve: () => void): void => {
+      poll = setInterval((): void => {
+        if (happened()) {
+          clearInterval(poll);
+          setTimeout(resolve, laterMs);
+        }
+      }, 10);
+    });
+    return { stop: new Promise<void>(() => undefined), cancel, dispose: (): void => clearInterval(poll) };
+  };
+}
+
 export async function runCli(
   harness: Harness,
   args: string[],

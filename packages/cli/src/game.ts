@@ -1,6 +1,7 @@
 import path from "node:path";
 import {
   type CappyConfig,
+  type CappyError,
   type ChildExit,
   ManagedProcess,
   type MovieLaunch,
@@ -13,6 +14,7 @@ import {
   resolveExecutable,
 } from "@uppercut-labs/cappy-internal-core";
 import { staleAddonWarning } from "./addon.js";
+import { failureOrCancel } from "./interrupts.js";
 import {
   type AdapterConnection,
   AdapterServer,
@@ -38,8 +40,10 @@ export type LaunchOptions = {
   readonly env: NodeJS.ProcessEnv;
   /** Defaults to every 2 s, timing out after the configured liveness timeout. */
   readonly heartbeat?: HeartbeatOptions;
-  /** A command passes its own signal on, whether or not it has one. */
-  readonly signal?: AbortSignal | undefined;
+  /** Cancels the launch, and everything asked of the adapter once it has connected. A command passes its own signal on. */
+  readonly signal: AbortSignal | undefined;
+  /** What the error says when the signal cancels an operation. */
+  readonly cancelReason: string;
   /** Non-blocking diagnostic emitted when the Godot addon completes the handshake. */
   readonly onAddonWarning?: (warning: string) => void;
   /** Launch for the movie recorder: substitute its tokens and tell the game its frame rate. */
@@ -67,7 +71,8 @@ export function gameWorkingDirectory(config: CappyConfig, projectDir: string): s
 
 /**
  * Start the adapter listener, launch the configured game with the endpoint
- * and session token in its environment, and wait for the handshake.
+ * and session token in its environment, and wait for the handshake. A
+ * cancelled launch has ended the game by the time this returns.
  */
 export async function launchGame(options: LaunchOptions): Promise<Result<GameSession>> {
   const { config, projectDir, env }: LaunchOptions = options;
@@ -160,11 +165,10 @@ export async function launchGame(options: LaunchOptions): Promise<Result<GameSes
         }),
       );
     }
-    return err(
-      cappyError("GAME_EXITED", "the game exited before its adapter connected", "game.launch", {
-        details: { command: executable, exitCode: exit.exitCode, signal: exit.signal, stderr: exit.stderrTail.slice(-1000) },
-      }),
-    );
+    const exited: CappyError = cappyError("GAME_EXITED", "the game exited before its adapter connected", "game.launch", {
+      details: { command: executable, exitCode: exit.exitCode, signal: exit.signal, stderr: exit.stderrTail.slice(-1000) },
+    });
+    return err(await failureOrCancel(exited, options.signal, "game launch cancelled"));
   }
 
   const connection: AdapterConnection = outcome.result.value;
@@ -172,10 +176,16 @@ export async function launchGame(options: LaunchOptions): Promise<Result<GameSes
   if (warning !== undefined) {
     options.onAddonWarning?.(warning);
   }
+  const cancelOperations = (): void => connection.cancel(options.cancelReason);
+  options.signal?.addEventListener("abort", cancelOperations, { once: true });
+  if (isCancelled()) {
+    cancelOperations();
+  }
   return ok({
     connection,
     process: game,
     async close(graceMs?: number): Promise<ChildExit> {
+      options.signal?.removeEventListener("abort", cancelOperations);
       connection.close();
       const exit: ChildExit = await game.stop(graceMs);
       await server.close();

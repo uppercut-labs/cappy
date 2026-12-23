@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ALLOWED_OBS_REQUESTS } from "@uppercut-labs/cappy-internal-obs";
 import { hashFile } from "@uppercut-labs/cappy-internal-workspace";
-import { type Harness, configure, createHarness, disposeHarness, runCli } from "./support.js";
+import { type Harness, configure, cancelWhen, createHarness, disposeHarness, runCli } from "./support.js";
 
 let harness: Harness;
 
@@ -145,13 +145,9 @@ describe("cappy run", () => {
 
   it("stops OBS and ends cancelled when the developer cancels", async () => {
     await configure(harness);
-    let cancel!: () => void;
-    const cancelled = new Promise<void>((resolve) => (cancel = resolve));
-    const never = new Promise<void>(() => undefined);
-    setTimeout(() => cancel(), 500);
     const { code, result } = await runCli(harness, ["run", "boss_intro"], {
       sim: { timeScale: 5 },
-      interrupts: () => ({ stop: never, cancel: cancelled, dispose: () => undefined }),
+      interrupts: cancelWhen(() => harness.obs.recording),
     });
     expect(code).toBe(130);
     expect(result).toMatchObject({ kind: "failed", error: { code: "OPERATION_CANCELLED" }, data: { state: "cancelled" } });

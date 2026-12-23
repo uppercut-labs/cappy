@@ -1,5 +1,6 @@
 import {
   type CappyConfig,
+  type CappyError,
   type CommandResult,
   type LoadedConfig,
   type ReplayEnvelope,
@@ -33,6 +34,7 @@ import {
 } from "../capture-job.js";
 import type { CommandContext, Interrupts } from "../context.js";
 import { type GameSession, launchGame } from "../game.js";
+import { failureOrCancel, interruptible } from "../interrupts.js";
 import { CommandLog } from "../log.js";
 import { SessionStore } from "../sessions.js";
 import { loadCommandConfig } from "../project.js";
@@ -44,6 +46,8 @@ export type PlaybackReport = {
   readonly result?: Readonly<Record<string, unknown>>;
   readonly log: string;
 };
+
+const CANCELLED: string = "replay cancelled by the developer";
 
 /** A captured replay. */
 type ReplayCaptureReport = CaptureReport & { readonly captured: true };
@@ -135,7 +139,9 @@ export async function replay(context: CommandContext): Promise<CommandResult<Rep
       { correlationId: context.correlationId },
     );
   }
-  return context.flags["no-capture"] === true ? playback(context, sessionId) : capture(context, sessionId);
+  return interruptible(context, (listening: CommandContext): Promise<CommandResult<ReplayReport>> =>
+    context.flags["no-capture"] === true ? playback(listening, sessionId) : capture(listening, sessionId),
+  );
 }
 
 /** Check the connected adapter against the session and the preset, and plan the replay's capture. */
@@ -247,6 +253,7 @@ async function playback(context: CommandContext, sessionId: string): Promise<Com
     projectDir,
     env: context.env,
     signal: context.signal,
+    cancelReason: CANCELLED,
     onAddonWarning: (warning: string): void => {
       warnings.push(warning);
       log.record("addon.stale", { warning });
@@ -257,6 +264,8 @@ async function playback(context: CommandContext, sessionId: string): Promise<Com
   }
   const { connection }: GameSession = game.value;
   const interrupts: Interrupts = context.listenForInterrupts();
+  const fail = async (failure: CappyError): Promise<CommandResult<ReplayReport>> =>
+    commandFailure("replay", await failureOrCancel(failure, context.signal, CANCELLED), { ...options, warnings });
   try {
     const compatible: Result<string[]> = checkCompatibility(replayable.value, connection);
     if (compatible.kind === "failed") {
@@ -268,18 +277,18 @@ async function playback(context: CommandContext, sessionId: string): Promise<Com
       readyTimeoutMs: config.timeouts.readyMs,
     });
     if (prepared.kind === "failed") {
-      return commandFailure("replay", prepared.error, { ...options, warnings });
+      return await fail(prepared.error);
     }
     const operation: AdapterOperation = prepared.value;
     const started: Result<void> = await operation.start(config.timeouts.readyMs);
     if (started.kind === "failed") {
-      return commandFailure("replay", started.error, { ...options, warnings });
+      return await fail(started.error);
     }
     context.progress(`Replaying session ${sessionId}. Press Enter to stop, Ctrl+C to cancel.\n`);
 
     const outcome: Result<OperationOutcome> = await Promise.race<Result<OperationOutcome>>([
       operation.completion,
-      interrupts.cancel.then((): Promise<Result<OperationOutcome>> => operation.cancel("replay cancelled by the developer")),
+      interrupts.cancel.then((): Promise<Result<OperationOutcome>> => operation.cancel(CANCELLED)),
       interrupts.stop.then((): Promise<Result<OperationOutcome>> => {
         operation.stop();
         return operation.completion;
@@ -290,7 +299,7 @@ async function playback(context: CommandContext, sessionId: string): Promise<Com
       outcome.kind === "succeeded" ? { events: outcome.value.events.length } : { code: outcome.error.code },
     );
     if (outcome.kind === "failed") {
-      return commandFailure("replay", outcome.error, { ...options, warnings });
+      return await fail(outcome.error);
     }
     return commandSuccess(
       "replay",
