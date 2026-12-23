@@ -13,7 +13,8 @@ import {
   ok,
   runProcess,
 } from "@uppercut-labs/cappy-internal-core";
-import { checkSchema, parseLine } from "./messages.js";
+import type { ZodSafeParseResult } from "zod";
+import { type CheckMessage, checkSchema, parseLine } from "./messages.js";
 
 const HELPER_NAME: string = "cappy-window-recorder";
 const CHECK_TIMEOUT_MS: number = 15_000;
@@ -134,7 +135,7 @@ export async function prepareWindowHelper(
   }
   const { command, args }: HelperCommand = located.value;
   const run: RunResult = await runProcess(command, [...args, "check"], { timeoutMs: CHECK_TIMEOUT_MS });
-  const answer = checkSchema.safeParse(parseLine(run.stdout));
+  const answer: ZodSafeParseResult<CheckMessage> = checkSchema.safeParse(parseLine(run.stdout));
   if (!answer.success) {
     return err(
       windowError("TOOL_FAILED", "the window recorder did not answer its check", {
