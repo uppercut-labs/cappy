@@ -1,31 +1,41 @@
 import { randomUUID } from "node:crypto";
+import type { Stats } from "node:fs";
 import { readFile, stat, unlink } from "node:fs/promises";
 import path from "node:path";
-import { type Artifact, type CappyError, type Result, cappyError, err, ok, runProcess } from "@uppercut-labs/cappy-internal-core";
-import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+import {
+  type Artifact,
+  type CappyError,
+  type Result,
+  type RunResult,
+  cappyError,
+  err,
+  ok,
+  runProcess,
+} from "@uppercut-labs/cappy-internal-core";
+import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
 import { frameAtOrBefore } from "./derivatives.js";
 import { type MediaInfo, probeMedia } from "./probe.js";
 
 /** Frame rate used when ffprobe reports none for the reference master. */
-export const DEFAULT_COMPARISON_FRAME_RATE = 30;
+export const DEFAULT_COMPARISON_FRAME_RATE = 30 as const;
 
 /** How much the per-pixel difference is amplified in the triptych's third column. */
-export const DIFFERENCE_GAIN = 4;
+export const DIFFERENCE_GAIN = 4 as const;
 
-export interface ComparisonInput {
+export type ComparisonInput = {
   /** Host path of a verified master. */
   readonly path: string;
   /** Aligned start on that master, in milliseconds. */
   readonly startMs: number;
-}
+};
 
-export interface Normalization {
+export type Normalization = {
   readonly width: number;
   readonly height: number;
   readonly frameRate: number;
-}
+};
 
-export interface FrameScore {
+export type FrameScore = {
   /** 1-based frame number within the compared span. */
   readonly frame: number;
   /** Time from the aligned start, in milliseconds. */
@@ -33,9 +43,16 @@ export interface FrameScore {
   readonly ssim: number;
   /** PSNR in dB; null for identical frames. */
   readonly psnr: number | null;
-}
+};
 
-const seconds = (ms: number): string => String(Math.round(ms * 1000) / 1_000_000);
+/** Where one comparison pass writes its statistics and triptych. */
+type ComparisonFiles = { readonly ssimLog: string; readonly psnrLog: string; readonly triptych: string };
+/** The three stills of one frame. */
+type StillFiles = { readonly a: string; readonly b: string; readonly diff: string };
+
+function seconds(ms: number): string {
+  return String(Math.round(ms * 1000) / 1_000_000);
+}
 
 /**
  * One FFmpeg pass over the aligned span: B is scaled to A's size, both are
@@ -48,11 +65,11 @@ export function comparisonArguments(
   b: ComparisonInput,
   spanMs: number,
   normalization: Normalization,
-  files: { readonly ssimLog: string; readonly psnrLog: string; readonly triptych: string },
+  files: ComparisonFiles,
 ): string[] {
-  const { width, height, frameRate } = normalization;
-  const prepare = `fps=${frameRate},scale=${width}:${height}:flags=bicubic,format=yuv420p,setpts=PTS-STARTPTS`;
-  const graph = [
+  const { width, height, frameRate }: Normalization = normalization;
+  const prepare: string = `fps=${frameRate},scale=${width}:${height}:flags=bicubic,format=yuv420p,setpts=PTS-STARTPTS`;
+  const graph: string = [
     `[0:v]${prepare},split=2[a0][a1]`,
     `[1:v]${prepare},split=4[b0][b1][b2][b3]`,
     `[a0][b0]ssim=stats_file=${files.ssimLog}[scored]`,
@@ -102,25 +119,25 @@ export function comparisonArguments(
 /** Parse FFmpeg `ssim` and `psnr` stats files into per-frame scores. */
 export function parseFrameScores(ssimLog: string, psnrLog: string, frameRate: number): FrameScore[] | undefined {
   const byFrame = (text: string, field: RegExp): Map<number, string> => {
-    const values = new Map<number, string>();
+    const values: Map<number, string> = new Map<number, string>();
     for (const line of text.split(/\r?\n/)) {
-      const frame = /^n:(\d+)\s/.exec(line);
-      const value = field.exec(line);
+      const frame: RegExpExecArray | null = /^n:(\d+)\s/.exec(line);
+      const value: RegExpExecArray | null = field.exec(line);
       if (frame !== null && value !== null) {
         values.set(Number(frame[1]), value[1] ?? "");
       }
     }
     return values;
   };
-  const ssim = byFrame(ssimLog, /\bAll:([0-9.]+)/);
-  const psnr = byFrame(psnrLog, /\bpsnr_avg:(inf|[0-9.]+)/);
+  const ssim: Map<number, string> = byFrame(ssimLog, /\bAll:([0-9.]+)/);
+  const psnr: Map<number, string> = byFrame(psnrLog, /\bpsnr_avg:(inf|[0-9.]+)/);
   if (ssim.size === 0 || ssim.size !== psnr.size) {
     return undefined;
   }
   const frames: FrameScore[] = [];
-  for (const [frame, value] of [...ssim].sort(([x], [y]) => x - y)) {
-    const quality = psnr.get(frame);
-    const score = Number(value);
+  for (const [frame, value] of [...ssim].sort(([x]: [number, string], [y]: [number, string]): number => x - y)) {
+    const quality: string | undefined = psnr.get(frame);
+    const score: number = Number(value);
     if (quality === undefined || !Number.isFinite(score)) {
       return undefined;
     }
@@ -134,28 +151,28 @@ export function parseFrameScores(ssimLog: string, psnrLog: string, frameRate: nu
   return frames;
 }
 
-export interface WorstFrame {
+export type WorstFrame = {
   /** 1 is the lowest SSIM. */
   readonly rank: number;
   readonly tMs: number;
   readonly ssim: number;
-}
+};
 
 /**
  * The `count` lowest-SSIM frames, lowest first, each at least `spacingMs`
  * from every frame already chosen, so one glitch does not fill every slot.
  */
-export function selectWorstFrames(frames: readonly FrameScore[], count = 3, spacingMs = 1000): WorstFrame[] {
+export function selectWorstFrames(frames: readonly FrameScore[], count: number = 3, spacingMs: number = 1000): WorstFrame[] {
   const chosen: FrameScore[] = [];
-  for (const frame of [...frames].sort((x, y) => x.ssim - y.ssim || x.frame - y.frame)) {
+  for (const frame of [...frames].sort((x: FrameScore, y: FrameScore): number => x.ssim - y.ssim || x.frame - y.frame)) {
     if (chosen.length === count) {
       break;
     }
-    if (chosen.every((other) => Math.abs(other.tMs - frame.tMs) >= spacingMs)) {
+    if (chosen.every((other: FrameScore): boolean => Math.abs(other.tMs - frame.tMs) >= spacingMs)) {
       chosen.push(frame);
     }
   }
-  return chosen.map((frame, index) => ({ rank: index + 1, tMs: frame.tMs, ssim: frame.ssim }));
+  return chosen.map((frame: FrameScore, index: number): WorstFrame => ({ rank: index + 1, tMs: frame.tMs, ssim: frame.ssim }));
 }
 
 /**
@@ -168,11 +185,11 @@ export function worstFrameArguments(
   b: ComparisonInput,
   tMs: number,
   normalization: Normalization,
-  files: { readonly a: string; readonly b: string; readonly diff: string },
+  files: StillFiles,
 ): string[] {
-  const { width, height } = normalization;
-  const prepare = `scale=${width}:${height}:flags=bicubic,format=rgb24,split=2`;
-  const graph = [
+  const { width, height }: Normalization = normalization;
+  const prepare: string = `scale=${width}:${height}:flags=bicubic,format=rgb24,split=2`;
+  const graph: string = [
     `[0:v]${prepare}[a0][a1]`,
     `[1:v]${prepare}[b0][b1]`,
     "[a1]format=gray[ag]",
@@ -211,34 +228,42 @@ export function worstFrameArguments(
   ];
 }
 
-export interface ComparisonScores {
+export type ComparisonScores = {
   readonly frames: number;
   readonly ssim: { readonly mean: number; readonly min: number; readonly minAtMs: number };
   readonly psnr: { readonly mean: number | null; readonly min: number | null };
+};
+
+function round6(value: number): number {
+  return Math.round(value * 1e6) / 1e6;
 }
 
-const round6 = (value: number): number => Math.round(value * 1e6) / 1e6;
-
 export function summarizeScores(frames: readonly FrameScore[]): ComparisonScores {
-  const lowest = frames.reduce((worst, frame) => (frame.ssim < worst.ssim ? frame : worst));
-  const finite = frames.map((frame) => frame.psnr).filter((value): value is number => value !== null);
+  const lowest: FrameScore = frames.reduce((worst: FrameScore, frame: FrameScore): FrameScore => (frame.ssim < worst.ssim ? frame : worst));
+  const finite: readonly number[] = frames
+    .map((frame: FrameScore): number | null => frame.psnr)
+    .filter((value: number | null): value is number => value !== null);
   return {
     frames: frames.length,
-    ssim: { mean: round6(frames.reduce((total, frame) => total + frame.ssim, 0) / frames.length), min: lowest.ssim, minAtMs: lowest.tMs },
+    ssim: {
+      mean: round6(frames.reduce((total: number, frame: FrameScore): number => total + frame.ssim, 0) / frames.length),
+      min: lowest.ssim,
+      minAtMs: lowest.tMs,
+    },
     psnr: {
-      mean: finite.length === 0 ? null : round6(finite.reduce((total, value) => total + value, 0) / finite.length),
+      mean: finite.length === 0 ? null : round6(finite.reduce((total: number, value: number): number => total + value, 0) / finite.length),
       min: finite.length === 0 ? null : Math.min(...finite),
     },
   };
 }
 
-export interface CompareOptions {
+export type CompareOptions = {
   readonly ffmpeg: { readonly path: string; readonly version: string };
   readonly ffprobe: string;
   readonly timeoutMs: number;
-}
+};
 
-export interface ComparisonOutput {
+export type ComparisonOutput = {
   readonly frames: readonly FrameScore[];
   readonly scores: ComparisonScores;
   readonly triptych: Artifact & { readonly media: MediaInfo };
@@ -246,7 +271,7 @@ export interface ComparisonOutput {
   /** Worst frames with the managed paths of their A, B, and difference stills. */
   readonly worstFrames: readonly (WorstFrame & { readonly a: string; readonly b: string; readonly diff: string })[];
   readonly stills: readonly Artifact[];
-}
+};
 
 function comparisonError(reason: string, details: Record<string, unknown> = {}): CappyError {
   return cappyError("COMPARISON_FAILED", `comparison failed: ${reason}`, "media.compare", { details });
@@ -269,31 +294,36 @@ export async function produceComparison(
   directory: string,
   options: CompareOptions,
 ): Promise<Result<ComparisonOutput>> {
-  const target = workspace.resolve(`${directory}/triptych.mp4`);
+  const target: Result<{ path: string; hostPath: string }> = workspace.resolve(`${directory}/triptych.mp4`);
   if (!target.ok) {
     return target;
   }
-  const created = await workspace.ensureDirectory(directory);
+  const created: Result<string> = await workspace.ensureDirectory(directory);
   if (!created.ok) {
     return created;
   }
-  const hostDir = created.value;
-  const id = randomUUID();
-  const files = { ssimLog: `.ssim.${id}.partial.log`, psnrLog: `.psnr.${id}.partial.log`, triptych: `.triptych.${id}.partial.mp4` };
-  const partials = Object.values(files).map((name) => path.join(hostDir, name));
-  const discard = (): Promise<unknown> => Promise.all(partials.map((file) => unlink(file).catch(() => undefined)));
+  const hostDir: string = created.value;
+  const id: string = randomUUID();
+  const files: ComparisonFiles = {
+    ssimLog: `.ssim.${id}.partial.log`,
+    psnrLog: `.psnr.${id}.partial.log`,
+    triptych: `.triptych.${id}.partial.mp4`,
+  };
+  const partials: string[] = Object.values(files).map((name: string): string => path.join(hostDir, name));
+  const discard = (): Promise<unknown> =>
+    Promise.all(partials.map((file: string): Promise<void> => unlink(file).catch((): undefined => undefined)));
   /** A partial output FFmpeg claims to have written must exist, be non-empty, and probe as media. */
   const validate = async (name: string, what: string): Promise<Result<MediaInfo>> => {
-    const file = path.join(hostDir, name);
-    const produced = await stat(file).catch(() => undefined);
+    const file: string = path.join(hostDir, name);
+    const produced: Stats | undefined = await stat(file).catch((): undefined => undefined);
     if (produced === undefined || produced.size === 0) {
       return err(comparisonError(produced === undefined ? `FFmpeg produced no ${what}` : `FFmpeg produced an empty ${what}`));
     }
-    const media = await probeMedia(options.ffprobe, file, { timeoutMs: options.timeoutMs });
+    const media: Result<MediaInfo> = await probeMedia(options.ffprobe, file, { timeoutMs: options.timeoutMs });
     return media.ok ? media : err(comparisonError(`the ${what} is not valid media`, { probe: media.error.message }));
   };
   try {
-    const run = await runProcess(options.ffmpeg.path, comparisonArguments(a, b, spanMs, normalization, files), {
+    const run: RunResult = await runProcess(options.ffmpeg.path, comparisonArguments(a, b, spanMs, normalization, files), {
       cwd: hostDir,
       timeoutMs: options.timeoutMs,
     });
@@ -304,30 +334,32 @@ export async function produceComparison(
         }),
       );
     }
-    const triptychPath = path.join(hostDir, files.triptych);
-    const media = await validate(files.triptych, "triptych");
+    const triptychPath: string = path.join(hostDir, files.triptych);
+    const media: Result<MediaInfo> = await validate(files.triptych, "triptych");
     if (!media.ok) {
       return media;
     }
-    const [ssimLog, psnrLog] = await Promise.all(
-      [files.ssimLog, files.psnrLog].map((name) => readFile(path.join(hostDir, name), "utf8").catch(() => "")),
+    const [ssimLog, psnrLog]: readonly string[] = await Promise.all(
+      [files.ssimLog, files.psnrLog].map((name: string): Promise<string> =>
+        readFile(path.join(hostDir, name), "utf8").catch((): string => ""),
+      ),
     );
-    const frames = parseFrameScores(ssimLog ?? "", psnrLog ?? "", normalization.frameRate);
+    const frames: FrameScore[] | undefined = parseFrameScores(ssimLog ?? "", psnrLog ?? "", normalization.frameRate);
     if (frames === undefined) {
       return err(comparisonError("FFmpeg's SSIM/PSNR statistics are missing or unreadable"));
     }
 
     // Worst frames: A, B, and difference stills, staged before anything is published.
-    const worst = selectWorstFrames(frames);
-    const staged: { frame: WorstFrame; files: { a: string; b: string; diff: string } }[] = [];
+    const worst: readonly WorstFrame[] = selectWorstFrames(frames);
+    const staged: { readonly frame: WorstFrame; readonly files: StillFiles }[] = [];
     for (const frame of worst) {
-      const stills = {
+      const stills: StillFiles = {
         a: `.worst-${frame.rank}-a.${id}.partial.png`,
         b: `.worst-${frame.rank}-b.${id}.partial.png`,
         diff: `.worst-${frame.rank}-diff.${id}.partial.png`,
       };
-      partials.push(...Object.values(stills).map((name) => path.join(hostDir, name)));
-      const extracted = await runProcess(options.ffmpeg.path, worstFrameArguments(a, b, frame.tMs, normalization, stills), {
+      partials.push(...Object.values(stills).map((name: string): string => path.join(hostDir, name)));
+      const extracted: RunResult = await runProcess(options.ffmpeg.path, worstFrameArguments(a, b, frame.tMs, normalization, stills), {
         cwd: hostDir,
         timeoutMs: options.timeoutMs,
       });
@@ -335,7 +367,7 @@ export async function produceComparison(
         return err(comparisonError(`FFmpeg could not extract worst frame ${frame.rank}`, { stderr: extracted.stderr.slice(-800) }));
       }
       for (const name of Object.values(stills)) {
-        const still = await validate(name, `worst-frame ${frame.rank} still`);
+        const still: Result<MediaInfo> = await validate(name, `worst-frame ${frame.rank} still`);
         if (!still.ok) {
           return still;
         }
@@ -343,23 +375,30 @@ export async function produceComparison(
       staged.push({ frame, files: stills });
     }
 
-    const published = await workspace.publishFile(triptychPath, target.value.path, { move: true, role: "triptych" });
+    const published: Result<ManagedFile> = await workspace.publishFile(triptychPath, target.value.path, { move: true, role: "triptych" });
     if (!published.ok) {
       return published;
     }
-    const framesWritten = await workspace.writeManaged(`${directory}/frames.json`, `${JSON.stringify(frames, null, 2)}\n`, {
-      role: "frames",
-    });
+    const framesWritten: Result<ManagedFile> = await workspace.writeManaged(
+      `${directory}/frames.json`,
+      `${JSON.stringify(frames, null, 2)}\n`,
+      {
+        role: "frames",
+      },
+    );
     if (!framesWritten.ok) {
       return framesWritten;
     }
     const stills: Artifact[] = [];
-    const worstFrames: (WorstFrame & { a: string; b: string; diff: string })[] = [];
+    const worstFrames: (WorstFrame & StillFiles)[] = [];
     for (const { frame, files: names } of staged) {
       const paths: Record<string, string> = {};
       for (const [column, name] of Object.entries(names)) {
-        const role = `worst-${frame.rank}-${column}`;
-        const still = await workspace.publishFile(path.join(hostDir, name), `${directory}/${role}.png`, { move: true, role });
+        const role: string = `worst-${frame.rank}-${column}`;
+        const still: Result<ManagedFile> = await workspace.publishFile(path.join(hostDir, name), `${directory}/${role}.png`, {
+          move: true,
+          role,
+        });
         if (!still.ok) {
           return still;
         }

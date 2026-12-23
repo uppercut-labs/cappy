@@ -1,16 +1,25 @@
-import { type CappyConfig, type Result, cappyError, err, ok, resolveExecutable, runProcess } from "@uppercut-labs/cappy-internal-core";
+import {
+  type CappyConfig,
+  type Result,
+  type RunResult,
+  cappyError,
+  err,
+  ok,
+  resolveExecutable,
+  runProcess,
+} from "@uppercut-labs/cappy-internal-core";
 
 export type MediaTool = "ffmpeg" | "ffprobe";
 
-export interface ToolInfo {
+export type ToolInfo = {
   readonly tool: MediaTool;
   /** Resolved executable path. */
   readonly path: string;
   readonly version: string;
-}
+};
 
 /** The oldest FFmpeg release Cappy supports: the first with the movie recorder's `-fps_mode`. */
-export const OLDEST_FFMPEG = "5.1";
+export const OLDEST_FFMPEG = "5.1" as const;
 
 /**
  * Whether a version is a release older than `OLDEST_FFMPEG`. Development
@@ -32,10 +41,10 @@ export async function locateTool(
   tools: CappyConfig["tools"],
   options: { projectDir: string; env?: NodeJS.ProcessEnv; timeoutMs?: number },
 ): Promise<Result<ToolInfo>> {
-  const configured = tools[tool];
-  const command = configured ?? tool;
-  const env = options.env ?? process.env;
-  const executable = await resolveExecutable(command, { cwd: options.projectDir, env });
+  const configured: string | undefined = tools[tool];
+  const command: string = configured ?? tool;
+  const env: NodeJS.ProcessEnv = options.env ?? process.env;
+  const executable: string | undefined = await resolveExecutable(command, { cwd: options.projectDir, env });
   if (executable === undefined) {
     return err(
       cappyError(
@@ -48,8 +57,8 @@ export async function locateTool(
       ),
     );
   }
-  const run = await runProcess(executable, ["-hide_banner", "-version"], { env, timeoutMs: options.timeoutMs ?? 10_000 });
-  const match = new RegExp(`^${tool} version (\\S+)`, "m").exec(run.stdout);
+  const run: RunResult = await runProcess(executable, ["-hide_banner", "-version"], { env, timeoutMs: options.timeoutMs ?? 10_000 });
+  const match: RegExpExecArray | null = new RegExp(`^${tool} version (\\S+)`, "m").exec(run.stdout);
   if (run.exitCode !== 0 || match?.[1] === undefined) {
     return err(
       cappyError("TOOL_FAILED", `${executable} did not report a ${tool} version`, "media.locate", {
