@@ -2,10 +2,27 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
-import { type CappyError, type ChildExit, ManagedProcess, type Result, type RunResult, cappyError, err, ok, runProcess } from "@uppercut-labs/cappy-internal-core";
+import {
+  type CappyError,
+  type ChildExit,
+  ManagedProcess,
+  type Result,
+  type RunResult,
+  cappyError,
+  err,
+  ok,
+  runProcess,
+} from "@uppercut-labs/cappy-internal-core";
 import { z } from "zod";
 import { ObsClient } from "./client.js";
-import { OBS_EXECUTABLE, type PortableObsHost, type PortableObsState, inspectPortableObs, portableMissing, unsupportedHost } from "./portable-install.js";
+import {
+  OBS_EXECUTABLE,
+  type PortableObsHost,
+  type PortableObsState,
+  inspectPortableObs,
+  portableMissing,
+  unsupportedHost,
+} from "./portable-install.js";
 
 /*
  * Runs Cappy's portable OBS for one capture (ADR-036). Every start gets its
@@ -179,7 +196,12 @@ async function readInstance(host: PortableObsHost): Promise<Instance | undefined
 
 /** Whether OBS answers with its scenes. While it loads, it may refuse a request or never answer it, so each has its own timeout. */
 async function answers(port: number, password: string): Promise<Result<void>> {
-  const connected: Result<ObsClient> = await ObsClient.connect({ url: localUrl(port), password, timeoutMs: ATTEMPT_TIMEOUT_MS, eventSubscriptions: 0 });
+  const connected: Result<ObsClient> = await ObsClient.connect({
+    url: localUrl(port),
+    password,
+    timeoutMs: ATTEMPT_TIMEOUT_MS,
+    eventSubscriptions: 0,
+  });
   if (!connected.ok) {
     return connected;
   }
@@ -271,10 +293,20 @@ async function writeSettings(host: PortableObsHost, directory: string, instance:
   await writeOnce(path.join(settings, `basic/scenes/${NAME}.json`), SCENE_COLLECTION);
   await writeOnce(profile, PROFILE);
   const current: string = await readFile(profile, "utf8");
-  await writeFile(profile, current.replace(/^FilePath=.*$/m, (): string => `FilePath=${recordings.replaceAll("\\", "/")}`));
+  await writeFile(
+    profile,
+    current.replace(/^FilePath=.*$/m, (): string => `FilePath=${recordings.replaceAll("\\", "/")}`),
+  );
   await writeFile(
     path.join(websocket, "config.json"),
-    JSON.stringify({ first_load: false, server_enabled: true, server_port: instance.port, alerts_enabled: false, auth_required: true, server_password: instance.password }),
+    JSON.stringify({
+      first_load: false,
+      server_enabled: true,
+      server_port: instance.port,
+      alerts_enabled: false,
+      auth_required: true,
+      server_password: instance.password,
+    }),
   );
 }
 
@@ -286,7 +318,13 @@ async function newestLog(directory: string): Promise<string | undefined> {
 }
 
 /** Wait until OBS has loaded and settled, exits, or runs out of time. Sends nothing but reads. */
-async function waitUntilReady(obs: ManagedProcess, instance: Instance, directory: string, timeoutMs: number, settleMs: number): Promise<Result<void>> {
+async function waitUntilReady(
+  obs: ManagedProcess,
+  instance: Instance,
+  directory: string,
+  timeoutMs: number,
+  settleMs: number,
+): Promise<Result<void>> {
   const deadline: number = Date.now() + timeoutMs;
   let hasSettled: boolean = false;
   let exit: ChildExit | undefined;
@@ -327,11 +365,21 @@ export async function startPortableObs(host: PortableObsHost, options: StartOpti
   }
   const owner: number | undefined = await portableObsInUse(host, { endAbandoned: true });
   if (owner !== undefined) {
-    return err(cappyError("OBS_ALREADY_RECORDING", `another Cappy command (process ${owner}) is using the portable OBS`, OPERATION, { details: { ownerPid: owner }, retryable: true }));
+    return err(
+      cappyError("OBS_ALREADY_RECORDING", `another Cappy command (process ${owner}) is using the portable OBS`, OPERATION, {
+        details: { ownerPid: owner },
+        retryable: true,
+      }),
+    );
   }
 
   const { directory } = state;
-  const claim: Instance = { ownerPid: process.pid, port: await freePort(), password: randomBytes(24).toString("hex"), startedAt: new Date().toISOString() };
+  const claim: Instance = {
+    ownerPid: process.pid,
+    port: await freePort(),
+    password: randomBytes(24).toString("hex"),
+    startedAt: new Date().toISOString(),
+  };
   let obs: ManagedProcess | undefined;
   const stop = async (): Promise<void> => {
     if (obs?.pid !== undefined && obs.running) {
@@ -344,8 +392,12 @@ export async function startPortableObs(host: PortableObsHost, options: StartOpti
     // Creating the file claims the portable OBS, so a second command that got this far fails here.
     await writeFile(instanceFile(host), JSON.stringify(claim), { flag: "wx" });
   } catch (cause) {
-    const message: string = hasCode(cause, "EEXIST") ? "another Cappy command just started the portable OBS" : `cannot write to ${host.home}: ${String(cause)}`;
-    return err(cappyError(hasCode(cause, "EEXIST") ? "OBS_ALREADY_RECORDING" : "OBS_START_FAILED", message, OPERATION, { retryable: true }));
+    const message: string = hasCode(cause, "EEXIST")
+      ? "another Cappy command just started the portable OBS"
+      : `cannot write to ${host.home}: ${String(cause)}`;
+    return err(
+      cappyError(hasCode(cause, "EEXIST") ? "OBS_ALREADY_RECORDING" : "OBS_START_FAILED", message, OPERATION, { retryable: true }),
+    );
   }
   try {
     await writeSettings(host, directory, claim);
@@ -355,7 +407,13 @@ export async function startPortableObs(host: PortableObsHost, options: StartOpti
     if (obs.pid !== undefined) {
       await writeFile(instanceFile(host), JSON.stringify({ ...claim, obsPid: obs.pid }));
     }
-    const ready: Result<void> = await waitUntilReady(obs, claim, directory, options.startTimeoutMs ?? START_TIMEOUT_MS, options.settleMs ?? SETTLE_MS);
+    const ready: Result<void> = await waitUntilReady(
+      obs,
+      claim,
+      directory,
+      options.startTimeoutMs ?? START_TIMEOUT_MS,
+      options.settleMs ?? SETTLE_MS,
+    );
     if (!ready.ok) {
       await stop();
       return ready;
@@ -363,6 +421,8 @@ export async function startPortableObs(host: PortableObsHost, options: StartOpti
     return ok({ url: localUrl(claim.port), password: claim.password, stop });
   } catch (cause) {
     await stop();
-    return err(startFailure(`the portable OBS could not be started: ${cause instanceof Error ? cause.message : String(cause)}`, { directory }));
+    return err(
+      startFailure(`the portable OBS could not be started: ${cause instanceof Error ? cause.message : String(cause)}`, { directory }),
+    );
   }
 }

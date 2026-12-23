@@ -20,9 +20,7 @@ export const KNOWN_CAPABILITIES = [
 
 export type KnownCapability = (typeof KNOWN_CAPABILITIES)[number];
 
-export const capabilityNameSchema = z
-  .string()
-  .regex(/^[a-z][a-z0-9_]{0,63}$/, "capability names are lowercase snake_case");
+export const capabilityNameSchema = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/, "capability names are lowercase snake_case");
 
 export const capabilitySetSchema = z.array(capabilityNameSchema).transform((names) => [...new Set(names)].sort());
 

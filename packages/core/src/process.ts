@@ -32,10 +32,7 @@ async function isExecutableFile(candidate: string): Promise<boolean> {
  * Resolve a command the way the OS would launch it: a path containing a
  * separator is resolved against `cwd`; a bare name is searched on PATH.
  */
-export async function resolveExecutable(
-  command: string,
-  options: { cwd: string; env?: NodeJS.ProcessEnv },
-): Promise<string | undefined> {
+export async function resolveExecutable(command: string, options: { cwd: string; env?: NodeJS.ProcessEnv }): Promise<string | undefined> {
   const env = options.env ?? process.env;
   const extensions = isWindows ? ["", ...windowsExtensions(env)] : [""];
   const hasSeparator = command.includes("/") || (isWindows && command.includes("\\"));

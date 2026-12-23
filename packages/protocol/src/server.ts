@@ -118,7 +118,6 @@ export class AdapterServer {
     return ok(new AdapterServer(server, options.token ?? newSessionToken(), { ...options, host }));
   }
 
-
   /** Environment to pass to a launched game process. */
   launchEnvironment(): Record<string, string> {
     return { [ENDPOINT_ENV]: this.endpoint, [TOKEN_ENV]: this.token };
@@ -231,10 +230,15 @@ export class AdapterServer {
       if (expected !== undefined && hello.data.adapter.name !== expected) {
         this.fail(
           socket,
-          cappyError("ADAPTER_UNEXPECTED", `adapter "${hello.data.adapter.name}" connected, but the project expects "${expected}"`, OPERATION, {
-            details: { expected, connected: hello.data.adapter.name },
-            retryable: false,
-          }),
+          cappyError(
+            "ADAPTER_UNEXPECTED",
+            `adapter "${hello.data.adapter.name}" connected, but the project expects "${expected}"`,
+            OPERATION,
+            {
+              details: { expected, connected: hello.data.adapter.name },
+              retryable: false,
+            },
+          ),
         );
         return;
       }

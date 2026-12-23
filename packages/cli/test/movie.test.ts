@@ -16,19 +16,23 @@ const MOVIE = { kind: "movie", fps: 30, launchArgs: ["--movie", "{movieFile}"] }
 
 beforeEach(async () => {
   harness = await createHarness("cappy-movie-");
-  await configure(harness, {}, {
-    obs: undefined,
-    presets: {
-      movie: {
-        recorder: MOVIE,
-        derivatives: [
-          { kind: "still", role: "impact", options: { at: { event: "IMPACT" } } },
-          { kind: "clip", role: "cast", options: { start: { event: "SPELL_CAST" }, end: { event: "SCENARIO_COMPLETED" } } },
-        ],
+  await configure(
+    harness,
+    {},
+    {
+      obs: undefined,
+      presets: {
+        movie: {
+          recorder: MOVIE,
+          derivatives: [
+            { kind: "still", role: "impact", options: { at: { event: "IMPACT" } } },
+            { kind: "clip", role: "cast", options: { start: { event: "SPELL_CAST" }, end: { event: "SCENARIO_COMPLETED" } } },
+          ],
+        },
+        lossless: { recorder: { ...MOVIE, lossless: true } },
       },
-      lossless: { recorder: { ...MOVIE, lossless: true } },
     },
-  });
+  );
 });
 
 afterEach(async () => {
@@ -59,7 +63,11 @@ describe("movie recorder", () => {
     expect(manifest["movie"]["frameHashes"]).toMatchObject({ algorithm: "sha256", pixelFormat: "rgba" });
 
     // Times are exact: frame n starts at n * 1000 / 30 ms, and events carry their master frame.
-    const timeline = (manifest["timing"]["timeline"] as { type: string; t: number; frame?: number }[]).map((event) => [event.type, event.t, event.frame]);
+    const timeline = (manifest["timing"]["timeline"] as { type: string; t: number; frame?: number }[]).map((event) => [
+      event.type,
+      event.t,
+      event.frame,
+    ]);
     expect(timeline).toEqual([
       ["RECORDING_STARTED", 0, 0],
       ["SCENARIO_STARTED", 0, 0],
@@ -72,13 +80,22 @@ describe("movie recorder", () => {
     // The simulator wrote no audio, which the finished-video check reports without failing the capture.
     expect(result["warnings"]).toEqual(["the finished video has no sound: it has no audio stream"]);
 
-    const roles: string[][] = (manifest["artifacts"] as { role: string; path: string; durationMs?: number }[]).map((artifact) => [artifact.role, path.basename(artifact.path)]);
+    const roles: string[][] = (manifest["artifacts"] as { role: string; path: string; durationMs?: number }[]).map((artifact) => [
+      artifact.role,
+      path.basename(artifact.path),
+    ]);
     expect(roles).toEqual([
       ["master", "master.mp4"],
       ["impact", "impact.png"],
       ["cast", "cast.mp4"],
     ]);
-    expect(manifest["artifacts"][0]).toMatchObject({ mediaType: "video/mp4", durationMs: 633.333, width: 64, height: 36, source: { tool: "ffmpeg" } });
+    expect(manifest["artifacts"][0]).toMatchObject({
+      mediaType: "video/mp4",
+      durationMs: 633.333,
+      width: 64,
+      height: 36,
+      source: { tool: "ffmpeg" },
+    });
     expect(manifest["artifacts"][2]["window"]).toMatchObject({ startMs: 350, endMs: 633.333 });
     expect(manifest["result"]["checks"].map((check: { name: string }) => check.name)).toEqual(
       expect.arrayContaining(["movie.frames", "movie.not_blank", "master.encode", "scenario.completed"]),
@@ -190,7 +207,9 @@ describe("movie recorder", () => {
 
   it("gives a movie capture a long liveness timeout, so slow frames do not drop the game", async () => {
     // The simulator never answers pings: a real-time capture would drop it after timeouts.livenessMs.
-    const movie = await runCli(harness, ["run", "boss_intro", "-p", "movie"], { sim: { respondToPings: false, movie: { frameIntervalMs: 400 } } });
+    const movie = await runCli(harness, ["run", "boss_intro", "-p", "movie"], {
+      sim: { respondToPings: false, movie: { frameIntervalMs: 400 } },
+    });
     expect(movie.code, JSON.stringify(movie.result["error"])).toBe(0);
   }, 60_000);
 });

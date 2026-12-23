@@ -12,7 +12,15 @@ import {
   ok,
   recorderOf,
 } from "@uppercut-labs/cappy-internal-core";
-import { ObsRecorder, type PortableObs, type RecordingStarted, portableObsHost, startPortableObs, unansweredRequest, verifyMaster } from "@uppercut-labs/cappy-internal-obs";
+import {
+  ObsRecorder,
+  type PortableObs,
+  type RecordingStarted,
+  portableObsHost,
+  startPortableObs,
+  unansweredRequest,
+  verifyMaster,
+} from "@uppercut-labs/cappy-internal-obs";
 import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
 
 const MEDIA_TYPES: Readonly<Record<string, string>> = {
@@ -68,7 +76,11 @@ type PreparedRecorder = {
  * so a portable OBS that leaves a request unanswered is replaced once. The
  * user's own OBS is never restarted.
  */
-export async function prepareRecorder(config: CappyConfig, preset: CapturePreset, env: NodeJS.ProcessEnv): Promise<Result<PreparedRecorder>> {
+export async function prepareRecorder(
+  config: CappyConfig,
+  preset: CapturePreset,
+  env: NodeJS.ProcessEnv,
+): Promise<Result<PreparedRecorder>> {
   const first: Result<PreparedRecorder> = await startRecorder(config, preset, env);
   if (first.ok || config.obs?.portable !== true || unansweredRequest(first.error) === undefined) {
     return first;
@@ -99,7 +111,11 @@ async function startRecorder(config: CappyConfig, preset: CapturePreset, env: No
     }
     portable = started.value;
   }
-  const connected = await ObsRecorder.connect(obs, { env, timeoutMs: config.timeouts.obsMs, ...(portable === undefined ? {} : { portable }) });
+  const connected = await ObsRecorder.connect(obs, {
+    env,
+    timeoutMs: config.timeouts.obsMs,
+    ...(portable === undefined ? {} : { portable }),
+  });
   if (!connected.ok) {
     await portable?.stop();
     return connected;
@@ -136,10 +152,14 @@ export async function publishMaster(
   if (!verified.ok) {
     return verified;
   }
-  const published = await workspace.publishFile(verified.value.path, `${directory}/master${path.extname(verified.value.path).toLowerCase()}`, {
-    move: true,
-    role: "master",
-  });
+  const published = await workspace.publishFile(
+    verified.value.path,
+    `${directory}/master${path.extname(verified.value.path).toLowerCase()}`,
+    {
+      move: true,
+      role: "master",
+    },
+  );
   if (!published.ok) {
     return published;
   }

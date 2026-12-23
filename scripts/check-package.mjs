@@ -16,7 +16,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const packageDir = path.join(root, "packages/cappy");
 const args = process.argv.slice(2);
 const tarballArg = args[0] === "--tarball" ? args[1] : undefined;
-if (args.some((arg, index) => arg === "--tarball" && index !== 0) || (args.length !== 0 && (args.length !== 2 || args[0] !== "--tarball")) || (args[0] === "--tarball" && tarballArg === undefined)) {
+if (
+  args.some((arg, index) => arg === "--tarball" && index !== 0) ||
+  (args.length !== 0 && (args.length !== 2 || args[0] !== "--tarball")) ||
+  (args[0] === "--tarball" && tarballArg === undefined)
+) {
   throw new Error("Usage: node scripts/check-package.mjs [--tarball <path>]");
 }
 
@@ -137,7 +141,9 @@ try {
   const allowed = new Map([["package/dist/cappy.js", ["uppercut-labs/cappy", "obsproject/obs-studio"]]]);
   const unpacked = path.join(scratch, "unpacked");
   await mkdir(unpacked, { recursive: true });
-  await checked("tar", ["-xzf", path.basename(tarball), "-C", path.relative(path.dirname(tarball), unpacked)], { cwd: path.dirname(tarball) });
+  await checked("tar", ["-xzf", path.basename(tarball), "-C", path.relative(path.dirname(tarball), unpacked)], {
+    cwd: path.dirname(tarball),
+  });
   for (const member of members.filter((name) => !name.endsWith("/"))) {
     const text = await readFile(path.join(unpacked, member), "utf8");
     const foreign = [...text.matchAll(/(?:github\.com[/:]|git@github\.com:)([\w.-]+\/[\w.-]+)/gi)]
@@ -152,31 +158,51 @@ try {
   assert(/^[1-9]\d*\.\d+\.\d+$/.test(packedVersion), `package version ${packedVersion} must be a release version of at least 1.0.0`);
   const pluginCfg = await readFile(path.join(unpacked, "package/addons/cappy/plugin.cfg"), "utf8");
   const pluginVersion = /^version="([^"]*)"\s*$/m.exec(pluginCfg)?.[1];
-  assert(pluginVersion === packedVersion, `addons/cappy/plugin.cfg version ${pluginVersion} does not match package version ${packedVersion}`);
+  assert(
+    pluginVersion === packedVersion,
+    `addons/cappy/plugin.cfg version ${pluginVersion} does not match package version ${packedVersion}`,
+  );
   const adapterSource = await readFile(path.join(unpacked, "package/addons/cappy/cappy_adapter.gd"), "utf8");
   const adapterVersion = /^const ADAPTER_VERSION(?:\s*:=|\s*:\s*String\s*=)\s*"([^"]*)"\s*$/m.exec(adapterSource)?.[1];
-  assert(adapterVersion === packedVersion, `addons/cappy/cappy_adapter.gd ADAPTER_VERSION ${adapterVersion} does not match package version ${packedVersion}`);
+  assert(
+    adapterVersion === packedVersion,
+    `addons/cappy/cappy_adapter.gd ADAPTER_VERSION ${adapterVersion} does not match package version ${packedVersion}`,
+  );
 
   // The macOS window recorder is a built program, so a tarball packed on any platform must carry the one
   // that was built from the sources beside it.
   const problem = recorderProblem(path.join(unpacked, "package", recorder), path.join(unpacked, "package/native/window-recorder"));
   assert(problem === undefined, `the tarball cannot ship: ${problem}, then build the distribution again`);
 
-  const digest = createHash("sha256").update(await readFile(tarball)).digest("hex");
+  const digest = createHash("sha256")
+    .update(await readFile(tarball))
+    .digest("hex");
   const installRoot = path.join(scratch, "consumer");
   const globalPrefix = path.join(scratch, "global");
   await mkdir(installRoot, { recursive: true });
   await mkdir(globalPrefix, { recursive: true });
   await checkedNpm(["install", "--prefix", installRoot, "--no-save", "--ignore-scripts", tarball], { cwd: scratch });
   const installedPackage = JSON.parse(await readFile(path.join(installRoot, "node_modules/@uppercut-labs/cappy/package.json"), "utf8"));
-  assert(installedPackage.name === "@uppercut-labs/cappy" && installedPackage.private !== true, "tarball manifest is not the public package");
-  assert(installedPackage.repository?.url === "git+https://github.com/uppercut-labs/cappy.git", "package manifest must link the uppercut-labs/cappy source repository");
+  assert(
+    installedPackage.name === "@uppercut-labs/cappy" && installedPackage.private !== true,
+    "tarball manifest is not the public package",
+  );
+  assert(
+    installedPackage.repository?.url === "git+https://github.com/uppercut-labs/cappy.git",
+    "package manifest must link the uppercut-labs/cappy source repository",
+  );
   assert(installedPackage.engines?.node === ">=24", "package must require Node.js >=24");
   assert(installedPackage.bin?.cappy, "public package manifest must provide the cappy executable");
   const runtimeDependencies = installedPackage.dependencies ?? {};
-  assert(Object.keys(runtimeDependencies).sort().join(",") === "@modelcontextprotocol/sdk,ws,zod", `unexpected runtime dependency set: ${Object.keys(runtimeDependencies).join(", ")}`);
+  assert(
+    Object.keys(runtimeDependencies).sort().join(",") === "@modelcontextprotocol/sdk,ws,zod",
+    `unexpected runtime dependency set: ${Object.keys(runtimeDependencies).join(", ")}`,
+  );
   for (const value of Object.values(runtimeDependencies)) {
-    assert(typeof value === "string" && !/(^file:|^workspace:|^link:|\.tgz$)/.test(value), `local or private dependency reference found: ${value}`);
+    assert(
+      typeof value === "string" && !/(^file:|^workspace:|^link:|\.tgz$)/.test(value),
+      `local or private dependency reference found: ${value}`,
+    );
   }
   const dependencyTree = jsonResult((await checkedNpm(["ls", "--prefix", installRoot, "--omit=dev", "--all", "--json"])).stdout, "npm ls");
   function inspectDependencies(dependencies, isPackageRoot = false) {
@@ -184,7 +210,10 @@ try {
       assert(!name.includes("internal-") && !name.includes("fixture-"), `private workspace leaked into installation: ${name}`);
       assert(dependency.link !== true, `installed dependency is a workspace link: ${name}`);
       if (!(isPackageRoot && name === "@uppercut-labs/cappy")) {
-        assert(!/^(file:|workspace:|link:)/.test(dependency.resolved ?? ""), `installed dependency resolves locally: ${name} (${dependency.resolved})`);
+        assert(
+          !/^(file:|workspace:|link:)/.test(dependency.resolved ?? ""),
+          `installed dependency resolves locally: ${name} (${dependency.resolved})`,
+        );
       }
       inspectDependencies(dependency.dependencies, false);
     }
@@ -197,7 +226,10 @@ try {
   const help = await runCli(projectLauncher, ["--help"], installRoot);
   assert(help.code === 0 && help.stdout.includes("Usage: cappy"), "installed local cappy --help launcher failed");
   const version = await runCli(projectLauncher, ["--version"], installRoot);
-  assert(version.code === 0 && version.stdout.trim() === installedPackage.version, "installed local cappy --version does not match the package version");
+  assert(
+    version.code === 0 && version.stdout.trim() === installedPackage.version,
+    "installed local cappy --version does not match the package version",
+  );
   await checked(process.execPath, [path.join(root, "scripts/check-mcp-package.mjs"), projectPackageLauncher], { cwd: installRoot });
 
   // Windows keeps no executable bit, so what a Windows pack does to it shows only on the other platforms.
@@ -205,13 +237,18 @@ try {
   let windowRecorder = "matches its sources";
   if (process.platform !== "win32") {
     await access(installedRecorder, constants.X_OK).catch((cause) => {
-      throw new Error(`the installed window recorder is not executable; pack the release on macOS or Linux: ${installedRecorder}`, { cause });
+      throw new Error(`the installed window recorder is not executable; pack the release on macOS or Linux: ${installedRecorder}`, {
+        cause,
+      });
     });
     windowRecorder += ", executable";
   }
   if (process.platform === "darwin" && process.arch === "arm64") {
     const answer = jsonResult((await checked(installedRecorder, ["version"])).stdout, "window recorder version");
-    assert(answer.kind === "version" && answer.sourceSha256 === sourceHash(), `the installed window recorder reports other sources: ${JSON.stringify(answer)}`);
+    assert(
+      answer.kind === "version" && answer.sourceSha256 === sourceHash(),
+      `the installed window recorder reports other sources: ${JSON.stringify(answer)}`,
+    );
     windowRecorder += ", answers its version";
   }
 
@@ -219,7 +256,10 @@ try {
   await mkdir(empty, { recursive: true });
   const missingConfig = await runCli(projectLauncher, ["doctor", "--json", "-C", empty], empty);
   const missing = parseJsonEnvelope(missingConfig.stdout, "doctor missing-config JSON");
-  assert(missingConfig.code === 3 && !missing.ok && missing.error.code === "CONFIG_NOT_FOUND", "missing configuration must return CONFIG_NOT_FOUND (exit 3)");
+  assert(
+    missingConfig.code === 3 && !missing.ok && missing.error.code === "CONFIG_NOT_FOUND",
+    "missing configuration must return CONFIG_NOT_FOUND (exit 3)",
+  );
 
   const godotProject = path.join(scratch, "godot-project");
   await mkdir(godotProject);
@@ -227,11 +267,20 @@ try {
   const installArgs = ["addon", "install", godotProject, "--json"];
   const installed = await runCli(projectLauncher, installArgs, installRoot);
   const addon = parseJsonEnvelope(installed.stdout, "installed package Godot addon JSON");
-  assert(installed.code === 0 && addon.ok && addon.data.version === installedPackage.version, "the installed Cappy tarball could not install its Godot addon");
+  assert(
+    installed.code === 0 && addon.ok && addon.data.version === installedPackage.version,
+    "the installed Cappy tarball could not install its Godot addon",
+  );
   const lock = JSON.parse(await readFile(path.join(godotProject, "addons/cappy.lock.json"), "utf8"));
   for (const [file, row] of Object.entries(lock.files)) {
     const filePath = path.join(godotProject, "addons/cappy", file);
-    assert(row.sha256 === createHash("sha256").update(await readFile(filePath)).digest("hex"), "the installed addon lock hash did not match " + file);
+    assert(
+      row.sha256 ===
+        createHash("sha256")
+          .update(await readFile(filePath))
+          .digest("hex"),
+      "the installed addon lock hash did not match " + file,
+    );
   }
   const repeated = await runCli(projectLauncher, installArgs, installRoot);
   const unchanged = parseJsonEnvelope(repeated.stdout, "installed package Godot addon no-op JSON");
@@ -253,23 +302,41 @@ try {
   await writeFile(path.join(project, "cappy.config.json"), JSON.stringify(config));
   const doctor = await runCli(projectLauncher, ["doctor", "--json", "-C", project], project);
   const doctorResult = parseJsonEnvelope(doctor.stdout, "doctor controlled-project JSON");
-  assert(doctor.code === 4 && !doctorResult.ok && doctorResult.error.code === "DOCTOR_CHECKS_FAILED", `doctor with absent tools/OBS must return DOCTOR_CHECKS_FAILED (exit 4); got exit ${doctor.code}, ${JSON.stringify(doctorResult.error)}`);
-  assert(Array.isArray(doctorResult.data?.checks) && doctorResult.data.checks.some((check) => check.status === "fail"), `doctor did not report individual missing-tool checks: ${JSON.stringify(doctorResult.data?.checks)}`);
+  assert(
+    doctor.code === 4 && !doctorResult.ok && doctorResult.error.code === "DOCTOR_CHECKS_FAILED",
+    `doctor with absent tools/OBS must return DOCTOR_CHECKS_FAILED (exit 4); got exit ${doctor.code}, ${JSON.stringify(doctorResult.error)}`,
+  );
+  assert(
+    Array.isArray(doctorResult.data?.checks) && doctorResult.data.checks.some((check) => check.status === "fail"),
+    `doctor did not report individual missing-tool checks: ${JSON.stringify(doctorResult.data?.checks)}`,
+  );
 
   const scenarios = await runCli(projectLauncher, ["scenarios", "--json", "-C", project], project);
   const scenarioResult = parseJsonEnvelope(scenarios.stdout, "fixture scenarios JSON");
-  assert(scenarios.code === 0 && scenarioResult.ok && Array.isArray(scenarioResult.data?.scenarios) && scenarioResult.data.scenarios.length > 0, "installed CLI could not discover the fixture scenario");
+  assert(
+    scenarios.code === 0 && scenarioResult.ok && Array.isArray(scenarioResult.data?.scenarios) && scenarioResult.data.scenarios.length > 0,
+    "installed CLI could not discover the fixture scenario",
+  );
   const recorded = await runCli(projectLauncher, ["record", "--duration", "0.2", "--json", "-C", project], project);
   const recordResult = parseJsonEnvelope(recorded.stdout, "fixture record JSON");
-  assert(recorded.code === 0 && recordResult.ok && recordResult.data?.replayable === true, "installed CLI could not record a replayable fixture session");
+  assert(
+    recorded.code === 0 && recordResult.ok && recordResult.data?.replayable === true,
+    "installed CLI could not record a replayable fixture session",
+  );
   const sessionId = recordResult.data.session.id;
   const replayed = await runCli(projectLauncher, ["replay", sessionId, "--no-capture", "--json", "-C", project], project);
   const replayResult = parseJsonEnvelope(replayed.stdout, "fixture no-capture replay JSON");
-  assert(replayed.code === 0 && replayResult.ok && replayResult.data?.captured === false, "installed CLI could not replay a fixture session without capture");
+  assert(
+    replayed.code === 0 && replayResult.ok && replayResult.data?.captured === false,
+    "installed CLI could not replay a fixture session without capture",
+  );
 
   if (process.platform !== "win32") {
     const cancelProcess = await new Promise((resolve, reject) => {
-      const child = spawn(projectLauncher, ["record", "--duration", "30", "--json", "-C", project], { cwd: project, stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(projectLauncher, ["record", "--duration", "30", "--json", "-C", project], {
+        cwd: project,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
       let stdout = "";
       let stderr = "";
       child.stdout.setEncoding("utf8").on("data", (chunk) => (stdout += chunk));
@@ -281,48 +348,65 @@ try {
         child.kill("SIGINT");
       })().catch(reject);
     });
-    assert(cancelProcess.code === 130, `installed record cancellation exited ${cancelProcess.code ?? cancelProcess.signal}, expected 130: ${cancelProcess.stderr}`);
+    assert(
+      cancelProcess.code === 130,
+      `installed record cancellation exited ${cancelProcess.code ?? cancelProcess.signal}, expected 130: ${cancelProcess.stderr}`,
+    );
     const cancellation = parseJsonEnvelope(cancelProcess.stdout, "fixture cancellation JSON");
-    assert(!cancellation.ok && cancellation.error.code === "OPERATION_CANCELLED", "cancelled fixture session did not report OPERATION_CANCELLED");
+    assert(
+      !cancellation.ok && cancellation.error.code === "OPERATION_CANCELLED",
+      "cancelled fixture session did not report OPERATION_CANCELLED",
+    );
     assert(cancellation.data?.session?.status === "cancelled", "cancelled fixture session was not persisted as cancelled");
   } else {
-    await checked("powershell", [
-      "-NoProfile",
-      "-File",
-      path.join(root, "scripts/acceptance/windows-package-ctrl-c.ps1"),
-      "-EntryPoint",
-      projectPackageLauncher,
-      "-Simulator",
-      simulator,
-    ], { cwd: project });
+    await checked(
+      "powershell",
+      [
+        "-NoProfile",
+        "-File",
+        path.join(root, "scripts/acceptance/windows-package-ctrl-c.ps1"),
+        "-EntryPoint",
+        projectPackageLauncher,
+        "-Simulator",
+        simulator,
+      ],
+      { cwd: project },
+    );
   }
 
   await checkedNpm(["install", "--prefix", globalPrefix, "--global", "--ignore-scripts", tarball], { cwd: scratch });
-  const globalLauncher = process.platform === "win32"
-    ? path.join(globalPrefix, "cappy.cmd")
-    : path.join(globalPrefix, "bin/cappy");
+  const globalLauncher = process.platform === "win32" ? path.join(globalPrefix, "cappy.cmd") : path.join(globalPrefix, "bin/cappy");
   await access(globalLauncher);
   const globalHelp = await runCli(globalLauncher, ["--help"], scratch);
   assert(globalHelp.code === 0 && globalHelp.stdout.includes("Usage: cappy"), "npm-generated global cappy launcher failed --help");
   const globalVersion = await runCli(globalLauncher, ["--version"], scratch);
-  assert(globalVersion.code === 0 && globalVersion.stdout.trim() === installedPackage.version, "global cappy --version does not match the package version");
+  assert(
+    globalVersion.code === 0 && globalVersion.stdout.trim() === installedPackage.version,
+    "global cappy --version does not match the package version",
+  );
 
-  console.log(JSON.stringify({
-    package: installedPackage.name,
-    version: installedPackage.version,
-    tarball: path.basename(tarball),
-    sha256: digest,
-    files: members.length,
-    skillAndAddon: "present",
-    addonVersion: "matches package",
-    windowRecorder,
-    otherRepositoryReferences: "none",
-    normalInstall: "passed",
-    globalInstall: "passed",
-    fixtureScenarios: "passed",
-    recordReplayNoCapture: "passed",
-    cancellation: "passed",
-  }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        package: installedPackage.name,
+        version: installedPackage.version,
+        tarball: path.basename(tarball),
+        sha256: digest,
+        files: members.length,
+        skillAndAddon: "present",
+        addonVersion: "matches package",
+        windowRecorder,
+        otherRepositoryReferences: "none",
+        normalInstall: "passed",
+        globalInstall: "passed",
+        fixtureScenarios: "passed",
+        recordReplayNoCapture: "passed",
+        cancellation: "passed",
+      },
+      null,
+      2,
+    ),
+  );
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }

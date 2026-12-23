@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { type FrameScore, comparisonArguments, parseFrameScores, selectWorstFrames, summarizeScores, worstFrameArguments } from "@uppercut-labs/cappy-internal-media";
+import {
+  type FrameScore,
+  comparisonArguments,
+  parseFrameScores,
+  selectWorstFrames,
+  summarizeScores,
+  worstFrameArguments,
+} from "@uppercut-labs/cappy-internal-media";
 
 const frame = (n: number, ssim: number, fps = 10): FrameScore => ({ frame: n, tMs: ((n - 1) * 1000) / fps, ssim, psnr: 30 });
 
@@ -42,7 +49,11 @@ describe("comparison statistics", () => {
       { frame: 1, tMs: 0, ssim: 1, psnr: null },
       { frame: 2, tMs: 40, ssim: 0.925, psnr: 32.05 },
     ]);
-    expect(summarizeScores(frames ?? [])).toEqual({ frames: 2, ssim: { mean: 0.9625, min: 0.925, minAtMs: 40 }, psnr: { mean: 32.05, min: 32.05 } });
+    expect(summarizeScores(frames ?? [])).toEqual({
+      frames: 2,
+      ssim: { mean: 0.9625, min: 0.925, minAtMs: 40 },
+      psnr: { mean: 32.05, min: 32.05 },
+    });
     expect(parseFrameScores("", psnr, 25)).toBeUndefined();
     expect(parseFrameScores(ssim, "n:1 psnr_avg:inf\n", 25)).toBeUndefined();
   });
@@ -60,7 +71,9 @@ describe("comparison statistics", () => {
     const b = { path: "/b/master.mov", startMs: 80 };
     const normalization = { width: 1280, height: 720, frameRate: 30 };
     const args = comparisonArguments(a, b, 1500, normalization, { ssimLog: ".s.log", psnrLog: ".p.log", triptych: ".t.mp4" });
-    expect(args).toEqual(expect.arrayContaining(["-n", "-ss", "0.1205", "-t", "1.5", "-i", "/a/master one.mkv", "-ss", "0.08", "-i", "/b/master.mov"]));
+    expect(args).toEqual(
+      expect.arrayContaining(["-n", "-ss", "0.1205", "-t", "1.5", "-i", "/a/master one.mkv", "-ss", "0.08", "-i", "/b/master.mov"]),
+    );
     const graph = args[args.indexOf("-filter_complex") + 1] ?? "";
     expect(graph).toContain("[1:v]fps=30,scale=1280:720");
     expect(graph).toContain("ssim=stats_file=.s.log");

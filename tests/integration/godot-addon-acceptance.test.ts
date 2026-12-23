@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveExecutable } from "@uppercut-labs/cappy-internal-core";
 import { type Harness, configure, createHarness, disposeHarness, repoRoot, runCli } from "../../packages/cli/test/support.js";
 
-const engine: string | undefined = process.env["CAPPY_REAL_TOOLS"] === "1" ? await resolveExecutable("godot", { cwd: repoRoot }) : undefined;
+const engine: string | undefined =
+  process.env["CAPPY_REAL_TOOLS"] === "1" ? await resolveExecutable("godot", { cwd: repoRoot }) : undefined;
 const linuxReleaseTemplate: string | undefined = process.env["CAPPY_GODOT_RELEASE_TEMPLATE"];
 const runProgram = promisify(execFile);
 
@@ -101,7 +102,7 @@ const FILE_PROBE = [
   '\tif unknown.error_code != "REPLAY_UNSUPPORTED":',
   "\t\tquit(2)",
   "\t\treturn",
-  '\tvar blocked: FileAccess = FileAccess.open(DIRECTORY, FileAccess.WRITE)',
+  "\tvar blocked: FileAccess = FileAccess.open(DIRECTORY, FileAccess.WRITE)",
   "\tif blocked == null:",
   "\t\tquit(3)",
   "\t\treturn",
@@ -145,7 +146,8 @@ async function runEngine(binary: string, args: readonly string[], cwd: string): 
   await mkdir(userData, { recursive: true });
   await mkdir(userCache, { recursive: true });
   const { stdout, stderr } = await runProgram(binary, args, {
-    cwd, timeout: ENGINE_TIMEOUT,
+    cwd,
+    timeout: ENGINE_TIMEOUT,
     env: {
       ...process.env,
       XDG_DATA_HOME: userData,
@@ -185,7 +187,7 @@ it("keeps addon GDScript lines short, protects release validation, and keeps the
     }
     const text: string = await readFile(path.join(root, name), "utf8");
     const lines: string[] = text.split("\n");
-    const overlong: number[] = lines.flatMap((line: string, index: number): number[] => line.length >= 100 ? [index + 1] : []);
+    const overlong: number[] = lines.flatMap((line: string, index: number): number[] => (line.length >= 100 ? [index + 1] : []));
     expect(overlong, name).toEqual([]);
     expect(text, name).not.toMatch(/^class_name\b/m);
     expect(text, name).not.toMatch(/\bassert\(/);
@@ -199,7 +201,7 @@ describe.runIf(engine !== undefined)("Godot addon runtime gates", { timeout: 180
     const version: string = await runEngine(godot, ["--version"], holder.project);
     expect(version).toMatch(/^4\.7\.2\.stable\./);
     const project: string = path.join(demo, "project.godot");
-    await writeFile(project, await readFile(project, "utf8") + "\n" + STRICT_WARNINGS + "\n");
+    await writeFile(project, (await readFile(project, "utf8")) + "\n" + STRICT_WARNINGS + "\n");
     await writeFile(path.join(demo, "check_addon.gd"), SCRIPT_GATE + "\n");
     const output: string = await runEngine(godot, ["--headless", "--path", demo, "--script", "res://check_addon.gd"], holder.project);
     expect(output).not.toMatch(/Parse Error|SCRIPT ERROR/);
@@ -220,18 +222,26 @@ describe.runIf(engine !== undefined)("Godot addon runtime gates", { timeout: 180
       const before: string = await readFile(project, "utf8");
       const autoload: string = 'Cappy="*res://addons/cappy/cappy_adapter.gd"\n';
       expect(before).toContain(autoload);
-      await writeFile(project, before.replace(
-        autoload, autoload + 'RegistrationProbe="*res://registration_probe.gd"\n',
-      ));
+      await writeFile(project, before.replace(autoload, autoload + 'RegistrationProbe="*res://registration_probe.gd"\n'));
       await writeFile(path.join(demo, "registration_probe.gd"), RELEASE_PROBE + "\n");
       const build: string = path.join(holder.project, "release");
       const binary: string = path.join(build, "demo.x86_64");
       await mkdir(build);
-      await writeFile(path.join(demo, "export_presets.cfg"), [
-        "[preset.0]", 'name="Linux"', 'platform="Linux"', "runnable=true", 'export_filter="all_resources"',
-        "", "[preset.0.options]", 'binary_format/architecture="x86_64"',
-        'custom_template/release="' + linuxReleaseTemplate + '"', "",
-      ].join("\n"));
+      await writeFile(
+        path.join(demo, "export_presets.cfg"),
+        [
+          "[preset.0]",
+          'name="Linux"',
+          'platform="Linux"',
+          "runnable=true",
+          'export_filter="all_resources"',
+          "",
+          "[preset.0.options]",
+          'binary_format/architecture="x86_64"',
+          'custom_template/release="' + linuxReleaseTemplate + '"',
+          "",
+        ].join("\n"),
+      );
       const imported: string = await runEngine(godot, ["--headless", "--path", demo, "--import"], holder.project);
       expect(imported).not.toMatch(/Parse Error|SCRIPT ERROR/);
       const exported: string = await runEngine(godot, ["--headless", "--path", demo, "--export-release", "Linux", binary], holder.project);
@@ -247,10 +257,14 @@ describe.runIf(engine !== undefined)("Godot addon runtime gates", { timeout: 180
       expect(output).toContain("CAPPY_PARAMETER_SPEC_INVALID: scenario bad_default: parameter power has an invalid default");
       expect(output).toContain("CAPPY_PARAMETER_SPEC_INVALID: scenario good_registration");
 
-      await configure(holder, {}, {
-        game: { command: binary, cwd: build, args: ["--headless"] },
-        adapter: { port: 0, expectedAdapter: "cappy-godot" },
-      });
+      await configure(
+        holder,
+        {},
+        {
+          game: { command: binary, cwd: build, args: ["--headless"] },
+          adapter: { port: 0, expectedAdapter: "cappy-godot" },
+        },
+      );
       const listed: Awaited<ReturnType<typeof runCli>> = await runCli(holder, ["scenarios"]);
       expect(listed.code, JSON.stringify(listed.result["error"])).toBe(0);
       expect(listed.result["data"]["scenarios"]).toEqual([

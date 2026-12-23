@@ -69,15 +69,37 @@ describe("derivatives and manifests", () => {
       expect(artifact).toMatchObject({ ownership: "managed", bytes: expect.any(Number), sha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
       expect((await hashFile(path.join(harness.project, ".cappy", artifact.path))).sha256).toBe(artifact.sha256);
     }
-    expect(await captureFiles(captureId)).toEqual(["delivery.mp4", "highlight.mp4", "manifest.json", "master.mkv", "poster.png", "thumb.jpg"]);
+    expect(await captureFiles(captureId)).toEqual([
+      "delivery.mp4",
+      "highlight.mp4",
+      "manifest.json",
+      "master.mkv",
+      "poster.png",
+      "thumb.jpg",
+    ]);
 
     const manifest = await manifestOf(result);
     expect(manifest).toMatchObject({
       manifestVersion: 1,
       status: "succeeded",
-      identity: { captureId, take: 1, project: { id: "sim" }, source: { kind: "scenario", scenarioId: "boss_intro", parameters: { difficulty: 2 } } },
-      build: { cappyVersion: CAPPY_VERSION, adapter: { name: "cappy-adapter-simulator" }, protocolVersion: "1", capabilities: expect.arrayContaining(["scenarios"]) },
-      tooling: { obs: { version: "31.0.0" }, ffmpeg: { version: "9.9.9-fake" }, ffprobe: { version: "9.9.9-fake" }, preset: { name: "trailer" } },
+      identity: {
+        captureId,
+        take: 1,
+        project: { id: "sim" },
+        source: { kind: "scenario", scenarioId: "boss_intro", parameters: { difficulty: 2 } },
+      },
+      build: {
+        cappyVersion: CAPPY_VERSION,
+        adapter: { name: "cappy-adapter-simulator" },
+        protocolVersion: "1",
+        capabilities: expect.arrayContaining(["scenarios"]),
+      },
+      tooling: {
+        obs: { version: "31.0.0" },
+        ffmpeg: { version: "9.9.9-fake" },
+        ffprobe: { version: "9.9.9-fake" },
+        preset: { name: "trailer" },
+      },
       result: { warnings: [], checks: expect.arrayContaining([{ name: "master.probe", passed: true, detail: "matroska,webm, h264" }]) },
     });
     expect(manifest["timing"]["timeline"].map((event: { type: string }) => event.type)).toEqual([
@@ -93,7 +115,9 @@ describe("derivatives and manifests", () => {
     expect(manifest["result"]["checks"].every((check: { passed: boolean }) => check.passed)).toBe(true);
 
     // The session behind the capture is recorded too.
-    const session = JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", manifest["identity"]["sessionId"], "session.json"), "utf8"));
+    const session = JSON.parse(
+      await readFile(path.join(harness.project, ".cappy/sessions", manifest["identity"]["sessionId"], "session.json"), "utf8"),
+    );
     expect(session).toMatchObject({ origin: "scenario", status: "completed", scenario: { id: "boss_intro" } });
   });
 
@@ -117,7 +141,14 @@ describe("derivatives and manifests", () => {
   });
 
   it("warns about a failed optional derivative and still succeeds", async () => {
-    await configure(harness, {}, presetWith([{ kind: "mp4", role: "delivery" }, { kind: "thumbnail", role: "fail-thumb", required: false }]));
+    await configure(
+      harness,
+      {},
+      presetWith([
+        { kind: "mp4", role: "delivery" },
+        { kind: "thumbnail", role: "fail-thumb", required: false },
+      ]),
+    );
     const { code, result } = await runCli(harness, ["run", "boss_intro"]);
     expect(code).toBe(0);
     expect(result["warnings"]).toEqual([expect.stringContaining('optional derivative "fail-thumb"')]);
@@ -138,7 +169,10 @@ describe("derivatives and manifests", () => {
     await configure(harness, {}, presetWith([{ kind: "clip", role: "highlight", options: { start: -1 } }]));
     const { code, result } = await runCli(harness, ["run", "boss_intro"]);
     expect(code).toBe(3);
-    expect(result["error"]).toMatchObject({ code: "DERIVATIVE_OPTIONS_INVALID", details: { problems: expect.arrayContaining([expect.stringContaining("highlight")]) } });
+    expect(result["error"]).toMatchObject({
+      code: "DERIVATIVE_OPTIONS_INVALID",
+      details: { problems: expect.arrayContaining([expect.stringContaining("highlight")]) },
+    });
     expect(harness.obs.requests.map((request) => request.requestType)).not.toContain("StartRecord");
   });
 
@@ -147,7 +181,11 @@ describe("derivatives and manifests", () => {
       harness,
       {},
       presetWith([
-        { kind: "clip", role: "highlight", options: { start: { event: "SPELL_CAST", offset: -0.2, where: { spell: "fireball" } }, end: { event: "IMPACT", offset: 0.3 } } },
+        {
+          kind: "clip",
+          role: "highlight",
+          options: { start: { event: "SPELL_CAST", offset: -0.2, where: { spell: "fireball" } }, end: { event: "IMPACT", offset: 0.3 } },
+        },
         { kind: "clip", role: "opening", options: { start: 0.5, duration: 1 } },
         { kind: "still", role: "impact", options: { at: { event: "IMPACT" } } },
         { kind: "thumbnail", role: "thumb", options: { at: { event: "SCENARIO_STARTED", occurrence: "last" } } },
@@ -163,14 +201,23 @@ describe("derivatives and manifests", () => {
     const impact = byType["IMPACT"];
     const round = (ms: number): number => Math.round(ms * 1000) / 1000;
 
-    expect(byRole["highlight"]["window"]).toEqual({ startMs: round(spell.t - 200), endMs: round(impact.t + 300), startEventId: spell.id, endEventId: impact.id });
+    expect(byRole["highlight"]["window"]).toEqual({
+      startMs: round(spell.t - 200),
+      endMs: round(impact.t + 300),
+      startEventId: spell.id,
+      endEventId: impact.id,
+    });
     expect(byRole["opening"]["window"]).toEqual({ startMs: 500, endMs: 1500 });
     expect(byRole["impact"]["at"]).toEqual({ ms: impact.t, eventId: impact.id });
     expect(byRole["thumb"]["at"]).toEqual({ ms: byType["SCENARIO_STARTED"].t, eventId: byType["SCENARIO_STARTED"].id });
 
     // FFmpeg was asked for exactly the resolved window.
     const args = async (role: string, extension: string): Promise<string[]> =>
-      (JSON.parse(await readFile(path.join(harness.project, ".cappy/captures", result["data"]["captureId"], `${role}.${extension}`), "utf8")) as { args: string[] }).args;
+      (
+        JSON.parse(
+          await readFile(path.join(harness.project, ".cappy/captures", result["data"]["captureId"], `${role}.${extension}`), "utf8"),
+        ) as { args: string[] }
+      ).args;
     const highlight = await args("highlight", "mp4");
     expect(Number(highlight[highlight.indexOf("-ss") + 1])).toBeCloseTo((spell.t - 200) / 1000, 6);
     expect(Number(highlight[highlight.indexOf("-t") + 1])).toBeCloseTo((impact.t + 300 - (spell.t - 200)) / 1000, 6);
@@ -180,10 +227,18 @@ describe("derivatives and manifests", () => {
   });
 
   it("fails a required derivative whose anchor never happened, and keeps the master", async () => {
-    await configure(harness, {}, presetWith([{ kind: "clip", role: "finale", options: { start: { event: "BOSS_DEFEATED" }, duration: 1 } }]));
+    await configure(
+      harness,
+      {},
+      presetWith([{ kind: "clip", role: "finale", options: { start: { event: "BOSS_DEFEATED" }, duration: 1 } }]),
+    );
     const { code, result } = await runCli(harness, ["run", "boss_intro"]);
     expect(code).toBe(1);
-    expect(result).toMatchObject({ ok: false, error: { code: "DERIVATIVE_ANCHOR_UNRESOLVED", details: { role: "finale" } }, data: { state: "failed" } });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "DERIVATIVE_ANCHOR_UNRESOLVED", details: { role: "finale" } },
+      data: { state: "failed" },
+    });
     expect(await captureFiles(result["data"]["captureId"])).toEqual(["manifest.json", "master.mkv"]);
     const manifest = await manifestOf(result);
     expect(manifest["result"]["checks"]).toContainEqual(expect.objectContaining({ name: "derivative.finale", passed: false }));
@@ -211,12 +266,21 @@ describe("derivatives and manifests", () => {
   });
 
   it("rejects invalid anchors before launching the game", async () => {
-    await configure(harness, {}, presetWith([{ kind: "clip", role: "highlight", options: { start: { event: "SPELL CAST" }, duration: 1, end: 2 } }]));
+    await configure(
+      harness,
+      {},
+      presetWith([{ kind: "clip", role: "highlight", options: { start: { event: "SPELL CAST" }, duration: 1, end: 2 } }]),
+    );
     const { code, result } = await runCli(harness, ["run", "boss_intro"]);
     expect(code).toBe(3);
     expect(result["error"]).toMatchObject({
       code: "DERIVATIVE_OPTIONS_INVALID",
-      details: { problems: expect.arrayContaining([expect.stringContaining("highlight: start"), expect.stringContaining("exactly one of duration or end")]) },
+      details: {
+        problems: expect.arrayContaining([
+          expect.stringContaining("highlight: start"),
+          expect.stringContaining("exactly one of duration or end"),
+        ]),
+      },
     });
     expect(harness.obs.requests.map((request) => request.requestType)).not.toContain("StartRecord");
   });
@@ -263,10 +327,16 @@ describe("derivatives and manifests", () => {
   });
 
   it("keeps secrets out of manifests", async () => {
-    await configure(harness, { password: "super-secret-obs-pw" }, { obs: { url: "placeholder", scene: "Capture", passwordEnv: "TEST_OBS_PW" } });
+    await configure(
+      harness,
+      { password: "super-secret-obs-pw" },
+      { obs: { url: "placeholder", scene: "Capture", passwordEnv: "TEST_OBS_PW" } },
+    );
     const config = JSON.parse(await readFile(path.join(harness.project, "cappy.config.json"), "utf8")) as Record<string, any>;
     config["obs"]["url"] = harness.obs.url;
-    await import("node:fs/promises").then(({ writeFile }) => writeFile(path.join(harness.project, "cappy.config.json"), JSON.stringify(config)));
+    await import("node:fs/promises").then(({ writeFile }) =>
+      writeFile(path.join(harness.project, "cappy.config.json"), JSON.stringify(config)),
+    );
     const { code, result } = await runCli(harness, ["run", "boss_intro"], { env: { TEST_OBS_PW: "super-secret-obs-pw" } });
     expect(code).toBe(0);
     const text = await readFile(path.join(harness.project, ".cappy", result["data"]["manifest"]), "utf8");
@@ -278,8 +348,26 @@ describe("derivatives and manifests", () => {
 describe.runIf(process.env["CAPPY_REAL_TOOLS"] === "1")("real FFmpeg media", () => {
   const writeRealMaster = (outputPath: string): void => {
     execFileSync("ffmpeg", [
-      "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=30:duration=2",
-      "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-shortest", outputPath,
+      "-nostdin",
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "testsrc=size=320x240:rate=30:duration=2",
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=440:duration=2",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "ultrafast",
+      "-c:a",
+      "aac",
+      "-shortest",
+      outputPath,
     ]);
   };
 
@@ -317,7 +405,11 @@ describe.runIf(process.env["CAPPY_REAL_TOOLS"] === "1")("real FFmpeg media", () 
       {
         tools: {},
         ...presetWith([
-          { kind: "clip", role: "highlight", options: { start: { event: "SPELL_CAST", offset: -0.2 }, end: { event: "IMPACT", offset: 1 }, preset: "ultrafast" } },
+          {
+            kind: "clip",
+            role: "highlight",
+            options: { start: { event: "SPELL_CAST", offset: -0.2 }, end: { event: "IMPACT", offset: 1 }, preset: "ultrafast" },
+          },
           { kind: "still", role: "impact", options: { at: { event: "IMPACT" } } },
         ]),
       },
@@ -336,17 +428,44 @@ describe.runIf(process.env["CAPPY_REAL_TOOLS"] === "1")("real FFmpeg media", () 
     // Like OBS masters, the audio outlasts the video, so the reported duration runs past the last frame.
     const unevenMaster = (outputPath: string): void => {
       execFileSync("ffmpeg", [
-        "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=30:duration=2",
-        "-f", "lavfi", "-i", "sine=frequency=440:duration=2.4", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", outputPath,
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=size=320x240:rate=30:duration=2",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:duration=2.4",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-c:a",
+        "aac",
+        outputPath,
       ]);
     };
-    await configure(harness, { writeMaster: unevenMaster }, { tools: {}, ...presetWith([{ kind: "still", role: "last", options: { at: { event: "IMPACT", offset: 30 } } }]) });
+    await configure(
+      harness,
+      { writeMaster: unevenMaster },
+      { tools: {}, ...presetWith([{ kind: "still", role: "last", options: { at: { event: "IMPACT", offset: 30 } } }]) },
+    );
     const { code, result } = await runCli(harness, ["run", "boss_intro"]);
     expect(code, JSON.stringify(result["error"])).toBe(0);
     const manifest = await manifestOf(result);
     const master = manifest["artifacts"][0];
     expect(master["durationMs"]).toBeGreaterThan(2300);
-    expect(manifest["artifacts"][1]).toMatchObject({ role: "last", mediaType: "image/png", width: 320, height: 240, at: { ms: master["durationMs"] } });
+    expect(manifest["artifacts"][1]).toMatchObject({
+      role: "last",
+      mediaType: "image/png",
+      width: 320,
+      height: 240,
+      at: { ms: master["durationMs"] },
+    });
     expect(result["warnings"]).toEqual([expect.stringContaining('still "last" time')]);
   });
 
@@ -357,7 +476,11 @@ describe.runIf(process.env["CAPPY_REAL_TOOLS"] === "1")("real FFmpeg media", () 
       {
         tools: {},
         ...presetWith([
-          { kind: "clip", role: "hit", options: { start: { event: "HIT", occurrence: "every", offset: -0.1 }, duration: 0.3, preset: "ultrafast" } },
+          {
+            kind: "clip",
+            role: "hit",
+            options: { start: { event: "HIT", occurrence: "every", offset: -0.1 }, duration: 0.3, preset: "ultrafast" },
+          },
           { kind: "still", role: "impact", options: { at: { event: "HIT", occurrence: "every" } } },
         ]),
       },
@@ -379,7 +502,11 @@ describe.runIf(process.env["CAPPY_REAL_TOOLS"] === "1")("real FFmpeg media", () 
   });
 
   it("fails a real required derivative that yields no frames, keeping the master", async () => {
-    await configure(harness, { writeMaster: writeRealMaster }, { tools: {}, ...presetWith([{ kind: "still", role: "poster", options: { at: 30 } }]) });
+    await configure(
+      harness,
+      { writeMaster: writeRealMaster },
+      { tools: {}, ...presetWith([{ kind: "still", role: "poster", options: { at: 30 } }]) },
+    );
     const { result } = await runCli(harness, ["run", "boss_intro"]);
     expect(result).toMatchObject({ ok: false, error: { code: "DERIVATIVE_FAILED" } });
     expect(await captureFiles(result["data"]["captureId"])).toEqual(["manifest.json", "master.mkv"]);

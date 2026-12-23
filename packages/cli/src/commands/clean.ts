@@ -1,6 +1,13 @@
 import { lstat, readdir, rmdir } from "node:fs/promises";
 import path from "node:path";
-import { type CaptureSource, type CommandResult, cappyError, commandFailure, commandSuccess, loadConfig } from "@uppercut-labs/cappy-internal-core";
+import {
+  type CaptureSource,
+  type CommandResult,
+  cappyError,
+  commandFailure,
+  commandSuccess,
+  loadConfig,
+} from "@uppercut-labs/cappy-internal-core";
 import { ManagedWorkspace, resolveWorkspaceRoot } from "@uppercut-labs/cappy-internal-workspace";
 import type { CommandContext } from "../context.js";
 import { type ItemKind, type WorkspaceItem, filesOnDisk, readInventory } from "../inventory.js";
@@ -53,7 +60,10 @@ export async function clean(context: CommandContext): Promise<CommandResult<Clea
   const bulk = { failed: flag("failed"), logs: flag("logs"), all: flag("all") };
   const dryRun = flag("dry-run");
   if (ids.length === 0 && !bulk.failed && !bulk.logs && !bulk.all && olderThanFlag === undefined) {
-    return usage("choose what to clean: capture, session, or comparison IDs, --failed, --logs, --all, or --older-than <age>", context.correlationId);
+    return usage(
+      "choose what to clean: capture, session, or comparison IDs, --failed, --logs, --all, or --older-than <age>",
+      context.correlationId,
+    );
   }
   let maxAgeMs: number | undefined;
   if (typeof olderThanFlag === "string") {
@@ -66,21 +76,46 @@ export async function clean(context: CommandContext): Promise<CommandResult<Clea
     }
   }
 
-  const loaded = await loadConfig({ projectDir: context.projectDir, ...(context.configPath === undefined ? {} : { configPath: context.configPath }) });
+  const loaded = await loadConfig({
+    projectDir: context.projectDir,
+    ...(context.configPath === undefined ? {} : { configPath: context.configPath }),
+  });
   if (!loaded.ok) {
     return commandFailure(COMMAND, loaded.error, { correlationId: context.correlationId });
   }
   // Cleaning never creates a workspace, and a dry run never creates anything in one.
   const { root } = resolveWorkspaceRoot(loaded.value.projectDir, loaded.value.config);
-  if (!(await lstat(root).then(() => true, () => false))) {
+  if (
+    !(await lstat(root).then(
+      () => true,
+      () => false,
+    ))
+  ) {
     const refused = ids.map((id) => ({ target: id, reason: "not_found" }));
-    const report: CleanReport = { dryRun, items: [], removed: [], missing: [], refused, kept: [], skipped: [], retiredTakes: [], bytesFreed: 0 };
+    const report: CleanReport = {
+      dryRun,
+      items: [],
+      removed: [],
+      missing: [],
+      refused,
+      kept: [],
+      skipped: [],
+      retiredTakes: [],
+      bytesFreed: 0,
+    };
     return refused.length === 0
       ? commandSuccess(COMMAND, report, { correlationId: context.correlationId })
-      : commandFailure(COMMAND, cappyError("CLEAN_INCOMPLETE", `${refused.length} target(s) were refused and left in place`, COMMAND, { details: { refused, removed: 0, dryRun }, retryable: false }), {
-          correlationId: context.correlationId,
-          data: report,
-        });
+      : commandFailure(
+          COMMAND,
+          cappyError("CLEAN_INCOMPLETE", `${refused.length} target(s) were refused and left in place`, COMMAND, {
+            details: { refused, removed: 0, dryRun },
+            retryable: false,
+          }),
+          {
+            correlationId: context.correlationId,
+            data: report,
+          },
+        );
   }
   const opened = await ManagedWorkspace.open({ projectDir: loaded.value.projectDir, config: loaded.value.config, readOnly: dryRun });
   if (!opened.ok) {
@@ -190,7 +225,9 @@ export async function clean(context: CommandContext): Promise<CommandResult<Clea
         other.record.source.sessionId === item.id,
     );
     if (replays.length > 0) {
-      warnings.push(`session ${item.id} is replayed by ${replays.map((other) => other.id).join(", ")}, which remain but can no longer be re-captured`);
+      warnings.push(
+        `session ${item.id} is replayed by ${replays.map((other) => other.id).join(", ")}, which remain but can no longer be re-captured`,
+      );
     }
   }
 
@@ -240,7 +277,9 @@ export async function clean(context: CommandContext): Promise<CommandResult<Clea
     warnings.push(`kept ${kept.length} unregistered file(s) Cappy did not create; their directories stay`);
   }
   if (skipped.length > 0) {
-    warnings.push(`skipped ${skipped.length} item(s) a running command may still be writing: ${skipped.map((entry) => entry.id).join(", ")}`);
+    warnings.push(
+      `skipped ${skipped.length} item(s) a running command may still be writing: ${skipped.map((entry) => entry.id).join(", ")}`,
+    );
   }
 
   const removed = new Set(outcome.removed);

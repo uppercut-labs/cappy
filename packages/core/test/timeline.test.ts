@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { type TimelineEvent, diffTimelines } from "@uppercut-labs/cappy-internal-core";
 
 let seq = 0;
-const event = (type: string, t: number, source: TimelineEvent["source"] = "adapter"): TimelineEvent => ({ id: `evt_${seq}`, source, seq: seq++, t, type });
+const event = (type: string, t: number, source: TimelineEvent["source"] = "adapter"): TimelineEvent => ({
+  id: `evt_${seq}`,
+  source,
+  seq: seq++,
+  t,
+  type,
+});
 
 describe("timeline diff", () => {
   it("pairs events of a type by occurrence, measured from each aligned start", () => {

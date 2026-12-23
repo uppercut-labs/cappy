@@ -31,11 +31,15 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
 
   beforeEach(async () => {
     harness = await createHarness("cappy-godot-");
-    await configure(harness, {}, {
-      project: { id: "godot-demo", name: "Cappy Godot Demo" },
-      game: { command: godot, args: ["--headless", "--path", demo] },
-      timeouts: { connectMs: 30_000, readyMs: 15_000, obsMs: 2_000, processMs: 60_000 },
-    });
+    await configure(
+      harness,
+      {},
+      {
+        project: { id: "godot-demo", name: "Cappy Godot Demo" },
+        game: { command: godot, args: ["--headless", "--path", demo] },
+        timeouts: { connectMs: 30_000, readyMs: 15_000, obsMs: 2_000, processMs: 60_000 },
+      },
+    );
   });
 
   afterEach(async () => {
@@ -87,7 +91,8 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
     const first = await runCli(harness, ["run", "orb_launch", "--param", "power=4"]);
     expect(first.code).toBe(0);
     const second = await runCli(harness, ["run", "orb_launch", "--param", "power=4"]);
-    const timeline = (result: Record<string, any>) => result["data"]["events"].map((event: { type: string; t: number }) => [event.type, event.t]);
+    const timeline = (result: Record<string, any>) =>
+      result["data"]["events"].map((event: { type: string; t: number }) => [event.type, event.t]);
     const events = timeline(first.result);
     expect(events[0]).toEqual(["LAUNCH", 0]);
     expect(events.filter(([type]: [string]) => type === "BOUNCE").length).toBeGreaterThan(0);
@@ -99,7 +104,10 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
 
   it("applies the game's parameter validation hook", async () => {
     const { result } = await runCli(harness, ["run", "orb_launch", "--param", "power=5", "--param", "gravity=3"]);
-    expect(result).toMatchObject({ ok: false, error: { code: "ADAPTER_OPERATION_FAILED", details: { adapterCode: "INVALID_PARAMETERS" } } });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "ADAPTER_OPERATION_FAILED", details: { adapterCode: "INVALID_PARAMETERS" } },
+    });
   });
 
   it("records a freeform replay payload and replays it with the same timeline", async () => {
@@ -131,11 +139,16 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
     const { code, result } = await runCli(harness, ["replay", sessionId]);
     expect(code).toBe(0);
     expect(result["data"]).toMatchObject({ captured: true, state: "succeeded", take: 1, source: { kind: "replay", sessionId } });
-    const manifest = JSON.parse(await readFile(path.join(harness.project, ".cappy", result["data"]["manifest"]), "utf8")) as Record<string, any>;
+    const manifest = JSON.parse(await readFile(path.join(harness.project, ".cappy", result["data"]["manifest"]), "utf8")) as Record<
+      string,
+      any
+    >;
     expect(manifest["status"]).toBe("succeeded");
     // Game events on the master clock, shifted back, match the recording exactly.
     const offset = manifest["timing"]["sync"]["adapterOffsetMs"] as number;
-    const game = (manifest["timing"]["timeline"] as { source: string; type: string; t: number }[]).filter((event) => event.source === "adapter");
+    const game = (manifest["timing"]["timeline"] as { source: string; type: string; t: number }[]).filter(
+      (event) => event.source === "adapter",
+    );
     expect(game.map((event) => event.type)).toEqual(stored.map((event) => event.type));
     game.forEach((event, index) => expect(event.t - offset).toBeCloseTo(stored[index]?.t ?? NaN, 2));
   });
@@ -148,7 +161,15 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
 
     const listed = await runCli(harness, ["scenarios", "--build", "b"]);
     expect(listed.result["data"]["adapter"]["build"]).toBe("0.1.0+b");
-    const { code, result } = await runCli(harness, ["compare-builds", "orb_launch", "base", "b", "-pa", "power=4", "--require-same-events"]);
+    const { code, result } = await runCli(harness, [
+      "compare-builds",
+      "orb_launch",
+      "base",
+      "b",
+      "-pa",
+      "power=4",
+      "--require-same-events",
+    ]);
     expect(code, JSON.stringify(result["error"])).toBe(0);
     const { a, b, comparison } = result["data"];
     expect([a.state, b.state, comparison.status]).toEqual(["succeeded", "succeeded", "succeeded"]);
@@ -156,23 +177,37 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
     const manifestB = JSON.parse(await readFile(path.join(harness.project, ".cappy", b.manifest), "utf8")) as Record<string, any>;
     expect(manifestB["build"]).toMatchObject({ name: "b", gameBuild: "0.1.0+b" });
     // Same simulation, different look: the variant only marks itself in the launch event.
-    expect(manifestB["timing"]["timeline"].find((event: { type: string }) => event.type === "LAUNCH")["payload"]).toEqual({ power: 4, variant: "b" });
+    expect(manifestB["timing"]["timeline"].find((event: { type: string }) => event.type === "LAUNCH")["payload"]).toEqual({
+      power: 4,
+      variant: "b",
+    });
   });
 
   it("replays a recorded session at half speed through the close camera, as the same simulation", async () => {
     const configPath = path.join(harness.project, "cappy.config.json");
     const config = JSON.parse(await readFile(configPath, "utf8")) as Record<string, any>;
-    config["presets"] = { ...config["presets"], slowmo: { presentation: { timeScale: 0.5, camera: "close" } }, drone: { presentation: { camera: "drone" } } };
+    config["presets"] = {
+      ...config["presets"],
+      slowmo: { presentation: { timeScale: 0.5, camera: "close" } },
+      drone: { presentation: { camera: "drone" } },
+    };
     await import("node:fs/promises").then(({ writeFile }) => writeFile(configPath, JSON.stringify(config)));
 
     const recorded = await runCli(harness, ["record", "--duration", "1"]);
     const sessionId = recorded.result["data"]["session"]["id"] as string;
-    const stored = JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", sessionId, "timeline.json"), "utf8")) as { type: string; t: number }[];
+    const stored = JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", sessionId, "timeline.json"), "utf8")) as {
+      type: string;
+      t: number;
+    }[];
     const replayed = await runCli(harness, ["replay", sessionId, "-p", "slowmo"]);
     expect(replayed.code, JSON.stringify(replayed.result["error"])).toBe(0);
-    const manifest = JSON.parse(await readFile(path.join(harness.project, ".cappy", replayed.result["data"]["manifest"]), "utf8")) as Record<string, any>;
+    const manifest = JSON.parse(
+      await readFile(path.join(harness.project, ".cappy", replayed.result["data"]["manifest"]), "utf8"),
+    ) as Record<string, any>;
     const offset = manifest["timing"]["sync"]["adapterOffsetMs"] as number;
-    const game = (manifest["timing"]["timeline"] as { source: string; type: string; t: number; payload?: { simT?: number } }[]).filter((event) => event.source === "adapter");
+    const game = (manifest["timing"]["timeline"] as { source: string; type: string; t: number; payload?: { simT?: number } }[]).filter(
+      (event) => event.source === "adapter",
+    );
     expect(game.map((event) => event.type)).toEqual(stored.map((event) => event.type));
     game.forEach((event, index) => {
       expect(event.payload?.simT).toBeCloseTo(stored[index]?.t ?? NaN, 2);
@@ -183,14 +218,17 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
   });
 
   // Userinfo would make WebSocketPeer connect to the host after the "@".
-  it.each(["ws://192.0.2.1:9", "ws://127.0.0.1:1@192.0.2.1:9/", "ws://127.0.0.1.example.com:9", "ws://localhost.example.com:9", "ws://[::1]@192.0.2.1:9"])(
-    "refuses the non-loopback controller endpoint %s",
-    async (endpoint) => {
-      const env = { ...process.env, CAPPY_ENDPOINT: endpoint, CAPPY_SESSION_TOKEN: "token" };
-      const { stdout, stderr } = await promisify(execFile)(godot ?? "godot", ["--headless", "--path", demo, "--quit-after", "30"], { env });
-      expect(`${stdout}${stderr}`).toContain(`Cappy: refusing non-loopback endpoint ${endpoint}`);
-    },
-  );
+  it.each([
+    "ws://192.0.2.1:9",
+    "ws://127.0.0.1:1@192.0.2.1:9/",
+    "ws://127.0.0.1.example.com:9",
+    "ws://localhost.example.com:9",
+    "ws://[::1]@192.0.2.1:9",
+  ])("refuses the non-loopback controller endpoint %s", async (endpoint) => {
+    const env = { ...process.env, CAPPY_ENDPOINT: endpoint, CAPPY_SESSION_TOKEN: "token" };
+    const { stdout, stderr } = await promisify(execFile)(godot ?? "godot", ["--headless", "--path", demo, "--quit-after", "30"], { env });
+    expect(`${stdout}${stderr}`).toContain(`Cappy: refusing non-loopback endpoint ${endpoint}`);
+  });
 });
 
 /*
@@ -219,19 +257,23 @@ describe.runIf(godot !== undefined && process.env["CAPPY_GODOT_MOVIE"] === "1")(
 
   beforeEach(async () => {
     harness = await createHarness("cappy-godot-movie-");
-    await configure(harness, {}, {
-      project: { id: "godot-demo", name: "Cappy Godot Demo" },
-      obs: undefined,
-      tools: {},
-      game: { command: godot, args: ["--path", demo, "--position", "-10000,-10000"] },
-      presets: {
-        movie: {
-          recorder: { kind: "movie", fps: 30, lossless: true, launchArgs: ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"] },
-          derivatives: [{ kind: "still", role: "settled", options: { at: { event: "SETTLED" } } }],
+    await configure(
+      harness,
+      {},
+      {
+        project: { id: "godot-demo", name: "Cappy Godot Demo" },
+        obs: undefined,
+        tools: {},
+        game: { command: godot, args: ["--path", demo, "--position", "-10000,-10000"] },
+        presets: {
+          movie: {
+            recorder: { kind: "movie", fps: 30, lossless: true, launchArgs: ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"] },
+            derivatives: [{ kind: "still", role: "settled", options: { at: { event: "SETTLED" } } }],
+          },
         },
+        timeouts: { connectMs: 60_000, readyMs: 30_000, processMs: 120_000 },
       },
-      timeouts: { connectMs: 60_000, readyMs: 30_000, processMs: 120_000 },
-    });
+    );
   });
 
   afterEach(async () => {
@@ -243,28 +285,37 @@ describe.runIf(godot !== undefined && process.env["CAPPY_GODOT_MOVIE"] === "1")(
     expect(first.code, JSON.stringify(first.result["error"])).toBe(0);
     const second = await runCli(harness, ["run", "orb_launch", "-pa", "power=4", "-p", "movie"]);
     expect(second.code, JSON.stringify(second.result["error"])).toBe(0);
-    const manifestOf = async (data: Record<string, any>) => JSON.parse(await readFile(path.join(harness.project, ".cappy", data["manifest"]), "utf8")) as Record<string, any>;
+    const manifestOf = async (data: Record<string, any>) =>
+      JSON.parse(await readFile(path.join(harness.project, ".cappy", data["manifest"]), "utf8")) as Record<string, any>;
     const [a, b] = await Promise.all([manifestOf(first.result["data"]), manifestOf(second.result["data"])]);
     expect(a["build"]["capabilities"]).toContain("frame_exact");
     expect(a["movie"]).toMatchObject({ fps: 30, width: 960, height: 540 });
     expect(b["movie"]["frameCount"]).toBe(a["movie"]["frameCount"]);
     expect(b["movie"]["frameHashes"]["frames"]).toEqual(a["movie"]["frameHashes"]["frames"]);
     type MasterArtifact = { role: string; sha256: string };
-    const firstMaster: MasterArtifact | undefined = (a["artifacts"] as MasterArtifact[])
-      .find((artifact: MasterArtifact): boolean => artifact.role === "master");
-    const secondMaster: MasterArtifact | undefined = (b["artifacts"] as MasterArtifact[])
-      .find((artifact: MasterArtifact): boolean => artifact.role === "master");
+    const firstMaster: MasterArtifact | undefined = (a["artifacts"] as MasterArtifact[]).find(
+      (artifact: MasterArtifact): boolean => artifact.role === "master",
+    );
+    const secondMaster: MasterArtifact | undefined = (b["artifacts"] as MasterArtifact[]).find(
+      (artifact: MasterArtifact): boolean => artifact.role === "master",
+    );
     expect(firstMaster?.sha256).toMatch(/^[a-f0-9]{64}$/);
     expect(secondMaster?.sha256).toBe(firstMaster?.sha256);
     // The demo times events by its 60 Hz tick, two per frame, so every event lands on its frame exactly.
-    const events = (a["timing"]["timeline"] as { source: string; type: string; t: number; frame?: number }[]).filter((event) => event.source === "adapter");
+    const events = (a["timing"]["timeline"] as { source: string; type: string; t: number; frame?: number }[]).filter(
+      (event) => event.source === "adapter",
+    );
     expect(events[0]).toMatchObject({ type: "LAUNCH", t: 0, frame: 0 });
     for (const event of events) {
       expect(Math.abs(event.t - (event.frame ?? 0) * (1000 / 30))).toBeLessThan(1000 / 30);
     }
     // The demo makes no sound, so its movie has a silent track: a warning without a check key.
     expect(a["result"]["warnings"]).toEqual(["the finished video has no sound: its loudest sample is -91 dBFS"]);
-    expect(a["videoCheck"]).toMatchObject({ black: { verdict: "passed", blackMs: 0 }, frozen: { verdict: "passed" }, sound: { verdict: "warning", tracks: 1 } });
+    expect(a["videoCheck"]).toMatchObject({
+      black: { verdict: "passed", blackMs: 0 },
+      frozen: { verdict: "passed" },
+      sound: { verdict: "warning", tracks: 1 },
+    });
   });
 
   it("passes the finished-video check on the demo's movie once sound is off", async () => {
@@ -274,8 +325,15 @@ describe.runIf(godot !== undefined && process.env["CAPPY_GODOT_MOVIE"] === "1")(
     await writeFile(configPath, JSON.stringify(config));
     const { code, result } = await runCli(harness, ["run", "orb_launch", "-pa", "power=4", "-p", "movie"]);
     expect(code, JSON.stringify(result["error"])).toBe(0);
-    const manifest = JSON.parse(await readFile(path.join(harness.project, ".cappy", result["data"]["manifest"]), "utf8")) as Record<string, any>;
-    expect(manifest["videoCheck"]).toMatchObject({ black: { verdict: "passed" }, frozen: { verdict: "passed", maxMs: 5_000 }, sound: { verdict: "off" } });
+    const manifest = JSON.parse(await readFile(path.join(harness.project, ".cappy", result["data"]["manifest"]), "utf8")) as Record<
+      string,
+      any
+    >;
+    expect(manifest["videoCheck"]).toMatchObject({
+      black: { verdict: "passed" },
+      frozen: { verdict: "passed", maxMs: 5_000 },
+      sound: { verdict: "off" },
+    });
     expect(manifest["result"]["warnings"]).toEqual([]);
   });
 });

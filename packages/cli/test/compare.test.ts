@@ -17,14 +17,18 @@ beforeEach(async () => {
   harness = await createHarness("cappy-compare-");
   masters = ["m".repeat(2048)];
   let next = 0;
-  await configure(harness, {
-    writeMaster: (outputPath) => {
-      writeFileSync(outputPath, masters[Math.min(next, masters.length - 1)] ?? "");
-      next += 1;
+  await configure(
+    harness,
+    {
+      writeMaster: (outputPath) => {
+        writeFileSync(outputPath, masters[Math.min(next, masters.length - 1)] ?? "");
+        next += 1;
+      },
     },
-  }, {
-    presets: { trailer: { scene: "Capture" }, broken: { scene: "Capture", derivatives: [{ kind: "mp4", role: "fail-mp4" }] } },
-  });
+    {
+      presets: { trailer: { scene: "Capture" }, broken: { scene: "Capture", derivatives: [{ kind: "mp4", role: "fail-mp4" }] } },
+    },
+  );
 });
 
 afterEach(async () => {
@@ -74,7 +78,8 @@ describe("cappy compare", { timeout: 30_000 }, () => {
     expect(result["warnings"]).toEqual([]);
     const data = result["data"];
     const [manifestA, manifestB] = [await captureManifest(first), await captureManifest(second)];
-    const operation = (manifest: Record<string, any>): number => timelineTime(manifest, "SCENARIO_COMPLETED") - timelineTime(manifest, "SCENARIO_STARTED");
+    const operation = (manifest: Record<string, any>): number =>
+      timelineTime(manifest, "SCENARIO_COMPLETED") - timelineTime(manifest, "SCENARIO_STARTED");
 
     expect(data).toMatchObject({
       status: "succeeded",
@@ -91,17 +96,31 @@ describe("cappy compare", { timeout: 30_000 }, () => {
     expect(data["worstFrames"].length).toBeGreaterThanOrEqual(1);
     expect((await readdir(path.join(root(), directory))).sort()).toEqual(outputsFor(data["worstFrames"]));
     const manifest = await manifestAt(data["manifest"]);
-    expect(manifest).toMatchObject({ comparisonVersion: 2, status: "succeeded", gates: {}, failedGates: [], identity: { comparisonId: data["comparisonId"] }, tooling: { ffmpeg: { version: "9.9.9-fake" } } });
+    expect(manifest).toMatchObject({
+      comparisonVersion: 2,
+      status: "succeeded",
+      gates: {},
+      failedGates: [],
+      identity: { comparisonId: data["comparisonId"] },
+      tooling: { ffmpeg: { version: "9.9.9-fake" } },
+    });
     for (const artifact of manifest["artifacts"]) {
       expect((await hashFile(path.join(root(), artifact.path))).sha256).toBe(artifact.sha256);
     }
-    const frames = JSON.parse(await readFile(path.join(root(), directory, "frames.json"), "utf8")) as { frame: number; tMs: number; ssim: number; psnr: number | null }[];
+    const frames = JSON.parse(await readFile(path.join(root(), directory, "frames.json"), "utf8")) as {
+      frame: number;
+      tMs: number;
+      ssim: number;
+      psnr: number | null;
+    }[];
     expect(frames).toHaveLength(data["scores"]["frames"]);
     expect(frames[1]).toEqual({ frame: 2, tMs: 33.333, ssim: 1, psnr: null });
 
     // FFmpeg compared exactly the aligned span of each master.
     const args = (JSON.parse(await readFile(path.join(root(), directory, "triptych.mp4"), "utf8")) as { args: string[] }).args;
-    expect(args.filter((arg, index) => args[index - 1] === "-ss").map(Number)).toEqual([data["a"]["alignedStartMs"] / 1000, data["b"]["alignedStartMs"] / 1000].map((value) => expect.closeTo(value, 6)));
+    expect(args.filter((arg, index) => args[index - 1] === "-ss").map(Number)).toEqual(
+      [data["a"]["alignedStartMs"] / 1000, data["b"]["alignedStartMs"] / 1000].map((value) => expect.closeTo(value, 6)),
+    );
     expect(Number(args[args.indexOf("-t") + 1])).toBeCloseTo(data["alignment"]["spanMs"] / 1000, 6);
     // No partial files are left behind.
     expect((await readdir(path.join(root(), directory))).some((name) => name.includes("partial"))).toBe(false);
@@ -121,7 +140,14 @@ describe("cappy compare", { timeout: 30_000 }, () => {
     const directory = `comparisons/${informational.result["data"]["comparisonId"]}`;
     // Frame 2 is the dip, so it ranks first; any later ranks are at least a second away.
     const worstFrames = informational.result["data"]["worstFrames"] as { rank: number; tMs: number }[];
-    expect(worstFrames[0]).toEqual({ rank: 1, tMs: 33.333, ssim: 0.5, a: `${directory}/worst-1-a.png`, b: `${directory}/worst-1-b.png`, diff: `${directory}/worst-1-diff.png` });
+    expect(worstFrames[0]).toEqual({
+      rank: 1,
+      tMs: 33.333,
+      ssim: 0.5,
+      a: `${directory}/worst-1-a.png`,
+      b: `${directory}/worst-1-b.png`,
+      diff: `${directory}/worst-1-diff.png`,
+    });
     expect(worstFrames.slice(1).every((entry) => entry.tMs >= 1033.333)).toBe(true);
     // The stills show the worst moment of each master, B scaled to A.
     const stillArgs = (JSON.parse(await readFile(path.join(root(), directory, "worst-1-diff.png"), "utf8")) as { args: string[] }).args;
@@ -129,7 +155,9 @@ describe("cappy compare", { timeout: 30_000 }, () => {
       .map((arg, index) => (arg === "-ss" ? Number(stillArgs[index + 1]) + Number(stillArgs[index + 3]) : undefined))
       .filter((value): value is number => value !== undefined);
     expect(readUntil).toEqual(
-      [informational.result["data"]["a"], informational.result["data"]["b"]].map((side: { alignedStartMs: number }) => expect.closeTo((side.alignedStartMs + 33.333) / 1000 + 0.001, 6)),
+      [informational.result["data"]["a"], informational.result["data"]["b"]].map((side: { alignedStartMs: number }) =>
+        expect.closeTo((side.alignedStartMs + 33.333) / 1000 + 0.001, 6),
+      ),
     );
     const informationalManifest = await manifestAt(`${directory}/manifest.json`);
     expect(informationalManifest["artifacts"].map((artifact: { role: string }) => artifact.role)).toEqual([
@@ -144,10 +172,16 @@ describe("cappy compare", { timeout: 30_000 }, () => {
 
     const gated = await compare([first["captureId"], second["captureId"], "-ms", "0.99"]);
     expect(gated.code).toBe(1);
-    expect(gated.result).toMatchObject({ ok: false, error: { code: "COMPARISON_REGRESSED", details: { failedGates: ["minSsim"] } }, data: { status: "regressed" } });
+    expect(gated.result).toMatchObject({
+      ok: false,
+      error: { code: "COMPARISON_REGRESSED", details: { failedGates: ["minSsim"] } },
+      data: { status: "regressed" },
+    });
     const manifest = await manifestAt(gated.result["data"]["manifest"]);
     expect(manifest).toMatchObject({ comparisonVersion: 2, status: "regressed", gates: { minSsim: 0.99 }, failedGates: ["minSsim"] });
-    expect((await readdir(path.join(root(), "comparisons", gated.result["data"]["comparisonId"]))).sort()).toEqual(outputsFor(gated.result["data"]["worstFrames"]));
+    expect((await readdir(path.join(root(), "comparisons", gated.result["data"]["comparisonId"]))).sort()).toEqual(
+      outputsFor(gated.result["data"]["worstFrames"]),
+    );
   });
 
   it("gates on the worst single frame", async () => {
@@ -157,7 +191,11 @@ describe("cappy compare", { timeout: 30_000 }, () => {
     // The fake scores frame 2 at 0.5 and every other frame at 0.99, so the mean stays high.
     const tight = await compare([first["captureId"], second["captureId"], "-mfs", "0.6", "--min-ssim", "0.5"]);
     expect(tight.code).toBe(1);
-    expect(tight.result["data"]).toMatchObject({ status: "regressed", gates: { minFrameSsim: 0.6, minSsim: 0.5 }, failedGates: ["minFrameSsim"] });
+    expect(tight.result["data"]).toMatchObject({
+      status: "regressed",
+      gates: { minFrameSsim: 0.6, minSsim: 0.5 },
+      failedGates: ["minFrameSsim"],
+    });
     const loose = await compare([first["captureId"], second["captureId"], "--min-frame-ssim", "0.4"]);
     expect(loose.code).toBe(0);
     expect(loose.result["data"]).toMatchObject({ status: "succeeded", failedGates: [] });
@@ -189,7 +227,10 @@ describe("cappy compare", { timeout: 30_000 }, () => {
     const counts = await compare([first["captureId"], second, "-rse"]);
     expect(counts.result["data"]).toMatchObject({ status: "regressed", failedGates: ["requireSameEvents"] });
     const both = await compare([first["captureId"], second, "-rse", "-mdm", "20", "-ms", "0.5"]);
-    expect(both.result["error"]).toMatchObject({ code: "COMPARISON_REGRESSED", details: { failedGates: ["maxDriftMs", "requireSameEvents"] } });
+    expect(both.result["error"]).toMatchObject({
+      code: "COMPARISON_REGRESSED",
+      details: { failedGates: ["maxDriftMs", "requireSameEvents"] },
+    });
     // Without timeline gates the diff stays informational.
     expect((await compare([first["captureId"], second])).code).toBe(0);
   });
@@ -197,7 +238,13 @@ describe("cappy compare", { timeout: 30_000 }, () => {
   it("rejects invalid gate values before any media work", async () => {
     const first = await capture();
     const second = await capture();
-    for (const args of [["-mfs", "2"], ["--min-frame-ssim", "x"], ["--max-drift-ms", "-5"], ["-mdm", "soon"], ["-ms", ""]]) {
+    for (const args of [
+      ["-mfs", "2"],
+      ["--min-frame-ssim", "x"],
+      ["--max-drift-ms", "-5"],
+      ["-mdm", "soon"],
+      ["-ms", ""],
+    ]) {
       const { code, result } = await compare([first["captureId"], second["captureId"], ...args]);
       expect([code, result["error"]["code"]], args.join(" ")).toEqual([2, "USAGE_INVALID"]);
     }
@@ -302,7 +349,10 @@ describe("cappy compare", { timeout: 30_000 }, () => {
     expect(result).toMatchObject({ ok: false, error: { code: "COMPARISON_FAILED" }, data: { status: "failed", artifacts: [] } });
     const directory = path.join(root(), "comparisons", result["data"]["comparisonId"]);
     expect(await readdir(directory)).toEqual(["manifest.json"]);
-    expect(await manifestAt(result["data"]["manifest"])).toMatchObject({ status: "failed", result: { error: { code: "COMPARISON_FAILED" } } });
+    expect(await manifestAt(result["data"]["manifest"])).toMatchObject({
+      status: "failed",
+      result: { error: { code: "COMPARISON_FAILED" } },
+    });
   });
 
   it("publishes nothing when a worst-frame still cannot be extracted", async () => {
@@ -311,7 +361,10 @@ describe("cappy compare", { timeout: 30_000 }, () => {
     const second = await capture();
     const { code, result } = await compare([first["captureId"], second["captureId"]]);
     expect(code).toBe(1);
-    expect(result).toMatchObject({ error: { code: "COMPARISON_FAILED", message: expect.stringContaining("worst frame 1") }, data: { status: "failed", artifacts: [] } });
+    expect(result).toMatchObject({
+      error: { code: "COMPARISON_FAILED", message: expect.stringContaining("worst frame 1") },
+      data: { status: "failed", artifacts: [] },
+    });
     expect(await readdir(path.join(root(), "comparisons", result["data"]["comparisonId"]))).toEqual(["manifest.json"]);
   });
 
@@ -333,7 +386,10 @@ describe("cappy compare", { timeout: 30_000 }, () => {
     const legacy = `cmp_${"3".repeat(8)}-0000-0000-0000-000000000000`;
     const ws = await (await import("@uppercut-labs/cappy-internal-workspace")).ManagedWorkspace.open({ projectDir: harness.project });
     if (!ws.ok) throw new Error(ws.error.message);
-    await ws.value.writeManaged(`comparisons/${legacy}/manifest.json`, JSON.stringify({ comparisonVersion: 1, status: "failed", createdAt: new Date().toISOString() }));
+    await ws.value.writeManaged(
+      `comparisons/${legacy}/manifest.json`,
+      JSON.stringify({ comparisonVersion: 1, status: "failed", createdAt: new Date().toISOString() }),
+    );
     const failed = await runCli(harness, ["clean", "--failed"]);
     expect(failed.result["data"]["items"].map((item: { id: string }) => item.id).sort()).toEqual([broken, legacy].sort());
 
@@ -344,7 +400,9 @@ describe("cappy compare", { timeout: 30_000 }, () => {
     vi.useRealTimers();
 
     const all = await runCli(harness, ["clean", "--all", "--dry-run"]);
-    expect(all.result["data"]["items"].filter((item: { kind: string }) => item.kind === "comparison").map((item: { id: string }) => item.id)).toEqual([kept]);
+    expect(
+      all.result["data"]["items"].filter((item: { kind: string }) => item.kind === "comparison").map((item: { id: string }) => item.id),
+    ).toEqual([kept]);
     for (const data of [first, second, third]) {
       expect(await readdir(path.join(root(), "captures", data["captureId"]))).toContain("manifest.json");
     }
@@ -379,13 +437,28 @@ describe.runIf(process.env["CAPPY_REAL_TOOLS"] === "1")("real FFmpeg comparison"
    * so two captures whose aligned starts straddle a frame boundary compare one frame apart; `smptebars`
    * is static, for checks that must not depend on that.
    */
-  const realMaster = (size: string, box?: [number, number], source = "testsrc") => (outputPath: string): void => {
-    execFileSync("ffmpeg", [
-      "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", `${source}=size=${size}:rate=30:duration=3`,
-      ...(box === undefined ? [] : ["-vf", `drawbox=x=0:y=0:w=iw/2:h=ih/2:color=red:t=fill:enable='between(t,${box[0]},${box[1]})'`]),
-      "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", outputPath,
-    ]);
-  };
+  const realMaster =
+    (size: string, box?: [number, number], source = "testsrc") =>
+    (outputPath: string): void => {
+      execFileSync("ffmpeg", [
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        `${source}=size=${size}:rate=30:duration=3`,
+        ...(box === undefined ? [] : ["-vf", `drawbox=x=0:y=0:w=iw/2:h=ih/2:color=red:t=fill:enable='between(t,${box[0]},${box[1]})'`]),
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-pix_fmt",
+        "yuv420p",
+        outputPath,
+      ]);
+    };
 
   async function realCaptures(writers: ((outputPath: string) => void)[]): Promise<Record<string, any>[]> {
     await harness.obs.close();
@@ -395,7 +468,10 @@ describe.runIf(process.env["CAPPY_REAL_TOOLS"] === "1")("real FFmpeg comparison"
   }
 
   it("scores identical real masters as identical and encodes a three-column triptych", async () => {
-    const [first, second] = await realCaptures([realMaster("320x240", undefined, "smptebars"), realMaster("320x240", undefined, "smptebars")]);
+    const [first, second] = await realCaptures([
+      realMaster("320x240", undefined, "smptebars"),
+      realMaster("320x240", undefined, "smptebars"),
+    ]);
     const { code, result } = await compare([first?.["captureId"], second?.["captureId"]]);
     expect(code, JSON.stringify(result["error"])).toBe(0);
     expect(result["data"]["scores"]["ssim"]["mean"]).toBeGreaterThanOrEqual(0.999);
@@ -423,4 +499,3 @@ describe.runIf(process.env["CAPPY_REAL_TOOLS"] === "1")("real FFmpeg comparison"
     }
   });
 });
-

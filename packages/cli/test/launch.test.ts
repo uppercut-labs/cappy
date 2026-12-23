@@ -7,10 +7,14 @@ let harness: Harness;
 
 beforeEach(async () => {
   harness = await createHarness("cappy-launch-");
-  await configure(harness, {}, {
-    builds: { v2: { game: { args: [simulatorBin, "--options", JSON.stringify({ build: "2.0.0" })] } } },
-    presets: { trailer: { scene: "Capture" } },
-  });
+  await configure(
+    harness,
+    {},
+    {
+      builds: { v2: { game: { args: [simulatorBin, "--options", JSON.stringify({ build: "2.0.0" })] } } },
+      presets: { trailer: { scene: "Capture" } },
+    },
+  );
 });
 
 /** Give the base game and build v2 their simulator options through env instead of arguments. */
@@ -37,9 +41,14 @@ describe("cappy run --no-capture", () => {
     expect(data["events"].map((event: { type: string }) => event.type)).toEqual(["BOSS_APPEAR", "SPELL_CAST", "IMPACT"]);
     expect(harness.obs.requests.map((request) => request.requestType)).not.toContain("StartRecord");
     expect(await captures()).toEqual([]);
-    const session = JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", data["sessionId"], "session.json"), "utf8")) as Record<string, any>;
+    const session = JSON.parse(
+      await readFile(path.join(harness.project, ".cappy/sessions", data["sessionId"], "session.json"), "utf8"),
+    ) as Record<string, any>;
     expect(session).toMatchObject({ origin: "scenario", status: "completed", scenario: { id: "boss_intro" } });
-    const timeline = JSON.parse(await readFile(path.join(harness.project, ".cappy", data["timeline"]), "utf8")) as { type: string; t: number }[];
+    const timeline = JSON.parse(await readFile(path.join(harness.project, ".cappy", data["timeline"]), "utf8")) as {
+      type: string;
+      t: number;
+    }[];
     expect(timeline.map((event) => [event.type, event.t])).toEqual([
       ["BOSS_APPEAR", 100],
       ["SPELL_CAST", 350],
@@ -55,12 +64,16 @@ describe("cappy run --no-capture", () => {
   });
 
   it("records a failed session when the scenario fails", async () => {
-    const doomed = [{ id: "doomed", name: "Doomed", events: [{ event: "WOBBLE", t: 10 }], fail: { code: "BOOM", message: "it fell over" } }];
+    const doomed = [
+      { id: "doomed", name: "Doomed", events: [{ event: "WOBBLE", t: 10 }], fail: { code: "BOOM", message: "it fell over" } },
+    ];
     const { code, result } = await runCli(harness, ["run", "doomed", "--no-capture"], { sim: { scenarios: doomed } });
     expect(code).toBe(1);
     expect(result["error"]).toMatchObject({ code: "ADAPTER_OPERATION_FAILED", details: { adapterCode: "BOOM" } });
     expect(result["data"]).toMatchObject({ captured: false, status: "failed" });
-    const session = JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", result["data"]["sessionId"], "session.json"), "utf8")) as Record<string, any>;
+    const session = JSON.parse(
+      await readFile(path.join(harness.project, ".cappy/sessions", result["data"]["sessionId"], "session.json"), "utf8"),
+    ) as Record<string, any>;
     expect(session["status"]).toBe("failed");
   });
 });
@@ -74,7 +87,9 @@ describe("environment for the game", () => {
     expect(build.result["data"]["adapter"]["build"]).toBe("from-build-env");
     const captured = await runCli(harness, ["run", "boss_intro", "-b", "v2"]);
     expect(captured.code).toBe(0);
-    const manifest = JSON.parse(await readFile(path.join(harness.project, ".cappy", captured.result["data"]["manifest"]), "utf8")) as Record<string, any>;
+    const manifest = JSON.parse(
+      await readFile(path.join(harness.project, ".cappy", captured.result["data"]["manifest"]), "utf8"),
+    ) as Record<string, any>;
     expect(manifest["build"]).toMatchObject({ name: "v2", gameBuild: "from-build-env" });
   });
 

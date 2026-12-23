@@ -28,7 +28,9 @@ const movieIndex: number = process.argv.indexOf("--movie");
 const movieFile: string | undefined = movieIndex === -1 ? undefined : process.argv[movieIndex + 1];
 const frameRate: number = Number(process.env["CAPPY_FRAME_RATE"]);
 const movie =
-  movieFile === undefined || !Number.isInteger(frameRate) || frameRate <= 0 ? undefined : { file: movieFile, fps: frameRate, ...extra.movie };
+  movieFile === undefined || !Number.isInteger(frameRate) || frameRate <= 0
+    ? undefined
+    : { file: movieFile, fps: frameRate, ...extra.movie };
 
 try {
   const simulator = await AdapterSimulator.connect({

@@ -8,10 +8,14 @@ let harness: Harness;
 
 beforeEach(async () => {
   harness = await createHarness("cappy-batch-");
-  await configure(harness, {}, {
-    builds: { v2: { game: { args: [simulatorBin, "--options", JSON.stringify({ build: "2.0.0" })] } } },
-    presets: { trailer: { scene: "Capture" } },
-  });
+  await configure(
+    harness,
+    {},
+    {
+      builds: { v2: { game: { args: [simulatorBin, "--options", JSON.stringify({ build: "2.0.0" })] } } },
+      presets: { trailer: { scene: "Capture" } },
+    },
+  );
 });
 
 afterEach(async () => {
@@ -39,13 +43,18 @@ describe("cappy batch", () => {
     expect(code, JSON.stringify(result["error"])).toBe(0);
     const data = result["data"];
     expect(data["counts"]).toEqual({ total: 3, succeeded: 3, failed: 0, cancelled: 0, skipped: 0 });
-    expect(data["jobs"].map((job: Record<string, unknown>) => [job["index"], job["status"], job["preset"], job["build"] ?? null, job["take"]])).toEqual([
+    expect(
+      data["jobs"].map((job: Record<string, unknown>) => [job["index"], job["status"], job["preset"], job["build"] ?? null, job["take"]]),
+    ).toEqual([
       [1, "succeeded", "trailer", null, 1],
       [2, "succeeded", "trailer", "v2", 1],
       [3, "succeeded", "trailer", null, 2],
     ]);
     const manifests = await Promise.all(
-      data["jobs"].map(async (job: { manifest: string }) => JSON.parse(await readFile(path.join(harness.project, ".cappy", job.manifest), "utf8")) as Record<string, any>),
+      data["jobs"].map(
+        async (job: { manifest: string }) =>
+          JSON.parse(await readFile(path.join(harness.project, ".cappy", job.manifest), "utf8")) as Record<string, any>,
+      ),
     );
     expect(manifests.map((manifest) => manifest["identity"]["source"])).toEqual([
       { kind: "scenario", scenarioId: "boss_intro", parameters: { difficulty: 1 } },
@@ -64,7 +73,10 @@ describe("cappy batch", () => {
     const file: string = await writeBatch([{ scenario: "menu_idle" }, { scenario: "no_such_scenario" }, { scenario: "menu_idle" }]);
     const stopped = await runCli(harness, ["batch", file]);
     expect(stopped.code).toBe(1);
-    expect(stopped.result["error"]).toMatchObject({ code: "BATCH_INCOMPLETE", details: { failed: [{ job: 2, code: "SCENARIO_NOT_FOUND" }] } });
+    expect(stopped.result["error"]).toMatchObject({
+      code: "BATCH_INCOMPLETE",
+      details: { failed: [{ job: 2, code: "SCENARIO_NOT_FOUND" }] },
+    });
     expect(stopped.result["data"]["jobs"].map((job: { status: string }) => job.status)).toEqual(["succeeded", "failed", "skipped"]);
 
     const kept = await runCli(harness, ["batch", file, "-kg"]);
