@@ -1,3 +1,4 @@
+class_name CappyOperation
 extends RefCounted
 
 ## One authored scenario, freeform recording or replay. The operation owns
@@ -10,7 +11,7 @@ signal stop_requested
 ## Adapter transport only. The typed protocol message is ready to send.
 signal message_ready(message: Dictionary)
 ## Adapter lifetime only. The active operation can be released.
-signal finished(operation: RefCounted)
+signal finished(operation: CappyOperation)
 
 enum OperationState { PREPARING, READY, RUNNING }
 
@@ -22,9 +23,9 @@ var id: String
 var kind: String
 var scenario_id: String = ""
 ## Validated scenario parameters with defaults applied.
-var parameters: Dictionary = {}
+var parameters: Dictionary[String, Variant] = {}
 ## Capture preset options such as timeScale and camera, applied by the game.
-var presentation: Dictionary = {}
+var presentation: Dictionary[String, Variant] = {}
 ## The game-owned payload recorded earlier, byte for byte.
 var replay_payload: PackedByteArray = PackedByteArray()
 var replay_format: String = ""
@@ -111,6 +112,8 @@ func elapsed_msec() -> float:
 
 
 ## Finish successfully. A freeform recording passes its replay payload here.
+## result is any JSON object, so it takes a plain Dictionary: Godot would reject a typed one
+## before this runs, and Cappy would wait on an operation that never ends.
 func complete(
 	result: Dictionary = {},
 	replay: PackedByteArray = PackedByteArray(),
@@ -143,15 +146,19 @@ func fail(code: String, message: String) -> void:
 ## Adapter commands below. These are not game-facing callbacks.
 func configure_scenario(
 	scenario: String,
-	values: Dictionary,
-	view: Dictionary,
+	values: Dictionary[String, Variant],
+	view: Dictionary[String, Variant],
 ) -> void:
 	scenario_id = scenario
 	parameters = values
 	presentation = view
 
 
-func configure_replay(payload: PackedByteArray, format: String, view: Dictionary) -> void:
+func configure_replay(
+	payload: PackedByteArray,
+	format: String,
+	view: Dictionary[String, Variant],
+) -> void:
 	replay_payload = payload
 	replay_format = format
 	presentation = view
