@@ -1,0 +1,4 @@
+{"at":"2026-12-22T23:57:17.962Z","correlationId":"op_705e0310-9c08-46b3-9065-de8d592e2b55","event":"command.started","details":{"command":"record","capture":false}}
+{"at":"2026-12-22T23:57:18.019Z","correlationId":"op_705e0310-9c08-46b3-9065-de8d592e2b55","event":"session.started","details":{"session":"ses_93c0970c-2256-4ea5-9e77-fcfb051affb2"}}
+{"at":"2026-12-22T23:57:18.340Z","correlationId":"op_705e0310-9c08-46b3-9065-de8d592e2b55","event":"session.completed","details":{"session":"ses_93c0970c-2256-4ea5-9e77-fcfb051affb2","replay":"sessions/ses_93c0970c-2256-4ea5-9e77-fcfb051affb2/replay.bin"}}
+{"at":"2026-12-22T23:57:18.350Z","correlationId":"op_705e0310-9c08-46b3-9065-de8d592e2b55","event":"command.finished","details":{}}

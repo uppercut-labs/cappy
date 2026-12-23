@@ -1,0 +1,198 @@
+{
+  "manifestVersion": 1,
+  "status": "succeeded",
+  "identity": {
+    "captureId": "cap_4e5a68fe-931b-493f-a543-ae168740c165",
+    "sessionId": "ses_02bc9061-a8e5-480a-8910-f9d95d225b43",
+    "take": 1,
+    "project": {
+      "id": "old-sessions",
+      "name": "Old Sessions"
+    },
+    "source": {
+      "kind": "scenario",
+      "scenarioId": "boss_intro",
+      "parameters": {
+        "difficulty": 2
+      }
+    },
+    "correlationId": "op_c37f080c-93d0-45b2-87a6-c6c08029194b"
+  },
+  "build": {
+    "cappyVersion": "1.3.1",
+    "adapter": {
+      "name": "cappy-adapter-simulator",
+      "version": "0.1.0"
+    },
+    "gameBuild": "simulator-build-1",
+    "protocolVersion": "1",
+    "capabilities": [
+      "deterministic_replay",
+      "freeform_recording",
+      "replay",
+      "scenarios"
+    ]
+  },
+  "timing": {
+    "startedAt": "2026-12-23T00:50:22.194Z",
+    "endedAt": "2026-12-23T00:50:22.578Z",
+    "sync": {
+      "reference": "obs_recording_confirmed",
+      "adapterOffsetMs": 0.42,
+      "uncertaintyMs": 1
+    },
+    "timeline": [
+      {
+        "id": "evt_893d1c1a-604a-4a1a-bf33-d76cb61ef09f",
+        "source": "cappy",
+        "seq": 0,
+        "t": 0,
+        "type": "RECORDING_STARTED",
+        "correlationId": "op_c37f080c-93d0-45b2-87a6-c6c08029194b"
+      },
+      {
+        "id": "evt_feb88b71-0aef-4415-89f9-7b8ffd588af9",
+        "source": "cappy",
+        "seq": 1,
+        "t": 0.42,
+        "type": "SCENARIO_STARTED",
+        "correlationId": "op_c37f080c-93d0-45b2-87a6-c6c08029194b"
+      },
+      {
+        "id": "evt_f55e48eb-dbde-4046-ad2c-8aecda1b194d",
+        "source": "adapter",
+        "seq": 2,
+        "t": 100.42,
+        "type": "BOSS_APPEAR",
+        "correlationId": "op_c37f080c-93d0-45b2-87a6-c6c08029194b"
+      },
+      {
+        "id": "evt_7604930d-affe-46f5-bcae-6d06668130b6",
+        "source": "adapter",
+        "seq": 3,
+        "t": 350.42,
+        "type": "SPELL_CAST",
+        "payload": {
+          "spell": "fireball"
+        },
+        "correlationId": "op_c37f080c-93d0-45b2-87a6-c6c08029194b"
+      },
+      {
+        "id": "evt_314777c1-37d7-4af0-a40f-493268d523ba",
+        "source": "adapter",
+        "seq": 4,
+        "t": 500.42,
+        "type": "IMPACT",
+        "durationMs": 120,
+        "correlationId": "op_c37f080c-93d0-45b2-87a6-c6c08029194b"
+      },
+      {
+        "id": "evt_a3d45a50-fabb-4c75-aaa3-96aab13566b6",
+        "source": "cappy",
+        "seq": 5,
+        "t": 0.768,
+        "type": "SCENARIO_COMPLETED",
+        "correlationId": "op_c37f080c-93d0-45b2-87a6-c6c08029194b"
+      },
+      {
+        "id": "evt_a342ac6b-b05d-4ce2-bf1d-aac79b003fe0",
+        "source": "cappy",
+        "seq": 6,
+        "t": 22.597,
+        "type": "RECORDING_STOPPED",
+        "correlationId": "op_c37f080c-93d0-45b2-87a6-c6c08029194b"
+      }
+    ]
+  },
+  "tooling": {
+    "obs": {
+      "version": "31.0.0",
+      "obsWebSocketVersion": "5.5.0",
+      "scene": "Capture"
+    },
+    "ffmpeg": {
+      "version": "9.1"
+    },
+    "ffprobe": {
+      "version": "9.1"
+    },
+    "preset": {
+      "name": "default",
+      "fingerprint": "9b66b7e650a62588df40d88ef17dc383d2ba4ec298678f39a12f5f84d6d450b9"
+    }
+  },
+  "artifacts": [
+    {
+      "role": "master",
+      "path": "captures/cap_4e5a68fe-931b-493f-a543-ae168740c165/master.mkv",
+      "ownership": "managed",
+      "mediaType": "video/x-matroska",
+      "bytes": 15198,
+      "sha256": "7ba3f5a47ceff6f8ea194fafaecf06ce9daeeb31dac4d1fce38f5df6bb1ee67f",
+      "source": {
+        "tool": "obs",
+        "version": "31.0.0"
+      },
+      "durationMs": 1006,
+      "width": 64,
+      "height": 64
+    }
+  ],
+  "videoCheck": {
+    "black": {
+      "verdict": "passed",
+      "blackMs": 0,
+      "durationMs": 1000
+    },
+    "frozen": {
+      "verdict": "passed",
+      "longestMs": 200,
+      "maxMs": 5000
+    },
+    "sound": {
+      "verdict": "passed",
+      "tracks": 1,
+      "peakDb": -18.1,
+      "meanDb": -21.1,
+      "silentAtDb": -70
+    }
+  },
+  "result": {
+    "warnings": [],
+    "checks": [
+      {
+        "name": "obs.recording.started",
+        "passed": true
+      },
+      {
+        "name": "scenario.completed",
+        "passed": true
+      },
+      {
+        "name": "obs.recording.stopped",
+        "passed": true
+      },
+      {
+        "name": "master.file",
+        "passed": true
+      },
+      {
+        "name": "master.probe",
+        "passed": true,
+        "detail": "matroska,webm, h264"
+      },
+      {
+        "name": "video.black",
+        "passed": true
+      },
+      {
+        "name": "video.frozen",
+        "passed": true
+      },
+      {
+        "name": "video.sound",
+        "passed": true
+      }
+    ]
+  }
+}
