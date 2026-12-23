@@ -433,13 +433,18 @@ export class ObsRecorder {
    */
   async abort(timeoutMs: number): Promise<AbandonedRecording> {
     const { requestedAt }: ObsRecorder = this;
+    if (this.portable === undefined) {
+      if (this.owned) {
+        await this.stop(timeoutMs);
+      }
+      // Now, not at `close`: that waits for the game to quit, and Cappy may be ended before a slow one has.
+      await this.putBack();
+      return { kind: "nothing" };
+    }
     if (!this.owned || requestedAt === undefined) {
       return { kind: "nothing" };
     }
     const stopped: Result<string> = await this.stop(timeoutMs);
-    if (this.portable === undefined) {
-      return { kind: "nothing" };
-    }
     // An earlier request to stop may have been met late: OBS then refuses the second one.
     const hasStopped: boolean = stopped.kind === "succeeded" || (await this.waitForActive(false, STATUS_TIMEOUT_MS)).kind === "succeeded";
     if (hasStopped && this.lastOutputPath !== undefined) {
@@ -462,9 +467,14 @@ export class ObsRecorder {
       await this.portable.stop();
       return;
     }
+    await this.putBack();
+    this.client.close();
+  }
+
+  /** Undo what a managed capture changed in the user's own OBS. Does nothing the second time. */
+  private async putBack(): Promise<void> {
     await this.restoreSound();
     await this.restoreScene();
-    this.client.close();
   }
 
   private async windowSource(scene: string, timeoutMs: number): Promise<Result<readonly WindowInput[]>> {
