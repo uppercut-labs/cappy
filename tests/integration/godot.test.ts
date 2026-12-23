@@ -114,7 +114,7 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
     const recorded = await runCli(harness, ["record", "--duration", "1.5"]);
     expect(recorded.code).toBe(0);
     const session = recorded.result["data"]["session"];
-    expect(session).toMatchObject({ status: "completed", replay: { format: "cappy-godot-demo-runner-v1" } });
+    expect(session).toMatchObject({ state: { kind: "completed", replay: { format: "cappy-godot-demo-runner-v1" } } });
     const stored = JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", session.id, "timeline.json"), "utf8")) as {
       type: string;
       t: number;

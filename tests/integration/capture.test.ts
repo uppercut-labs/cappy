@@ -142,7 +142,7 @@ describe("cancellation and crash reconciliation", () => {
     const manifest = await readJson(result["data"]["manifest"]);
     expect(manifest).toMatchObject({ status: "cancelled", result: { error: { code: "OPERATION_CANCELLED" } } });
     const session = await readJson(`sessions/${manifest["identity"]["sessionId"]}/session.json`);
-    expect(session["status"]).toBe("cancelled");
+    expect(session["state"]["kind"]).toBe("cancelled");
   });
 
   it("marks sessions orphaned by a crashed command as failed, never succeeded", async () => {
@@ -150,9 +150,7 @@ describe("cancellation and crash reconciliation", () => {
     const recorded = await runCli(harness, ["record", "--duration", "0.2"]);
     const crashedId = recorded.result["data"]["session"]["id"] as string;
     const sessionPath = `sessions/${crashedId}/session.json`;
-    const crashed = { ...(await readJson(sessionPath)), status: "active", correlationId: "op_crashed" } as Record<string, any>;
-    delete crashed["endedAt"];
-    delete crashed["replay"];
+    const crashed = { ...(await readJson(sessionPath)), state: { kind: "active" }, correlationId: "op_crashed" };
     expect(sessionSchema.safeParse(crashed).success).toBe(true);
     await writeFile(path.join(harness.project, ".cappy", sessionPath), JSON.stringify(crashed));
     // Keep the registry hash in step so the edit looks like Cappy wrote it.
@@ -175,7 +173,7 @@ describe("cancellation and crash reconciliation", () => {
     const { code, result } = await runCli(harness, ["run", "boss_intro"]);
     expect(code).toBe(0);
     expect(result["warnings"]).toEqual([expect.stringContaining(crashedId)]);
-    expect((await readJson(sessionPath))["status"]).toBe("failed");
+    expect((await readJson(sessionPath))["state"]["kind"]).toBe("failed");
   });
 });
 

@@ -65,7 +65,7 @@ try {
   if ($result.kind -ne "failed" -or $result.PSObject.Properties["ok"]) {
     throw "Installed Cappy did not return a failed result of the current shape: $($stdout.Result)"
   }
-  if ($result.error.code -ne "OPERATION_CANCELLED" -or $result.data.session.status -ne "cancelled") {
+  if ($result.error.code -ne "OPERATION_CANCELLED" -or $result.data.session.state.kind -ne "cancelled") {
     throw "Installed Cappy did not persist a cancelled session"
   }
   Start-Sleep -Milliseconds 500

@@ -89,7 +89,7 @@ async function waitForSession(project, timeoutMs) {
         const file = path.join(sessions, entry.name, "session.json");
         try {
           const session = JSON.parse(await readFile(file, "utf8"));
-          if (session.status === "active") return { file, session };
+          if (session.state.kind === "active") return { file, session };
         } catch (cause) {
           if (cause.code !== "ENOENT") throw cause;
         }
@@ -367,7 +367,7 @@ try {
       cancellation.kind === "failed" && cancellation.error.code === "OPERATION_CANCELLED",
       "cancelled fixture session did not report OPERATION_CANCELLED",
     );
-    assert(cancellation.data?.session?.status === "cancelled", "cancelled fixture session was not persisted as cancelled");
+    assert(cancellation.data?.session?.state?.kind === "cancelled", "cancelled fixture session was not persisted as cancelled");
   } else {
     await checked(
       "powershell",

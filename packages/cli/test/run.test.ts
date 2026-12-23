@@ -168,7 +168,7 @@ describe("cappy record --capture", () => {
     const { session, master, replayable } = result["data"];
     expect(replayable).toBe(true);
     expect(master).toMatchObject({ role: "master", path: `sessions/${session.id}/master.mkv`, ownership: "managed", bytes: 2048 });
-    expect(session.replay.path).toBe(`sessions/${session.id}/replay.bin`);
+    expect(session.state.replay.path).toBe(`sessions/${session.id}/replay.bin`);
     expect((await hashFile(path.join(harness.project, ".cappy", master.path))).sha256).toBe(master.sha256);
   });
 

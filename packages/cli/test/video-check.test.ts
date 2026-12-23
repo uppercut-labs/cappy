@@ -90,7 +90,7 @@ describe("finished-video check", () => {
     expect(manifest["result"]["checks"]).toContainEqual(expect.objectContaining({ name: "video.black", passed: false }));
     expect(manifest["artifacts"].map((artifact: { role: string }) => artifact.role)).toEqual(["master"]);
     expect(existsSync(path.join(harness.project, ".cappy", manifest["artifacts"][0]["path"]))).toBe(true);
-    expect((await readJson(`sessions/${manifest["identity"]["sessionId"]}/session.json`))["status"]).toBe("failed");
+    expect((await readJson(`sessions/${manifest["identity"]["sessionId"]}/session.json`))["state"]["kind"]).toBe("failed");
   });
 
   it.each([
@@ -170,7 +170,7 @@ describe("finished-video check", () => {
     const { code, result } = await runCli(harness, ["replay", sessionId]);
     expect(code).toBe(1);
     expect(result).toMatchObject({ kind: "failed", error: { code: "VIDEO_BLACK" }, data: { captured: true, state: "failed" } });
-    expect((await readJson(`sessions/${sessionId}/session.json`))["status"]).toBe("completed");
+    expect((await readJson(`sessions/${sessionId}/session.json`))["state"]["kind"]).toBe("completed");
   });
 
   it("stops compare-builds at the capture that fails, with no comparison", async () => {

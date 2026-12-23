@@ -1,5 +1,5 @@
 import type { ComparisonScores } from "@uppercut-labs/cappy-internal-media";
-import type { Artifact, CappyError, CommandResult, GateName, TimelineDiffEntry } from "@uppercut-labs/cappy-internal-core";
+import type { Artifact, CappyError, CommandResult, GateName, Session, TimelineDiffEntry } from "@uppercut-labs/cappy-internal-core";
 import type { BatchReport } from "./commands/batch.js";
 import type { CleanReport } from "./commands/clean.js";
 import type { CompareBuildsReport } from "./commands/compare-builds.js";
@@ -88,12 +88,13 @@ export function renderRecord(result: CommandResult<RecordReport>): string {
     return "";
   }
   const { session }: RecordReport = report;
-  const lines: string[] = [`Session ${session.id}: ${session.status}, ${report.events} event(s)`];
+  const { state }: Session = session;
+  const lines: string[] = [`Session ${session.id}: ${state.kind}, ${report.events} event(s)`];
   if (report.master !== undefined) {
     lines.push(`Master: ${report.master.path} (${report.master.bytes} bytes, sha256 ${report.master.sha256})`);
   }
-  if (session.replay !== undefined) {
-    lines.push(`Replay payload: ${session.replay.path} (${session.replay.bytes} bytes, sha256 ${session.replay.sha256})`);
+  if (state.kind === "completed" && state.replay !== undefined) {
+    lines.push(`Replay payload: ${state.replay.path} (${state.replay.bytes} bytes, sha256 ${state.replay.sha256})`);
     lines.push(`Replay it with: cappy replay ${session.id} --no-capture`);
   }
   return `${lines.join("\n")}\n`;

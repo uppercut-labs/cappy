@@ -9,6 +9,7 @@ import {
   type ScenarioParameters,
   type Session,
   type TimelineEvent,
+  SESSION_SCHEMA_VERSION,
   cappyError,
   commandFailure,
   commandSuccess,
@@ -43,7 +44,7 @@ export type ScenarioPlaybackReport = {
   readonly captured: false;
   readonly sessionId: string;
   readonly scenario: RanScenario;
-  readonly status: Session["status"];
+  readonly status: SessionEnding;
   readonly events: readonly TimelineEvent[];
   readonly result?: Readonly<Record<string, unknown>>;
   /** The scenario session's timeline, inside the managed workspace. */
@@ -141,16 +142,15 @@ async function planScenario(
 
   const negotiated: NegotiatedAdapter = connection.negotiated;
   const created: Result<Session> = await sessions.save({
-    schemaVersion: 1,
+    schemaVersion: SESSION_SCHEMA_VERSION,
     id: newSessionId(),
     projectId: config.project.id,
-    origin: "scenario",
-    scenario: { id: scenarioId, parameters: parameters.value },
+    origin: { kind: "scenario", id: scenarioId, parameters: parameters.value },
     startedAt: new Date().toISOString(),
+    state: { kind: "active" },
     adapter: negotiated.adapter,
     ...(negotiated.build === undefined ? {} : { gameBuild: negotiated.build }),
     capabilities: [...negotiated.capabilities],
-    status: "active",
     correlationId: context.correlationId,
   });
   if (created.kind === "failed") {
@@ -169,7 +169,7 @@ async function planScenario(
         ...(Object.keys(preset.presentation).length === 0 ? {} : { presentation: preset.presentation }),
       }),
     async finish(status: SessionEnding): Promise<void> {
-      session = { ...session, status, endedAt: new Date().toISOString() };
+      session = { ...session, state: { kind: status, endedAt: new Date().toISOString() } };
       await sessions.save(session);
     },
   });
@@ -227,7 +227,7 @@ async function playScenario(context: CommandContext, scenarioId: string): Promis
   const release: () => Promise<void> = await acquireRunLock(workspace.value, context.correlationId);
   const interrupts: Interrupts = context.listenForInterrupts();
   let events: readonly TimelineEvent[] = [];
-  let status: Session["status"] = "failed";
+  let status: SessionEnding = "failed";
   let timelinePath: string | undefined;
   /** Store the timeline and the session's end, and report the run. */
   const finish = async (

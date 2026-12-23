@@ -7,6 +7,7 @@ import {
   type ReplayEnvelope,
   type Result,
   type Session,
+  SESSION_SCHEMA_VERSION,
   cappyError,
   commandFailure,
   commandSuccess,
@@ -19,7 +20,6 @@ import {
 import type { ObsRecorder, RecordingStarted } from "@uppercut-labs/cappy-internal-obs";
 import type { AdapterOperation, NegotiatedAdapter, OperationOutcome, ReplayHandoff } from "@uppercut-labs/cappy-internal-protocol";
 import { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
-import type { SessionEnding } from "../capture-job.js";
 import { type PreparedRecorder, type SelectedPreset, collectMaster, isPictureError, prepareRecorder, selectPreset } from "../capture.js";
 import { type CommandContext, type CommandFlags, type Interrupts, textFlag } from "../context.js";
 import { CommandLog, acquireRunLock, liveCorrelationIds } from "../log.js";
@@ -46,6 +46,9 @@ function parseDuration(value: CommandFlags[string]): Result<number | undefined> 
   }
   return ok(Math.round(seconds * 1000));
 }
+
+/** How a recording ended. Only a completed one can hold a replay. */
+type RecordOutcome = { readonly kind: "completed"; readonly replay?: ReplayEnvelope } | { readonly kind: "failed" | "cancelled" };
 
 type StopRequested = { readonly kind: "stop" };
 type CancelRequested = { readonly kind: "cancel" };
@@ -213,15 +216,15 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
 
     const negotiated: NegotiatedAdapter = connection.negotiated;
     let session: Session = {
-      schemaVersion: 1,
+      schemaVersion: SESSION_SCHEMA_VERSION,
       id: newSessionId(),
       projectId: config.project.id,
-      origin: "freeform",
+      origin: { kind: "freeform" },
       startedAt: new Date().toISOString(),
+      state: { kind: "active" },
       adapter: negotiated.adapter,
       ...(negotiated.build === undefined ? {} : { gameBuild: negotiated.build }),
       capabilities: [...negotiated.capabilities],
-      status: "active",
       correlationId: context.correlationId,
     };
     const created: Result<Session> = await store.save(session);
@@ -230,19 +233,19 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
     }
     log.record("session.started", { session: session.id });
 
-    const finish = async (status: SessionEnding, operation?: AdapterOperation, extra: Partial<Session> = {}): Promise<Session> => {
+    const finish = async (outcome: RecordOutcome, operation?: AdapterOperation): Promise<Session> => {
       if (operation !== undefined && operation.events.length > 0) {
         await store.saveTimeline(session.id, operation.events);
       }
-      session = { ...session, ...extra, status, endedAt: new Date().toISOString() };
+      session = { ...session, state: { ...outcome, endedAt: new Date().toISOString() } };
       await store.save(session);
       return session;
     };
     const fail = async (error: CappyError, operation?: AdapterOperation, kept?: Artifact): Promise<CommandResult<RecordReport>> => {
       await recorder?.abort(config.timeouts.obsMs);
       warnings.push(...(recorder?.takeWarnings() ?? []));
-      const status: SessionEnding = error.code === "OPERATION_CANCELLED" ? "cancelled" : "failed";
-      const saved: Session = await finish(status, operation);
+      const status: "failed" | "cancelled" = error.code === "OPERATION_CANCELLED" ? "cancelled" : "failed";
+      const saved: Session = await finish({ kind: status }, operation);
       log.record(`session.${status}`, { session: saved.id, code: error.code });
       return commandFailure("record", error, {
         ...options,
@@ -318,7 +321,7 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
           operation,
         );
       }
-      const saved: Session = await finish("completed", operation);
+      const saved: Session = await finish({ kind: "completed" }, operation);
       return commandSuccess(
         "record",
         { session: saved, replayable: false, events: operation.events.length, log: log.path, ...withMaster },
@@ -329,7 +332,7 @@ export async function record(context: CommandContext): Promise<CommandResult<Rec
     if (stored.kind === "failed") {
       return await fail(stored.error, operation);
     }
-    const saved: Session = await finish("completed", operation, { replay: stored.value });
+    const saved: Session = await finish({ kind: "completed", replay: stored.value }, operation);
     log.record("session.completed", { session: saved.id, replay: stored.value.path });
     return commandSuccess(
       "record",
