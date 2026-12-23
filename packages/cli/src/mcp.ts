@@ -13,6 +13,7 @@ import {
   commandSuccess,
   newCorrelationId,
   serializeCommandResult,
+  errorCode,
 } from "@uppercut-labs/cappy-internal-core";
 import { type ManagedFile, ManagedWorkspace, resolveWorkspaceRoot } from "@uppercut-labs/cappy-internal-workspace";
 import { z } from "zod";
@@ -30,7 +31,7 @@ import type { AddonReport } from "./addon.js";
 import { type CommandContext, type CommandFlags, type Interrupts, noInterrupts } from "./context.js";
 import { type WorkspaceItem, readInventory } from "./inventory.js";
 import { loadProjectConfig } from "./project.js";
-import { errorCode, thrownMessage } from "./thrown.js";
+import { thrownMessage } from "./thrown.js";
 
 export type LocalMcpOptions = {
   readonly projectDir: string;

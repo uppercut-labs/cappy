@@ -16,13 +16,13 @@ import {
   ok,
   timelineEventSchema,
   timelineExportSchema,
+  assertNever,
+  errorCode,
 } from "@uppercut-labs/cappy-internal-core";
 import { type ManagedFile, ManagedWorkspace, resolveWorkspaceRoot } from "@uppercut-labs/cappy-internal-workspace";
 import { z } from "zod";
-import { assertNever } from "../assert-never.js";
 import { type CommandContext, type CommandFlags, textFlag } from "../context.js";
 import { loadProjectConfig } from "../project.js";
-import { errorCode } from "../thrown.js";
 
 const COMMAND = "timeline" as const;
 type Format = "json" | "csv" | "vtt";

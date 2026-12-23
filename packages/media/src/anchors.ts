@@ -1,6 +1,5 @@
-import { type TimelineEvent, timelineEventSchema } from "@uppercut-labs/cappy-internal-core";
+import { type TimelineEvent, timelineEventSchema, isRecord } from "@uppercut-labs/cappy-internal-core";
 import { z } from "zod";
-import { isRecord } from "./guards.js";
 
 const scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 type Scalar = z.output<typeof scalar>;

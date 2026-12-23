@@ -1,8 +1,8 @@
+import { errorCode } from "@uppercut-labs/cappy-internal-core";
 import type { Stats } from "node:fs";
 import { lstat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import { errorCode } from "./error-code.js";
 
 /** Semantic storage areas inside a managed root (SPEC section 7). */
 export const STORAGE_AREAS = ["sessions", "captures", "comparisons", "cache", "logs"] as const;

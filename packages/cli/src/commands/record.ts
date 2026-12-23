@@ -14,11 +14,11 @@ import {
   missingCapabilities,
   ok,
   recorderOf,
+  assertNever,
 } from "@uppercut-labs/cappy-internal-core";
 import type { ObsRecorder, RecordingStarted } from "@uppercut-labs/cappy-internal-obs";
 import type { AdapterOperation, NegotiatedAdapter, OperationOutcome, ReplayHandoff } from "@uppercut-labs/cappy-internal-protocol";
 import { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
-import { assertNever } from "../assert-never.js";
 import type { SessionEnding } from "../capture-job.js";
 import { type PreparedRecorder, type SelectedPreset, collectMaster, isPictureError, prepareRecorder, selectPreset } from "../capture.js";
 import { type CommandContext, type CommandFlags, type Interrupts, textFlag } from "../context.js";

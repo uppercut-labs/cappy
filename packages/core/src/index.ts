@@ -7,3 +7,6 @@ export * from "./process.js";
 export * from "./result.js";
 export * from "./schemas.js";
 export * from "./timeline.js";
+export * from "./assert-never.js";
+export * from "./error-code.js";
+export * from "./is-record.js";

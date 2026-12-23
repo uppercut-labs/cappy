@@ -10,12 +10,12 @@ import {
   canTransition,
   ok,
   recorderOf,
+  assertNever,
 } from "@uppercut-labs/cappy-internal-core";
 import { type ToolInfo, isVideoCheckOn, locateTool, validateDerivatives } from "@uppercut-labs/cappy-internal-media";
 import type { ObsRecorder } from "@uppercut-labs/cappy-internal-obs";
 import { type HelperCommand, prepareWindowHelper } from "@uppercut-labs/cappy-internal-window";
 import { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
-import { assertNever } from "./assert-never.js";
 import { type PreparedRecorder, type SelectedPreset, prepareRecorder, selectPreset } from "./capture.js";
 import { type CommandContext, textFlag } from "./context.js";
 import { CommandLog, acquireRunLock, liveCorrelationIds } from "./log.js";

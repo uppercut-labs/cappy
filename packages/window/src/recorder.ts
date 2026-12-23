@@ -1,8 +1,7 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { performance } from "node:perf_hooks";
 import { type Interface, createInterface } from "node:readline";
-import { type CappyError, type Result, err, ok } from "@uppercut-labs/cappy-internal-core";
-import { assertNever } from "./assert-never.js";
+import { type CappyError, type Result, err, ok, assertNever } from "@uppercut-labs/cappy-internal-core";
 import { type HelperCommand, screenRecordingDenied, windowError } from "./helper.js";
 import {
   type ClockMessage,

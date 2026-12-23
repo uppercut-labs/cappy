@@ -12,10 +12,10 @@ import {
   commandSuccess,
   err,
   ok,
+  assertNever,
 } from "@uppercut-labs/cappy-internal-core";
 import type { AdapterConnection, AdapterOperation, OperationOutcome } from "@uppercut-labs/cappy-internal-protocol";
 import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
-import { assertNever } from "./assert-never.js";
 import { checkFinishedVideo, produceDerivatives } from "./capture-outputs.js";
 import type { CaptureRecording, CompletedOperation, RecordedMaster, RecordingFailed } from "./capture-recording.js";
 import {
