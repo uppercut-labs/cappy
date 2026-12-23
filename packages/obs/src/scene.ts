@@ -78,6 +78,7 @@ const sceneItemListSchema = z.object({ sceneItems: z.array(sceneItemSchema) });
 const videoSchema = z.object({ baseWidth: z.number().positive(), baseHeight: z.number().positive() });
 const mutedSchema = z.object({ inputMuted: z.boolean() });
 type SceneItem = z.output<typeof sceneItemSchema>;
+type ListedInput = z.output<typeof inputListSchema>["inputs"][number];
 
 function sceneError(message: string, details: Record<string, unknown>): CappyError {
   return cappyError("OBS_SCENE_MISSING", message, OPERATION, { details, retryable: false });
@@ -124,7 +125,7 @@ async function updateSettings(
   current: Readonly<Record<string, unknown>>,
 ): Promise<Result<void>> {
   const changed: readonly (readonly [string, unknown])[] = Object.entries(input.settings).filter(
-    ([key, value]): boolean => current[key] !== value,
+    ([key, value]: [string, unknown]): boolean => current[key] !== value,
   );
   if (changed.length === 0) {
     return ok(undefined);
@@ -236,7 +237,7 @@ async function ensureInput(
     if (!listed.ok) {
       return listed;
     }
-    const existing = listed.value.inputs.find((entry): boolean => entry.inputName === input.name);
+    const existing: ListedInput | undefined = listed.value.inputs.find((entry: ListedInput): boolean => entry.inputName === input.name);
     if (existing !== undefined && existing.unversionedInputKind !== input.kind) {
       return err(
         sceneError(
@@ -266,7 +267,7 @@ async function ensureInput(
     if (!hasObsCode(ensured.error, REMOVAL_IN_PROGRESS) || Date.now() + RETRY_MS > deadline) {
       return ensured;
     }
-    await new Promise<void>((resolve) => setTimeout(resolve, RETRY_MS));
+    await new Promise<void>((resolve: () => void): NodeJS.Timeout => setTimeout(resolve, RETRY_MS));
   }
 }
 
@@ -295,7 +296,7 @@ async function fitToCanvas(request: ObsRequester, scene: string, source: string)
     boundsWidth: video.value.baseWidth,
     boundsHeight: video.value.baseHeight,
   };
-  if (Object.entries(fitted).every(([key, value]): boolean => current[key] === value)) {
+  if (Object.entries(fitted).every(([key, value]: [string, unknown]): boolean => current[key] === value)) {
     return ok(undefined);
   }
   const placed = await request(
@@ -322,7 +323,7 @@ export type ManagedSceneOptions = {
  * window.
  */
 export async function ensureManagedScene(request: ObsRequester, options: ManagedSceneOptions): Promise<Result<readonly WindowInput[]>> {
-  const { scene, target } = options;
+  const { scene, target }: ManagedSceneOptions = options;
   if (!options.sceneExists) {
     const created = await request("CreateScene", { sceneName: scene }, emptySchema);
     if (!created.ok) {
