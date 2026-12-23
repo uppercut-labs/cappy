@@ -62,7 +62,7 @@ if (made && made.derivedFrom === "frames") {
 /**
  * The fake ffmpeg's movie recorder support. Frame hashes are the SHA-256 of
  * each frame file (or of the frames a fake sequence was made from), a frame
- * whose PNG carries the text BLANK reads as a flat grey thumbnail, and an
+ * whose PNG carries the text BLANK reads as a flat grey picture, and an
  * encode from frames records which frame files went in. A frame carrying
  * FAILENCODE makes the encode fail.
  */
