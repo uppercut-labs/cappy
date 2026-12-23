@@ -31,7 +31,7 @@ afterEach(async () => {
 
 async function open(config?: { workspace: { root?: string } }): Promise<ManagedWorkspace> {
   const result = await ManagedWorkspace.open({ projectDir: project, ...(config === undefined ? {} : { config }) });
-  if (!result.ok) {
+  if (result.kind === "failed") {
     throw new Error(result.error.message);
   }
   return result.value;
@@ -62,8 +62,8 @@ describe("workspace root", () => {
     ["a filesystem root", "/"],
   ])("refuses %s as the managed root", async (_label, root) => {
     const result = await ManagedWorkspace.open({ projectDir: project, config: { workspace: { root } } });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
+    expect(result.kind).toBe("failed");
+    if (result.kind === "succeeded") return;
     expect(result.error).toMatchObject({ code: "WORKSPACE_PATH_REJECTED", details: { reason: "unsafe_root" } });
   });
 
@@ -75,8 +75,8 @@ describe("workspace root", () => {
   it("fails clearly when the root is a file", async () => {
     await writeFile(path.join(project, ".cappy"), "not a directory");
     const result = await ManagedWorkspace.open({ projectDir: project });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
+    expect(result.kind).toBe("failed");
+    if (result.kind === "succeeded") return;
     expect(result.error.code).toBe("WORKSPACE_UNAVAILABLE");
   });
 
@@ -84,8 +84,8 @@ describe("workspace root", () => {
     await mkdir(path.join(project, ".cappy"));
     await writeFile(path.join(project, ".cappy", REGISTRY_FILENAME), "{ corrupt");
     const result = await ManagedWorkspace.open({ projectDir: project });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
+    expect(result.kind).toBe("failed");
+    if (result.kind === "succeeded") return;
     expect(result.error.code).toBe("WORKSPACE_REGISTRY_INVALID");
   });
 
@@ -102,8 +102,8 @@ describe("managed writes", () => {
   it("writes atomically and records SHA-256 and size", async () => {
     const workspace = await open();
     const result = await workspace.writeManaged("captures/cap_1/manifest.json", '{"ok":true}', { role: "manifest" });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    expect(result.kind).toBe("succeeded");
+    if (result.kind === "failed") return;
     expect(result.value.path).toBe("captures/cap_1/manifest.json");
     expect(await readFile(result.value.hostPath, "utf8")).toBe('{"ok":true}');
     expect(result.value.entry).toMatchObject({ ownership: "managed", bytes: 11, role: "manifest" });
@@ -113,7 +113,7 @@ describe("managed writes", () => {
   it("normalizes Windows-style separators", async () => {
     const workspace = await open();
     const result = await workspace.writeManaged("cache\\thumbs\\a.png", "x");
-    expect(result.ok && result.value.path).toBe("cache/thumbs/a.png");
+    expect(result.kind === "succeeded" && result.value.path).toBe("cache/thumbs/a.png");
   });
 
   it.each([
@@ -127,8 +127,8 @@ describe("managed writes", () => {
   ])("rejects %j (%s)", async (target, reason) => {
     const workspace = await open();
     const result = await workspace.writeManaged(target, "x");
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
+    expect(result.kind).toBe("failed");
+    if (result.kind === "succeeded") return;
     expect(result.error).toMatchObject({ code: "WORKSPACE_PATH_REJECTED", details: { reason } });
     expect(existsSync(path.join(base, "escape.txt"))).toBe(false);
   });
@@ -137,8 +137,8 @@ describe("managed writes", () => {
     const workspace = await open();
     await symlink(outside, path.join(workspace.root, "cache", "linked"), "junction");
     const result = await workspace.writeManaged("cache/linked/owned.txt", "x");
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
+    expect(result.kind).toBe("failed");
+    if (result.kind === "succeeded") return;
     expect(result.error).toMatchObject({ code: "WORKSPACE_PATH_REJECTED", details: { reason: "symlink" } });
     expect(existsSync(path.join(outside, "owned.txt"))).toBe(false);
   });
@@ -147,8 +147,8 @@ describe("managed writes", () => {
     const workspace = await open();
     await workspace.writeManaged("captures/cap_1/master.mkv", "original");
     const second = await workspace.writeManaged("captures/cap_1/master.mkv", "replacement");
-    expect(second.ok).toBe(false);
-    if (second.ok) return;
+    expect(second.kind).toBe("failed");
+    if (second.kind === "succeeded") return;
     expect(second.error.code).toBe("WORKSPACE_TARGET_EXISTS");
     expect(await readFile(path.join(workspace.root, "captures/cap_1/master.mkv"), "utf8")).toBe("original");
   });
@@ -159,7 +159,7 @@ describe("managed writes", () => {
     await writeFile(path.join(workspace.root, "captures", "user.txt"), "user data");
     for (const replace of [false, true]) {
       const result = await workspace.writeManaged("captures/user.txt", "cappy", { replace });
-      expect(result.ok).toBe(false);
+      expect(result.kind).toBe("failed");
     }
     expect(await readFile(path.join(workspace.root, "captures", "user.txt"), "utf8")).toBe("user data");
   });
@@ -168,7 +168,7 @@ describe("managed writes", () => {
     const workspace = await open();
     await workspace.writeManaged("cache/index.json", "v1");
     const replaced = await workspace.writeManaged("cache/index.json", "v2", { replace: true });
-    expect(replaced.ok).toBe(true);
+    expect(replaced.kind).toBe("succeeded");
     expect(await readFile(path.join(workspace.root, "cache/index.json"), "utf8")).toBe("v2");
     expect(workspace.managed("cache/index.json")?.entry.bytes).toBe(2);
   });
@@ -178,7 +178,7 @@ describe("managed writes", () => {
     const produced = path.join(outside, "render.mp4");
     await writeFile(produced, "video bytes");
     const result = await workspace.publishFile(produced, "captures/cap_1/delivery.mp4", { move: true, role: "delivery" });
-    expect(result.ok).toBe(true);
+    expect(result.kind).toBe("succeeded");
     expect(existsSync(produced)).toBe(false);
     expect(await readFile(path.join(workspace.root, "captures/cap_1/delivery.mp4"), "utf8")).toBe("video bytes");
   });
@@ -217,8 +217,8 @@ describe("safe cleanup", () => {
     const external = path.join(outside, "obs-output.mkv");
     await writeFile(imported, "imported");
     await writeFile(external, "external");
-    expect((await workspace.referenceFile(imported, "imported", { hash: true })).ok).toBe(true);
-    expect((await workspace.referenceFile(external, "external")).ok).toBe(true);
+    expect((await workspace.referenceFile(imported, "imported", { hash: true })).kind).toBe("succeeded");
+    expect((await workspace.referenceFile(external, "external")).kind).toBe("succeeded");
     expect(workspace.reference(imported)).toMatchObject({ ownership: "imported", bytes: 8 });
 
     const report = await workspace.remove([imported, external]);
@@ -301,8 +301,8 @@ describe("dry-run cleanup and retired takes", () => {
   it("records retired takes per group, only ever adding them", async () => {
     const workspace = await open();
     expect(await workspace.retiredTakes("scenario:a")).toEqual([]);
-    expect(await workspace.retireTakes("scenario:a", [3, 1])).toEqual({ ok: true, value: [1, 3] });
-    expect(await workspace.retireTakes("scenario:a", [3, 2])).toEqual({ ok: true, value: [1, 2, 3] });
+    expect(await workspace.retireTakes("scenario:a", [3, 1])).toEqual({ kind: "succeeded", value: [1, 3] });
+    expect(await workspace.retireTakes("scenario:a", [3, 2])).toEqual({ kind: "succeeded", value: [1, 2, 3] });
     expect(await (await open()).retiredTakes("scenario:a")).toEqual([1, 2, 3]);
     expect(await workspace.retiredTakes("scenario:b")).toEqual([]);
   });
@@ -348,17 +348,17 @@ describe("dry-run cleanup and retired takes", () => {
     await writeFile(lock, "{}");
     const stale = new Date(Date.now() - 60_000);
     await utimes(lock, stale, stale);
-    expect((await workspace.writeManaged("cache/a.txt", "a")).ok).toBe(true);
+    expect((await workspace.writeManaged("cache/a.txt", "a")).kind).toBe("succeeded");
     expect(existsSync(lock)).toBe(false);
   });
 
   it("opens read-only without creating anything", async () => {
     const missing = await ManagedWorkspace.open({ projectDir: project, readOnly: true });
-    expect(missing.ok).toBe(false);
+    expect(missing.kind).toBe("failed");
     expect(existsSync(path.join(project, ".cappy"))).toBe(false);
     await mkdir(path.join(project, ".cappy"));
     const opened = await ManagedWorkspace.open({ projectDir: project, readOnly: true });
-    expect(opened.ok).toBe(true);
+    expect(opened.kind).toBe("succeeded");
     expect(await readdir(path.join(project, ".cappy"))).toEqual([]);
   });
 

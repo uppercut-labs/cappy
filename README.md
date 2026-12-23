@@ -17,6 +17,7 @@ Maintained and published by Uppercut Labs. Created and maintained by Devin Thoma
 - Living system model: [docs/system-model.dot](docs/system-model.dot)
 - Getting started (new project and Godot demo): [docs/getting-started.md](docs/getting-started.md)
 - CLI reference: [docs/cli.md](docs/cli.md)
+- Upgrading from 1.x: [docs/migrating-to-2.md](docs/migrating-to-2.md)
 - Managed storage and cleanup: [docs/storage.md](docs/storage.md)
 - Capture presets and event anchors: [docs/presets.md](docs/presets.md)
 - Host acceptance status: [docs/acceptance.md](docs/acceptance.md)
@@ -29,6 +30,17 @@ Maintained and published by Uppercut Labs. Created and maintained by Devin Thoma
 ## Status
 
 V1 is implemented. Historical acceptance covers macOS and Windows; Linux acceptance is recorded separately, with real OBS capture on Linux unverified. See [docs/acceptance.md](docs/acceptance.md). The CLI is published on npm as `@uppercut-labs/cappy`.
+
+## Upgrading from 1.x
+
+Cappy 2.0 changes four things that scripts, agents and games may rely on. [Migrating to Cappy 2.0](docs/migrating-to-2.md) has the old and the new form of each:
+
+- Results of `--json` commands and MCP tools say `"kind": "succeeded"` or `"failed"` where they said `"ok"`.
+- Session files name their origin and state. Cappy 2.0 still reads and replays every 1.x session.
+- The finished-video check is on by default, so a capture with a black, frozen or silent master fails unless its preset turns that check off.
+- The Godot addon has typed methods and two global classes, `CappyAdapter` and `CappyOperation`.
+
+The config file and the adapter protocol are the same, so existing adapters keep working.
 
 ## Development
 
@@ -104,7 +116,7 @@ A capture preset lists the derivatives FFmpeg makes from the verified master. Ti
 
 Each successful `cappy run` leaves `captures/<capture-id>/` with the master, its derivatives, and `manifest.json`, which records identity, take, tool versions, timing, timeline, and the SHA-256 and size of every artifact.
 
-Before a capture succeeds, Cappy checks its master for a black or frozen picture and for missing sound, and records what it measured in the manifest. See [the finished-video check](docs/presets.md#finished-video-check).
+Before a capture succeeds, Cappy checks its master. A black picture, a picture that stands still for more than 5 seconds, or missing sound fails the capture, unless its preset turns that check off. The manifest records what was measured. See [the finished-video check](docs/presets.md#finished-video-check).
 
 On Windows, an OBS preset can name the game's window (`recorder.window`), so Cappy finds it even when it opens late, and fails a capture whose picture stays black. With `recorder.managed` Cappy makes the OBS scene itself, and with `obs.portable` it records with its own separate OBS. See [docs/presets.md](docs/presets.md#obs-default).
 

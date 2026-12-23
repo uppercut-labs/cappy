@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "ses_02bc9061-a8e5-480a-8910-f9d95d225b43",
+  "projectId": "old-sessions",
+  "origin": "scenario",
+  "scenario": {
+    "id": "boss_intro",
+    "parameters": {
+      "difficulty": 2
+    }
+  },
+  "startedAt": "2026-12-23T00:50:22.246Z",
+  "endedAt": "2026-12-23T00:50:22.577Z",
+  "adapter": {
+    "name": "cappy-adapter-simulator",
+    "version": "0.1.0"
+  },
+  "gameBuild": "simulator-build-1",
+  "capabilities": [
+    "deterministic_replay",
+    "freeform_recording",
+    "replay",
+    "scenarios"
+  ],
+  "status": "completed",
+  "correlationId": "op_c37f080c-93d0-45b2-87a6-c6c08029194b"
+}

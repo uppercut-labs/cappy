@@ -1,7 +1,7 @@
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type Harness, configure, createHarness, disposeHarness, runCli, simulatorBin } from "./support.js";
+import { type Harness, cancelWhen, configure, createHarness, disposeHarness, runCli, simulatorBin } from "./support.js";
 
 let harness: Harness;
 
@@ -134,6 +134,19 @@ describe("cappy compare-builds", () => {
     expect(result["data"]["b"]).toBeUndefined();
     expect(result["data"]["comparison"]).toBeUndefined();
     expect(await captures()).toEqual([]);
+  });
+
+  it("compares nothing when it is cancelled while the last capture finishes", async () => {
+    const { code, result } = await runCli(harness, ["compare-builds", "boss_intro", "v1", "v2"], {
+      interrupts: cancelWhen((): boolean => harness.obs.outputs.length === 2),
+    });
+    expect(code).toBe(130);
+    expect(result).toMatchObject({
+      kind: "failed",
+      error: { code: "OPERATION_CANCELLED" },
+      data: { builds: { a: "v1", b: "v2" }, a: { state: "succeeded" }, b: { state: "succeeded" } },
+    });
+    expect(result["data"]["comparison"]).toBeUndefined();
   });
 
   it("rejects bad arguments before anything launches", async () => {

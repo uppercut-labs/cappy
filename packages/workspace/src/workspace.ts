@@ -286,7 +286,7 @@ export class ManagedWorkspace {
 
   managed(relativePath: string): ManagedFile | undefined {
     const resolved: Result<ManagedTarget> = this.resolve(relativePath);
-    if (!resolved.ok) {
+    if (resolved.kind === "failed") {
       return undefined;
     }
     const entry: ManagedEntry | undefined = this.registry.managed[resolved.value.path];

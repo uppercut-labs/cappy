@@ -23,6 +23,6 @@
     "@uppercut-labs/cappy-internal-protocol": "0.1.0",
     "@uppercut-labs/cappy-internal-window": "0.1.0",
     "@uppercut-labs/cappy-internal-workspace": "0.1.0",
-    "zod": "^4.6.5"
+    "zod": "^4.6.7"
   }
 }

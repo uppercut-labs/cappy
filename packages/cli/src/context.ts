@@ -9,6 +9,11 @@ export interface Interrupts {
   dispose(): void;
 }
 
+export type ListenOptions = {
+  /** Whether Enter requests a stop; true unless a command has nothing to stop, and then its input is left alone. */
+  readonly stopOnEnter?: boolean;
+};
+
 export type CommandFlags = Readonly<Record<string, string | boolean | readonly string[] | undefined>>;
 
 /** What every command receives from the CLI shell. */
@@ -21,14 +26,14 @@ export type CommandContext = {
   /** Command arguments after the command name. */
   readonly positionals: readonly string[];
   readonly flags: CommandFlags;
-  /** MCP request cancellation, including transport disconnect and server shutdown. */
+  /** Aborts when the command is cancelled: by Ctrl+C or SIGTERM once it is `interruptible`, and by the MCP client. */
   readonly signal?: AbortSignal;
   /** Replaces the shipped window recorder program, for tests. */
   readonly windowHelper?: HelperCommand;
   /** Human progress messages; silent in JSON mode. */
   progress(text: string): void;
   /** Start listening for stop/cancel requests. */
-  listenForInterrupts(): Interrupts;
+  listenForInterrupts(options?: ListenOptions): Interrupts;
 };
 
 /** The value of a flag that takes one, such as `--preset`; undefined when it was not given. */
@@ -43,7 +48,7 @@ export interface CliIO {
   readonly env: NodeJS.ProcessEnv;
   write(text: string): void;
   writeError(text: string): void;
-  listenForInterrupts?(): Interrupts;
+  listenForInterrupts?(options?: ListenOptions): Interrupts;
   readonly windowHelper?: HelperCommand;
 }
 

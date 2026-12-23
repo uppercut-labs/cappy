@@ -36,11 +36,11 @@ export async function startWindowRecording(
   options: StartOptions,
 ): Promise<Result<WindowRecorder>> {
   const scratch: Result<string> = await workspace.ensureDirectory(`${directory}/${WINDOW_SCRATCH}`);
-  if (!scratch.ok) {
+  if (scratch.kind === "failed") {
     return scratch;
   }
   const own: Result<HelperCommand> = await ownCopy(helper, scratch.value);
-  if (!own.ok) {
+  if (own.kind === "failed") {
     return own;
   }
   return WindowRecorder.start(own.value, {
@@ -65,14 +65,14 @@ export async function collectWindowMaster(
   directory: string,
 ): Promise<Result<Artifact>> {
   const stopped: Result<string> = await recorder.stop();
-  if (!stopped.ok) {
+  if (stopped.kind === "failed") {
     return stopped;
   }
   const published: Result<ManagedFile> = await workspace.publishFile(stopped.value, `${directory}/master.mp4`, {
     move: true,
     role: "master",
   });
-  if (!published.ok) {
+  if (published.kind === "failed") {
     return published;
   }
   return ok({

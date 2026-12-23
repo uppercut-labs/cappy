@@ -12,7 +12,6 @@ import {
   manifestSchema,
   missingCapabilities,
   scenarioSchema,
-  sessionSchema,
   timelineEventSchema,
 } from "@uppercut-labs/cappy-internal-core";
 
@@ -46,39 +45,6 @@ describe("scenario", () => {
     });
     expect(scenario.parameters["difficulty"]?.required).toBe(false);
     expect(scenarioSchema.safeParse({ id: "x", name: "X", parameters: { p: { type: "vector" } } }).success).toBe(false);
-  });
-});
-
-describe("session", () => {
-  const base = {
-    schemaVersion: 1,
-    id: "ses_1",
-    projectId: "demo",
-    startedAt: now,
-    adapter: { name: "simulator", version: "0.1.0" },
-    capabilities: ["freeform_recording", "replay"],
-    status: "active",
-    correlationId: "op_1",
-  };
-
-  it("accepts a freeform session with an opaque replay envelope", () => {
-    const session = sessionSchema.parse({
-      ...base,
-      origin: "freeform",
-      status: "completed",
-      endedAt: now,
-      replay: { path: "sessions/ses_1/replay.bin", bytes: 12, sha256: sha, format: "sim-inputs-v1" },
-    });
-    expect(session.replay?.requiredCapabilities).toEqual([]);
-  });
-
-  it("requires scenario identity for scenario sessions", () => {
-    expect(sessionSchema.safeParse({ ...base, origin: "scenario" }).success).toBe(false);
-    expect(sessionSchema.safeParse({ ...base, origin: "scenario", scenario: { id: "boss_intro" } }).success).toBe(true);
-  });
-
-  it("requires finished sessions to record their end", () => {
-    expect(sessionSchema.safeParse({ ...base, origin: "freeform", status: "cancelled" }).success).toBe(false);
   });
 });
 

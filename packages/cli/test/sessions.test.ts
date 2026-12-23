@@ -5,9 +5,10 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Interrupts, main } from "@uppercut-labs/cappy-internal-cli";
 import { sessionSchema } from "@uppercut-labs/cappy-internal-core";
+import { parseEnvelope } from "./support.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const simulatorBin = path.join(repoRoot, "fixtures/adapter-simulator/dist/bin.js");
@@ -66,11 +67,23 @@ async function cli(
     },
     ...(options.interrupts === undefined ? {} : { listenForInterrupts: options.interrupts }),
   });
-  return { code, result: JSON.parse(stdout) as Record<string, any>, stderr };
+  return { code, result: parseEnvelope(stdout), stderr };
 }
 
 async function sessionFile(id: string): Promise<Record<string, any>> {
   return JSON.parse(await readFile(path.join(project, ".cappy/sessions", id, "session.json"), "utf8")) as Record<string, any>;
+}
+
+/** Wait until `record` has saved its session, which it does as soon as the game is connected. */
+async function sessionSaved(): Promise<void> {
+  const folder: string = path.join(project, ".cappy/sessions");
+  await vi.waitFor(
+    async (): Promise<void> => {
+      const [id]: string[] = await readdir(folder);
+      expect(existsSync(path.join(folder, String(id), "session.json"))).toBe(true);
+    },
+    { timeout: 30_000, interval: 25 },
+  );
 }
 
 async function recordSession(sim: Record<string, unknown> = {}): Promise<string> {
@@ -89,23 +102,28 @@ describe("cappy record", () => {
     expect(replayable).toBe(true);
     expect(events).toBe(3);
     expect(session).toMatchObject({
-      origin: "freeform",
-      status: "completed",
+      schemaVersion: 2,
+      origin: { kind: "freeform" },
+      state: {
+        kind: "completed",
+        endedAt: expect.any(String),
+        replay: {
+          path: `sessions/${session.id}/replay.bin`,
+          format: "cappy-sim-replay-v1",
+          requiredCapabilities: ["deterministic_replay", "replay"],
+        },
+      },
       projectId: "sim",
       adapter: { name: "cappy-adapter-simulator" },
-      replay: {
-        path: `sessions/${session.id}/replay.bin`,
-        format: "cappy-sim-replay-v1",
-        requiredCapabilities: ["deterministic_replay", "replay"],
-      },
     });
 
     const stored = await sessionFile(session.id);
+    expect(stored).toEqual(session);
     expect(sessionSchema.safeParse(stored).success).toBe(true);
-    expect(stored["endedAt"]).toEqual(expect.any(String));
-    const payload = await readFile(path.join(project, ".cappy", session.replay.path));
-    expect(sha256(payload)).toBe(session.replay.sha256);
-    expect(payload.byteLength).toBe(session.replay.bytes);
+    const { replay } = session.state;
+    const payload = await readFile(path.join(project, ".cappy", replay.path));
+    expect(sha256(payload)).toBe(replay.sha256);
+    expect(payload.byteLength).toBe(replay.bytes);
     const timeline = JSON.parse(await readFile(path.join(project, ".cappy/sessions", session.id, "timeline.json"), "utf8")) as {
       type: string;
     }[];
@@ -114,26 +132,29 @@ describe("cappy record", () => {
 
   it("stops when the developer asks and keeps the recording", async () => {
     const { controls, listen } = controllable();
-    setTimeout(() => controls.stop(), 300);
-    const recorded = await cli(["record"], { interrupts: listen });
+    const running = cli(["record"], { interrupts: listen });
+    await sessionSaved();
+    controls.stop();
+    const recorded = await running;
     expect(recorded.code).toBe(0);
-    expect(recorded.result["data"]).toMatchObject({ replayable: true, session: { status: "completed" } });
+    expect(recorded.result["data"]).toMatchObject({ replayable: true, session: { state: { kind: "completed" } } });
   });
 
   it("records cancellation as cancelled metadata, never success", async () => {
     const { controls, listen } = controllable();
-    setTimeout(() => controls.cancel(), 300);
-    const recorded = await cli(["record"], { interrupts: listen });
+    const running = cli(["record"], { interrupts: listen });
+    await sessionSaved();
+    controls.cancel();
+    const recorded = await running;
     expect(recorded.code).toBe(130);
     expect(recorded.result).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "OPERATION_CANCELLED" },
-      data: { session: { status: "cancelled" } },
+      data: { session: { state: { kind: "cancelled" } } },
     });
     const id = recorded.result["data"]["session"]["id"] as string;
     const stored = await sessionFile(id);
-    expect(stored["status"]).toBe("cancelled");
-    expect(stored["replay"]).toBeUndefined();
+    expect(stored["state"]).toEqual({ kind: "cancelled", endedAt: expect.any(String) });
     expect(existsSync(path.join(project, ".cappy/sessions", id, "replay.bin"))).toBe(false);
 
     const replayed = await cli(["replay", id, "--no-capture"]);
@@ -143,19 +164,19 @@ describe("cappy record", () => {
   it("fails when an adapter that advertises replay returns no payload", async () => {
     const recorded = await cli(["record", "--duration", "0.2"], { sim: { omitReplay: true } });
     expect(recorded.code).toBe(1);
-    expect(recorded.result).toMatchObject({ error: { code: "REPLAY_PAYLOAD_MISSING" }, data: { session: { status: "failed" } } });
+    expect(recorded.result).toMatchObject({ error: { code: "REPLAY_PAYLOAD_MISSING" }, data: { session: { state: { kind: "failed" } } } });
   });
 
   it("completes a non-replayable session with a warning when the adapter lacks replay", async () => {
     const recorded = await cli(["record", "--duration", "0.2"], { sim: { capabilities: ["freeform_recording"], omitReplay: true } });
     expect(recorded.code).toBe(0);
-    expect(recorded.result["data"]).toMatchObject({ replayable: false, session: { status: "completed" } });
+    expect(recorded.result["data"]).toMatchObject({ replayable: false, session: { state: { kind: "completed" } } });
     expect(recorded.result["warnings"]).toEqual([expect.stringContaining("cannot be replayed")]);
   });
 
   it("refuses to record when the adapter lacks freeform recording", async () => {
     const recorded = await cli(["record", "--duration", "0.2"], { sim: { capabilities: ["scenarios"] } });
-    expect(recorded.result).toMatchObject({ ok: false, error: { code: "CAPABILITY_MISSING" } });
+    expect(recorded.result).toMatchObject({ kind: "failed", error: { code: "CAPABILITY_MISSING" } });
     expect(existsSync(path.join(project, ".cappy/sessions")) ? await readdir(path.join(project, ".cappy/sessions")) : []).toEqual([]);
   });
 
@@ -257,6 +278,36 @@ describe("replay compatibility", () => {
     expect(existsSync(marker)).toBe(false);
   });
 
+  it("refuses a session that a newer Cappy wrote, and says so", async () => {
+    const id = await recordSession();
+    const file = path.join(project, ".cappy/sessions", id, "session.json");
+    const newer = JSON.stringify({ ...(await sessionFile(id)), schemaVersion: 3, state: { kind: "active" } });
+    await writeFile(file, newer);
+    const replayed = await cli(["replay", id, "--no-capture"]);
+    expect(replayed.code).toBe(1);
+    expect(replayed.result["error"]).toMatchObject({
+      code: "SESSION_INVALID",
+      message: expect.stringContaining("written by a newer version of Cappy"),
+      details: { schemaVersion: 3 },
+    });
+
+    // The next command that looks for interrupted sessions leaves it alone.
+    const recorded = await cli(["record", "--duration", "0.2"]);
+    expect(recorded.result["warnings"]).toEqual([]);
+    expect(await readFile(file, "utf8")).toBe(newer);
+  });
+
+  it("reports a damaged session as invalid", async () => {
+    const id = await recordSession();
+    const file = path.join(project, ".cappy/sessions", id, "session.json");
+    const { state: _state, ...rest } = await sessionFile(id);
+    await writeFile(file, JSON.stringify(rest));
+    expect((await cli(["replay", id, "--no-capture"])).result["error"]).toMatchObject({
+      code: "SESSION_INVALID",
+      message: `session ${id} metadata is invalid`,
+    });
+  });
+
   it("reports unknown or malformed session IDs as usage errors", async () => {
     for (const id of ["ses_00000000-0000-0000-0000-000000000000", "../../etc/passwd"]) {
       const replayed = await cli(["replay", id, "--no-capture"]);
@@ -285,8 +336,12 @@ describe("interactive binary", () => {
     child.kill("SIGINT");
     const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
     expect(code).toBe(130);
-    const result = JSON.parse(stdout) as Record<string, any>;
-    expect(result).toMatchObject({ ok: false, error: { code: "OPERATION_CANCELLED" }, data: { session: { status: "cancelled" } } });
+    const result = parseEnvelope(stdout);
+    expect(result).toMatchObject({
+      kind: "failed",
+      error: { code: "OPERATION_CANCELLED" },
+      data: { session: { state: { kind: "cancelled" } } },
+    });
   });
 
   it.skipIf(process.platform === "win32")("stops when Enter is pressed", async () => {
@@ -307,6 +362,9 @@ describe("interactive binary", () => {
     child.stdin.write("\n");
     const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
     expect(code).toBe(0);
-    expect(JSON.parse(stdout)).toMatchObject({ ok: true, data: { replayable: true, session: { status: "completed" } } });
+    expect(parseEnvelope(stdout)).toMatchObject({
+      kind: "succeeded",
+      data: { replayable: true, session: { state: { kind: "completed" } } },
+    });
   });
 });

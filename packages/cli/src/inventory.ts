@@ -8,11 +8,11 @@ import { z } from "zod";
 /** The units `cappy clean` selects (SPEC 11.7). */
 export type ItemKind = "capture" | "session" | "comparison" | "log";
 
-type AbsentRecord = { readonly state: "none" };
-type UnreadableRecord = { readonly state: "unreadable" };
+type AbsentRecord = { readonly kind: "none" };
+type UnreadableRecord = { readonly kind: "unreadable" };
 
 type ReadCaptureRecord = {
-  readonly state: "ok";
+  readonly kind: "read";
   readonly status: "succeeded" | "failed" | "cancelled";
   readonly source: CaptureSource;
   readonly take: number;
@@ -21,7 +21,7 @@ type ReadCaptureRecord = {
 };
 
 type ReadSessionRecord = {
-  readonly state: "ok";
+  readonly kind: "read";
   readonly status: "active" | "completed" | "failed" | "cancelled";
   readonly origin: "scenario" | "freeform";
   readonly startedAt: string;
@@ -29,12 +29,12 @@ type ReadSessionRecord = {
 };
 
 type ReadComparisonRecord = {
-  readonly state: "ok";
+  readonly kind: "read";
   readonly status: "succeeded" | "regressed" | "failed";
   readonly createdAt: string;
 };
 
-/** What a capture's manifest says, read isoTimestamp so a newer or damaged manifest is still recognized. */
+/** What a capture's manifest says, read loosely so a newer or damaged manifest is still recognized. */
 export type CaptureRecord = AbsentRecord | UnreadableRecord | ReadCaptureRecord;
 export type SessionRecord = AbsentRecord | UnreadableRecord | ReadSessionRecord;
 export type ComparisonRecord = AbsentRecord | UnreadableRecord | ReadComparisonRecord;
@@ -68,14 +68,28 @@ const comparisonManifest = z.object({
   createdAt: isoTimestamp,
 });
 
-const sessionMetadata = z.object({
-  status: z.enum(["active", "completed", "failed", "cancelled"]),
-  origin: z.enum(["scenario", "freeform"]),
-  startedAt: isoTimestamp,
-  correlationId: z.string().min(1),
+type SessionMetadata = Omit<ReadSessionRecord, "kind">;
+
+const sessionStatus = z.enum(["active", "completed", "failed", "cancelled"]);
+const sessionOrigin = z.enum(["scenario", "freeform"]);
+const sessionMetadataBase = { startedAt: isoTimestamp, correlationId: z.string().min(1) };
+const sessionMetadataV2 = z.object({
+  ...sessionMetadataBase,
+  state: z.object({ kind: sessionStatus }),
+  origin: z.object({ kind: sessionOrigin }),
 });
 
-type ReadDocument<T> = { readonly state: "ok"; readonly document: T };
+/** A session's metadata, from the file of any version so far. */
+const sessionMetadata: z.ZodType<SessionMetadata> = z.union([
+  z.object({ ...sessionMetadataBase, status: sessionStatus, origin: sessionOrigin }),
+  sessionMetadataV2.transform(({ state, origin, ...rest }: z.output<typeof sessionMetadataV2>): SessionMetadata => ({
+    ...rest,
+    status: state.kind,
+    origin: origin.kind,
+  })),
+]);
+
+type ReadDocument<T> = { readonly kind: "read"; readonly document: T };
 
 /** Read one of Cappy's JSON documents, as far as `schema` describes it. */
 async function readDocument<T>(
@@ -83,14 +97,14 @@ async function readDocument<T>(
   schema: z.ZodType<T>,
 ): Promise<AbsentRecord | UnreadableRecord | ReadDocument<T>> {
   if (file === undefined) {
-    return { state: "none" };
+    return { kind: "none" };
   }
   try {
     const raw: unknown = JSON.parse(await readFile(file.hostPath, "utf8"));
     const parsed: z.ZodSafeParseResult<T> = schema.safeParse(raw);
-    return parsed.success ? { state: "ok", document: parsed.data } : { state: "unreadable" };
+    return parsed.success ? { kind: "read", document: parsed.data } : { kind: "unreadable" };
   } catch {
-    return { state: "unreadable" };
+    return { kind: "unreadable" };
   }
 }
 
@@ -139,12 +153,12 @@ async function fallbackCreatedAt(workspace: ManagedWorkspace, files: readonly Ma
 
 async function readCapture(file: ManagedFile | undefined): Promise<CaptureRecord> {
   const read: AbsentRecord | UnreadableRecord | ReadDocument<z.output<typeof captureManifest>> = await readDocument(file, captureManifest);
-  if (read.state !== "ok") {
+  if (read.kind !== "read") {
     return read;
   }
   const { status, identity, timing }: z.output<typeof captureManifest> = read.document;
   return {
-    state: "ok",
+    kind: "read",
     status,
     source: identity.source,
     take: identity.take,
@@ -154,8 +168,8 @@ async function readCapture(file: ManagedFile | undefined): Promise<CaptureRecord
 }
 
 async function readSession(file: ManagedFile | undefined): Promise<SessionRecord> {
-  const read: AbsentRecord | UnreadableRecord | ReadDocument<z.output<typeof sessionMetadata>> = await readDocument(file, sessionMetadata);
-  return read.state === "ok" ? { state: "ok", ...read.document } : read;
+  const read: AbsentRecord | UnreadableRecord | ReadDocument<SessionMetadata> = await readDocument(file, sessionMetadata);
+  return read.kind === "read" ? { kind: "read", ...read.document } : read;
 }
 
 async function readComparison(file: ManagedFile | undefined): Promise<ComparisonRecord> {
@@ -163,7 +177,7 @@ async function readComparison(file: ManagedFile | undefined): Promise<Comparison
     file,
     comparisonManifest,
   );
-  return read.state === "ok" ? { state: "ok", ...read.document } : read;
+  return read.kind === "read" ? { kind: "read", ...read.document } : read;
 }
 
 /** Every capture, session, comparison, and command log in the workspace. */
@@ -173,21 +187,21 @@ export async function readInventory(workspace: ManagedWorkspace): Promise<Worksp
     const directory: string = `captures/${id}`;
     const files: readonly ManagedFile[] = workspace.listManaged(`${directory}/`);
     const record: CaptureRecord = await readCapture(workspace.managed(`${directory}/manifest.json`));
-    const createdAt: Date = record.state === "ok" ? new Date(record.startedAt) : await fallbackCreatedAt(workspace, files, directory);
+    const createdAt: Date = record.kind === "read" ? new Date(record.startedAt) : await fallbackCreatedAt(workspace, files, directory);
     items.push({ id, kind: "capture", directory, files, createdAt, record });
   }
   for (const id of await itemIds(workspace, "sessions")) {
     const directory: string = `sessions/${id}`;
     const files: readonly ManagedFile[] = workspace.listManaged(`${directory}/`);
     const record: SessionRecord = await readSession(workspace.managed(`${directory}/session.json`));
-    const createdAt: Date = record.state === "ok" ? new Date(record.startedAt) : await fallbackCreatedAt(workspace, files, directory);
+    const createdAt: Date = record.kind === "read" ? new Date(record.startedAt) : await fallbackCreatedAt(workspace, files, directory);
     items.push({ id, kind: "session", directory, files, createdAt, record });
   }
   for (const id of await itemIds(workspace, "comparisons")) {
     const directory: string = `comparisons/${id}`;
     const files: readonly ManagedFile[] = workspace.listManaged(`${directory}/`);
     const record: ComparisonRecord = await readComparison(workspace.managed(`${directory}/manifest.json`));
-    const createdAt: Date = record.state === "ok" ? new Date(record.createdAt) : await fallbackCreatedAt(workspace, files, directory);
+    const createdAt: Date = record.kind === "read" ? new Date(record.createdAt) : await fallbackCreatedAt(workspace, files, directory);
     items.push({ id, kind: "comparison", directory, files, createdAt, record });
   }
   for (const file of workspace.listManaged("logs/")) {

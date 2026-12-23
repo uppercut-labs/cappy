@@ -358,6 +358,36 @@ On Windows 11 x64 with OBS Studio 33.0.3, the tarball's `cappy` made these captu
 | A window that stays black, and one that never opens                                   | refused with `OBS_PICTURE_BLACK` and `OBS_WINDOW_NOT_FOUND`, each with its master kept |
 | A managed scene in the user's own OBS                                                 | `succeeded`, and that OBS was left as it was                                           |
 
+## 2.0.0 release candidate (2026-12-22)
+
+The npm tarball packed from this tree has SHA-256 `b5a8b13aa0eb1ff838e4ac63fcb3d792348faf4916e65366df5cbf881022278a`.
+
+| Host                                                           | Suite                                                                                | Result                 |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------- |
+| Apple silicon macOS (Node.js 24.22.3, FFmpeg 9.1, Godot 4.7.2) | `CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 npm test`                                    | 755 passed, 12 skipped |
+| Linux x64 (Ubuntu 24.04)                                       | `CAPPY_REAL_TOOLS=1 CAPPY_GODOT_MOVIE=1 xvfb-run -a npm test`, and the package check | 752 passed, 15 skipped |
+
+Both suites replay, compare, clean and list workspaces that the 1.0.3, 1.1.0 and 1.3.1 packages recorded.
+
+On Windows 11 x64 with OBS Studio 33.0.3, the tarball's `cappy` made these captures. No capture window took the focus.
+
+| Capture                                                                               | Result                                                                                                      |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| The Godot demo through OBS, and with the movie recorder twice                         | `succeeded`; the movies are byte-identical                                                                  |
+| A silent take whose preset has no `check`                                             | refused with `VIDEO_SILENT`                                                                                 |
+| An empty OBS scene, and a silent take whose preset wants sound                        | refused with `VIDEO_BLACK` and `VIDEO_SILENT`                                                               |
+| A session recorded by 1.3.1, replayed through OBS                                     | `succeeded`; the session file is unchanged, still version 1                                                 |
+| Ctrl+C during `record`                                                                | exit 130, `OPERATION_CANCELLED`, and the session's state is `cancelled`                                     |
+| Ctrl+C while the portable OBS starts, and while the game launches                     | exit 130, `OPERATION_CANCELLED`, and no OBS or game left running                                            |
+| Ctrl+C during a capture through the portable OBS                                      | exit 130, `OPERATION_CANCELLED`; the recording is the capture's master, and nothing stays in the OBS folder |
+| A window that opens three seconds into the recording, through the portable OBS, twice | `succeeded`                                                                                                 |
+| A window that stays black, and one that never opens                                   | refused with `OBS_PICTURE_BLACK` and `OBS_WINDOW_NOT_FOUND`, each with its master kept                      |
+| A managed scene in the user's own OBS                                                 | `succeeded`, and that OBS was left as it was                                                                |
+
+1.2.0 fails the Ctrl+C captures with the portable OBS: before the game connects it ends without printing a result, and it leaves a cancelled recording in the OBS folder instead of the capture.
+
+On Apple silicon macOS, the tarball recorded the windows of PPSSPP and PCSX2, and replayed a session that 1.x had recorded through the window recorder. Its file stayed version 1.
+
 ## Remaining limitations
 
 - The window recorder leaves its scratch folder, `captures/<capture-id>/.window/`, behind when Cappy itself is killed. `cappy clean` does not remove it, because its files were never registered. A kill before the first picture leaves no video there.

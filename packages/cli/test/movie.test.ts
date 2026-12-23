@@ -1,8 +1,8 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type Harness, configure, createHarness, disposeHarness, runCli } from "./support.js";
+import { type Harness, cancelWhen, configure, createHarness, disposeHarness, runCli } from "./support.js";
 
 /*
  * The movie recorder (SPEC 12.1) with the adapter simulator rendering
@@ -12,6 +12,8 @@ import { type Harness, configure, createHarness, disposeHarness, runCli } from "
 
 let harness: Harness;
 
+/** The simulator writes no audio unless a test asks for it. */
+const SILENT_GAME = { sound: false };
 const MOVIE = { kind: "movie", fps: 30, launchArgs: ["--movie", "{movieFile}"] };
 
 beforeEach(async () => {
@@ -24,12 +26,13 @@ beforeEach(async () => {
       presets: {
         movie: {
           recorder: MOVIE,
+          check: SILENT_GAME,
           derivatives: [
             { kind: "still", role: "impact", options: { at: { event: "IMPACT" } } },
             { kind: "clip", role: "cast", options: { start: { event: "SPELL_CAST" }, end: { event: "SCENARIO_COMPLETED" } } },
           ],
         },
-        lossless: { recorder: { ...MOVIE, lossless: true } },
+        lossless: { recorder: { ...MOVIE, lossless: true }, check: SILENT_GAME },
       },
     },
   );
@@ -77,8 +80,7 @@ describe("movie recorder", () => {
       ["SCENARIO_COMPLETED", 633.333, undefined],
       ["RECORDING_STOPPED", 633.333, undefined],
     ]);
-    // The simulator wrote no audio, which the finished-video check reports without failing the capture.
-    expect(result["warnings"]).toEqual(["the finished video has no sound: it has no audio stream"]);
+    expect(result["warnings"]).toEqual([]);
 
     const roles: string[][] = (manifest["artifacts"] as { role: string; path: string; durationMs?: number }[]).map((artifact) => [
       artifact.role,
@@ -151,6 +153,18 @@ describe("movie recorder", () => {
       ["REPLAY_COMPLETED", undefined],
       ["RECORDING_STOPPED", undefined],
     ]);
+  });
+
+  it("cancels a render, records it as cancelled, and removes the scratch frames", async () => {
+    const rendered = (): boolean =>
+      existsSync(path.join(harness.project, ".cappy/sessions")) && readdirSync(path.join(harness.project, ".cappy/sessions")).length > 0;
+    const { code, result } = await runCli(harness, ["run", "boss_intro", "-p", "movie"], {
+      sim: { movie: { frameIntervalMs: 200 } },
+      interrupts: cancelWhen(rendered),
+    });
+    expect(code).toBe(130);
+    expect(await manifestOf(result["data"])).toMatchObject({ status: "cancelled", artifacts: [] });
+    expect(existsSync(path.join(harness.project, ".cappy/captures", result["data"]["captureId"], ".movie"))).toBe(false);
   });
 
   it("needs a frame_exact adapter, and fails before recording without one", async () => {

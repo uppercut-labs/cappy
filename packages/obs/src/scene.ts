@@ -92,7 +92,7 @@ function hasObsCode(error: CappyError, codes: readonly number[]): boolean {
 /** The one window or game capture source in a scene the user made. */
 export async function findWindowSource(request: ObsRequester, scene: string): Promise<Result<WindowInput>> {
   const items = await request("GetSceneItemList", { sceneName: scene }, sceneItemListSchema);
-  if (!items.ok) {
+  if (items.kind === "failed") {
     return items;
   }
   const sources: readonly WindowInput[] = items.value.sceneItems.flatMap((item: SceneItem): readonly WindowInput[] => {
@@ -135,7 +135,7 @@ async function updateSettings(
     { inputName: input.name, inputSettings: Object.fromEntries(changed), overlay: true },
     emptySchema,
   );
-  return updated.ok ? ok(undefined) : updated;
+  return updated.kind === "succeeded" ? ok(undefined) : updated;
 }
 
 export type WindowSearch = {
@@ -155,7 +155,7 @@ export async function pointAtWindow(
     return ok({ open: [] });
   }
   const listed = await request("GetInputPropertiesListPropertyItems", { inputName: lister.name, propertyName: "window" }, windowListSchema);
-  if (!listed.ok) {
+  if (listed.kind === "failed") {
     return listed;
   }
   const open: readonly ObsWindow[] = openWindows(listed.value);
@@ -165,7 +165,7 @@ export async function pointAtWindow(
   }
   for (const input of inputs) {
     const current = await request("GetInputSettings", { inputName: input.name }, settingsSchema);
-    if (!current.ok) {
+    if (current.kind === "failed") {
       return current;
     }
     const pointed: Result<void> = await updateSettings(
@@ -173,7 +173,7 @@ export async function pointAtWindow(
       { name: input.name, settings: { ...input.settings, window: found.spec } },
       current.value.inputSettings,
     );
-    if (!pointed.ok) {
+    if (pointed.kind === "failed") {
       return pointed;
     }
   }
@@ -182,13 +182,13 @@ export async function pointAtWindow(
 
 async function findSceneItem(request: ObsRequester, scene: string, source: string): Promise<Result<SceneItem | undefined>> {
   const items = await request("GetSceneItemList", { sceneName: scene }, sceneItemListSchema);
-  return items.ok ? ok(items.value.sceneItems.find((item: SceneItem): boolean => item.sourceName === source)) : items;
+  return items.kind === "succeeded" ? ok(items.value.sceneItems.find((item: SceneItem): boolean => item.sourceName === source)) : items;
 }
 
 /** Bring an input that exists up to date and make sure the scene shows it. */
 async function reuseInput(request: ObsRequester, scene: string, input: ManagedInput, target: WindowTarget): Promise<Result<void>> {
   const current = await request("GetInputSettings", { inputName: input.name }, settingsSchema);
-  if (!current.ok) {
+  if (current.kind === "failed") {
     return current;
   }
   // A window left from another preset is cleared, so its picture and sound never reach this capture.
@@ -197,16 +197,16 @@ async function reuseInput(request: ObsRequester, scene: string, input: ManagedIn
   const settings: Readonly<Record<string, unknown>> =
     window !== undefined && matchesWindow(target, window) ? input.settings : { ...input.settings, window: "" };
   const updated: Result<void> = await updateSettings(request, { name: input.name, settings }, current.value.inputSettings);
-  if (!updated.ok) {
+  if (updated.kind === "failed") {
     return updated;
   }
   const item: Result<SceneItem | undefined> = await findSceneItem(request, scene, input.name);
-  if (!item.ok) {
+  if (item.kind === "failed") {
     return item;
   }
   if (item.value === undefined) {
     const added = await request("CreateSceneItem", { sceneName: scene, sourceName: input.name, sceneItemEnabled: true }, emptySchema);
-    return added.ok ? ok(undefined) : added;
+    return added.kind === "succeeded" ? ok(undefined) : added;
   }
   if (!item.value.sceneItemEnabled) {
     const shown = await request(
@@ -214,7 +214,7 @@ async function reuseInput(request: ObsRequester, scene: string, input: ManagedIn
       { sceneName: scene, sceneItemId: item.value.sceneItemId, sceneItemEnabled: true },
       emptySchema,
     );
-    return shown.ok ? ok(undefined) : shown;
+    return shown.kind === "succeeded" ? ok(undefined) : shown;
   }
   return ok(undefined);
 }
@@ -234,7 +234,7 @@ async function ensureInput(
 ): Promise<Result<void>> {
   for (;;) {
     const listed = await request("GetInputList", undefined, inputListSchema);
-    if (!listed.ok) {
+    if (listed.kind === "failed") {
       return listed;
     }
     const existing: ListedInput | undefined = listed.value.inputs.find((entry: ListedInput): boolean => entry.inputName === input.name);
@@ -261,7 +261,7 @@ async function ensureInput(
     } else {
       ensured = await reuseInput(request, scene, input, target);
     }
-    if (ensured.ok) {
+    if (ensured.kind === "succeeded") {
       return ok(undefined);
     }
     if (!hasObsCode(ensured.error, REMOVAL_IN_PROGRESS) || Date.now() + RETRY_MS > deadline) {
@@ -274,11 +274,11 @@ async function ensureInput(
 /** Scale the window to fit the canvas, whatever size the display's scaling gives it. */
 async function fitToCanvas(request: ObsRequester, scene: string, source: string): Promise<Result<void>> {
   const video = await request("GetVideoSettings", undefined, videoSchema);
-  if (!video.ok) {
+  if (video.kind === "failed") {
     return video;
   }
   const item: Result<SceneItem | undefined> = await findSceneItem(request, scene, source);
-  if (!item.ok) {
+  if (item.kind === "failed") {
     return item;
   }
   if (item.value === undefined) {
@@ -304,7 +304,7 @@ async function fitToCanvas(request: ObsRequester, scene: string, source: string)
     { sceneName: scene, sceneItemId: item.value.sceneItemId, sceneItemTransform: fitted },
     emptySchema,
   );
-  return placed.ok ? ok(undefined) : placed;
+  return placed.kind === "succeeded" ? ok(undefined) : placed;
 }
 
 export type ManagedSceneOptions = {
@@ -326,7 +326,7 @@ export async function ensureManagedScene(request: ObsRequester, options: Managed
   const { scene, target }: ManagedSceneOptions = options;
   if (!options.sceneExists) {
     const created = await request("CreateScene", { sceneName: scene }, emptySchema);
-    if (!created.ok) {
+    if (created.kind === "failed") {
       return created;
     }
   }
@@ -334,17 +334,17 @@ export async function ensureManagedScene(request: ObsRequester, options: Managed
   const deadline: number = Date.now() + options.timeoutMs;
   for (const input of inputs) {
     const ensured: Result<void> = await ensureInput(request, scene, input, target, deadline);
-    if (!ensured.ok) {
+    if (ensured.kind === "failed") {
       return ensured;
     }
   }
   const fitted: Result<void> = await fitToCanvas(request, scene, MANAGED_WINDOW.name);
-  return fitted.ok ? ok(inputs) : fitted;
+  return fitted.kind === "succeeded" ? ok(inputs) : fitted;
 }
 
 async function readMuted(request: ObsRequester, inputName: string): Promise<Result<boolean | undefined>> {
   const muted = await request("GetInputMute", { inputName }, mutedSchema);
-  if (muted.ok) {
+  if (muted.kind === "succeeded") {
     return ok(muted.value.inputMuted);
   }
   // Inputs without sound have no mute state, and an input can disappear between the list and this request.
@@ -363,13 +363,13 @@ export async function isolateGameAudio(
   muted: (inputName: string) => void,
 ): Promise<Result<void>> {
   const listed = await request("GetInputList", undefined, inputListSchema);
-  if (!listed.ok) {
+  if (listed.kind === "failed") {
     return listed;
   }
   const managed: ReadonlySet<string> = new Set(inputs.map((input: WindowInput): string => input.name));
   for (const { inputName } of listed.value.inputs) {
     const isMuted: Result<boolean | undefined> = await readMuted(request, inputName);
-    if (!isMuted.ok) {
+    if (isMuted.kind === "failed") {
       return isMuted;
     }
     const wanted: boolean = !managed.has(inputName);
@@ -377,7 +377,7 @@ export async function isolateGameAudio(
       continue;
     }
     const changed: Result<void> = await setMuted(request, inputName, wanted);
-    if (!changed.ok) {
+    if (changed.kind === "failed") {
       return changed;
     }
     if (wanted) {
@@ -389,5 +389,5 @@ export async function isolateGameAudio(
 
 export async function setMuted(request: ObsRequester, inputName: string, inputMuted: boolean): Promise<Result<void>> {
   const changed = await request("SetInputMute", { inputName, inputMuted }, emptySchema);
-  return changed.ok ? ok(undefined) : changed;
+  return changed.kind === "succeeded" ? ok(undefined) : changed;
 }

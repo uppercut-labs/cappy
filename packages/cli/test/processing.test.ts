@@ -118,7 +118,7 @@ describe("derivatives and manifests", () => {
     const session = JSON.parse(
       await readFile(path.join(harness.project, ".cappy/sessions", manifest["identity"]["sessionId"], "session.json"), "utf8"),
     );
-    expect(session).toMatchObject({ origin: "scenario", status: "completed", scenario: { id: "boss_intro" } });
+    expect(session).toMatchObject({ origin: { kind: "scenario", id: "boss_intro" }, state: { kind: "completed" } });
   });
 
   it.each([
@@ -130,7 +130,7 @@ describe("derivatives and manifests", () => {
     await configure(harness, {}, presetWith([{ kind: "mp4", role }]));
     const { code, result } = await runCli(harness, ["run", "boss_intro"]);
     expect(code).toBe(1);
-    expect(result).toMatchObject({ ok: false, error: { code: "DERIVATIVE_FAILED", details: { role } }, data: { state: "failed" } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "DERIVATIVE_FAILED", details: { role } }, data: { state: "failed" } });
     const { captureId, artifacts } = result["data"];
     // The verified master survives the failure; no partial output is left behind.
     expect(artifacts.map((artifact: { role: string }) => artifact.role)).toEqual(["master"]);
@@ -160,7 +160,7 @@ describe("derivatives and manifests", () => {
   it("fails when ffprobe rejects the master, and keeps it for diagnosis", async () => {
     await configure(harness, { masterBytes: Buffer.from("CORRUPT recording") });
     const { result } = await runCli(harness, ["run", "boss_intro"]);
-    expect(result).toMatchObject({ ok: false, error: { code: "MEDIA_PROBE_FAILED" }, data: { state: "failed" } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "MEDIA_PROBE_FAILED" }, data: { state: "failed" } });
     expect(await captureFiles(result["data"]["captureId"])).toEqual(["manifest.json", "master.mkv"]);
     expect((await manifestOf(result))["status"]).toBe("failed");
   });
@@ -235,7 +235,7 @@ describe("derivatives and manifests", () => {
     const { code, result } = await runCli(harness, ["run", "boss_intro"]);
     expect(code).toBe(1);
     expect(result).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "DERIVATIVE_ANCHOR_UNRESOLVED", details: { role: "finale" } },
       data: { state: "failed" },
     });
@@ -508,7 +508,7 @@ describe.runIf(process.env["CAPPY_REAL_TOOLS"] === "1")("real FFmpeg media", () 
       { tools: {}, ...presetWith([{ kind: "still", role: "poster", options: { at: 30 } }]) },
     );
     const { result } = await runCli(harness, ["run", "boss_intro"]);
-    expect(result).toMatchObject({ ok: false, error: { code: "DERIVATIVE_FAILED" } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "DERIVATIVE_FAILED" } });
     expect(await captureFiles(result["data"]["captureId"])).toEqual(["manifest.json", "master.mkv"]);
   });
 });

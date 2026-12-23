@@ -121,7 +121,7 @@ function toolResult(result: CommandResult<unknown>): CallToolResult {
   return {
     content: [{ type: "text", text: serializeCommandResult(result) }],
     structuredContent: { ...result },
-    isError: !result.ok,
+    isError: result.kind === "failed",
   };
 }
 
@@ -129,7 +129,7 @@ function toolResult(result: CommandResult<unknown>): CallToolResult {
 async function inventory(context: CommandContext): Promise<CommandResult<unknown>> {
   const options: { readonly correlationId: string } = { correlationId: context.correlationId };
   const loaded: Result<LoadedConfig> = await loadProjectConfig(context);
-  if (!loaded.ok) {
+  if (loaded.kind === "failed") {
     return commandFailure("inventory", loaded.error, options);
   }
   const { config, projectDir }: LoadedConfig = loaded.value;
@@ -143,7 +143,7 @@ async function inventory(context: CommandContext): Promise<CommandResult<unknown
     throw cause;
   }
   const opened: Result<ManagedWorkspace> = await ManagedWorkspace.open({ projectDir, config, readOnly: true });
-  if (!opened.ok) {
+  if (opened.kind === "failed") {
     return commandFailure("inventory", opened.error, options);
   }
   const kind: CommandFlags[string] = context.flags["kind"];
@@ -230,7 +230,7 @@ class ToolRunner {
         );
       }
       const result: CommandResult<unknown> = await operation(context);
-      if (controller.signal.aborted && result.ok) {
+      if (controller.signal.aborted && result.kind === "succeeded") {
         return toolResult(
           commandFailure(
             command,

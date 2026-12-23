@@ -32,6 +32,46 @@ The default root is `.cappy/` in the project. Set `workspace.root` in `cappy.con
 
 Add `.cappy/` to `.gitignore`. `cappy doctor` warns when it is not ignored; Cappy never edits `.gitignore` itself.
 
+### Session files
+
+`session.json` holds a session's metadata. `cappy record` returns the same object as `data.session`:
+
+```json
+{
+  "schemaVersion": 2,
+  "id": "ses_…",
+  "projectId": "my-game",
+  "origin": { "kind": "freeform" },
+  "startedAt": "2026-12-22T18:00:00.000Z",
+  "state": {
+    "kind": "completed",
+    "endedAt": "2026-12-22T18:00:10.000Z",
+    "replay": {
+      "path": "sessions/ses_…/replay.bin",
+      "bytes": 147,
+      "sha256": "…",
+      "format": "my-replay-v1",
+      "requiredCapabilities": ["replay"]
+    }
+  },
+  "adapter": { "name": "my-adapter", "version": "1.0.0" },
+  "gameBuild": "build-1",
+  "capabilities": ["freeform_recording", "replay"],
+  "correlationId": "op_…"
+}
+```
+
+`origin` is `{ "kind": "freeform" }` for a session from `cappy record`, or `{ "kind": "scenario", "id", "parameters" }` for the one that `cappy run` creates. `state` is one of:
+
+| `state.kind` | Meaning | Other fields |
+| --- | --- | --- |
+| `active` | The command is still running, or was interrupted. | none |
+| `completed` | The session finished. | `endedAt`, and `replay` when a replay payload is stored |
+| `failed` | It ended with an error, or its command was interrupted. | `endedAt` |
+| `cancelled` | It was cancelled. | `endedAt` |
+
+Cappy 1.x wrote version 1, with `status`, `endedAt` and `replay` side by side. Cappy reads those files too and leaves them as they are; only marking an interrupted one as `failed` writes it again, as version 2. Cappy 1.x can't read version 2. [Migrating to Cappy 2.0](migrating-to-2.md#session-files-name-their-origin-and-state) shows both forms. A file from a newer Cappy fails with `SESSION_INVALID`.
+
 ## Ownership
 
 `cappy-workspace.json` records every managed file by root-relative path with its SHA-256 and size, plus imported and external files by absolute path. Since registry version 2, it also records retired take numbers (see below). A version 1 registry is upgraded the next time Cappy changes it, and older Cappy builds refuse a version 2 registry rather than reissue takes. Each change is applied under a short-lived lock file (`cappy-workspace.json.lock`) to the registry as it is on disk at that moment, so commands running at the same time never drop each other's entries.

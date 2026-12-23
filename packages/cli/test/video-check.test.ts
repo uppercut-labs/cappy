@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -80,7 +81,7 @@ describe("finished-video check", () => {
     await capturing("VIDEOBLACK");
     const { code, result } = await run();
     expect(code).toBe(1);
-    expect(result).toMatchObject({ ok: false, error: { code: "VIDEO_BLACK", retryable: false }, data: { state: "failed" } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "VIDEO_BLACK", retryable: false }, data: { state: "failed" } });
     const manifest = await readJson(result["data"]["manifest"]);
     expect(manifest).toMatchObject({
       status: "failed",
@@ -90,28 +91,22 @@ describe("finished-video check", () => {
     expect(manifest["result"]["checks"]).toContainEqual(expect.objectContaining({ name: "video.black", passed: false }));
     expect(manifest["artifacts"].map((artifact: { role: string }) => artifact.role)).toEqual(["master"]);
     expect(existsSync(path.join(harness.project, ".cappy", manifest["artifacts"][0]["path"]))).toBe(true);
-    expect((await readJson(`sessions/${manifest["identity"]["sessionId"]}/session.json`))["status"]).toBe("failed");
+    expect((await readJson(`sessions/${manifest["identity"]["sessionId"]}/session.json`))["state"]["kind"]).toBe("failed");
   });
 
   it.each([
     ["VIDEOFROZEN", "frozen", "VIDEO_FROZEN", "stood still for 8 s"],
     ["VIDEOSILENT", "sound", "VIDEO_SILENT", "no sound"],
-  ])("warns on %s without a check key, fails with one, and passes with that check off", async (marker, name, code, message) => {
-    await capturing(marker);
-    const warned = await run();
-    expect(warned.code, JSON.stringify(warned.result["error"])).toBe(0);
-    expect(warned.result["warnings"]).toEqual([expect.stringContaining(message)]);
-    const manifest = await readJson(warned.result["data"]["manifest"]);
-    expect(manifest["status"]).toBe("succeeded");
-    expect(manifest["videoCheck"][name]["verdict"]).toBe("warning");
-    expect(manifest["result"]["warnings"]).toEqual([expect.stringContaining(message)]);
-    expect(manifestSchema.safeParse(manifest).success).toBe(true);
-
-    await capturing(marker, {});
-    const failed = await run();
-    expect(failed.code).toBe(1);
-    expect(failed.result["error"]["code"]).toBe(code);
-    expect((await readJson(failed.result["data"]["manifest"]))["videoCheck"][name]["verdict"]).toBe("failed");
+  ])("fails on %s with no check key, as with an empty one, and passes with that check off", async (marker, name, code, message) => {
+    for (const check of [undefined, {}]) {
+      await capturing(marker, check);
+      const failed = await run();
+      expect(failed.code).toBe(1);
+      expect(failed.result).toMatchObject({ warnings: [], error: { code, message: expect.stringContaining(message) } });
+      const manifest = await readJson(failed.result["data"]["manifest"]);
+      expect(manifest).toMatchObject({ status: "failed", videoCheck: { [name]: { verdict: "failed" } } });
+      expect(manifest["artifacts"].map((artifact: { role: string }) => artifact.role)).toEqual(["master"]);
+    }
 
     await capturing(marker, { [name]: false });
     const off = await run();
@@ -119,18 +114,39 @@ describe("finished-video check", () => {
     expect((await readJson(off.result["data"]["manifest"]))["videoCheck"][name]["verdict"]).toBe("off");
   });
 
-  it("only warns when a check nobody asked for cannot run", async () => {
-    await capturing("VIDEOGARBAGE");
+  it("checks the masters of the built-in default preset too", async () => {
+    await capturing("VIDEOSILENT");
+    const file: string = path.join(harness.project, "cappy.config.json");
+    const { defaultPreset, presets, ...config } = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
+    expect([defaultPreset, presets]).not.toContain(undefined);
+    await writeFile(file, JSON.stringify(config));
     const { code, result } = await run();
-    expect(code, JSON.stringify(result["error"])).toBe(0);
-    expect(result["warnings"]).toEqual([expect.stringContaining("could not be checked")]);
-    const manifest = await readJson(result["data"]["manifest"]);
-    expect(manifest["status"]).toBe("succeeded");
-    expect(manifest["videoCheck"]).toBeUndefined();
+    expect(code).toBe(1);
+    expect(result).toMatchObject({ error: { code: "VIDEO_SILENT" }, data: { preset: "default" } });
   });
 
-  it("fails the capture when the check's output cannot be read and the preset asks for the check", async () => {
-    await capturing("VIDEOGARBAGE", {});
+  it("keeps the 1.x result for a preset that leaves only the black check on", async () => {
+    const check = { black: true, frozen: false, sound: false };
+    await capturing("VIDEOSILENT", check);
+    expect((await run()).code).toBe(0);
+    await capturing("VIDEOBLACK", check);
+    expect((await run()).result["error"]["code"]).toBe("VIDEO_BLACK");
+  });
+
+  it("gives a preset without a check key the fingerprint it had in 1.x", async () => {
+    await capturing("good");
+    const manifest = await readJson((await run()).result["data"]["manifest"]);
+    const written = {
+      derivatives: [{ kind: "mp4", options: {}, required: true, role: "delivery" }],
+      presentation: {},
+      requiredCapabilities: [],
+      scene: "Capture",
+    };
+    expect(manifest["tooling"]["preset"]["fingerprint"]).toBe(createHash("sha256").update(JSON.stringify(written)).digest("hex"));
+  });
+
+  it("fails the capture when the check's output cannot be read", async () => {
+    await capturing("VIDEOGARBAGE");
     const { code, result } = await run();
     expect(code).toBe(1);
     expect(result["error"]["code"]).toBe("VIDEO_CHECK_FAILED");
@@ -147,16 +163,8 @@ describe("finished-video check", () => {
     expect((await readJson(result["data"]["manifest"]))["videoCheck"]).toBeUndefined();
   });
 
-  it("still captures without FFmpeg, with a warning, when the preset asks for no check and no derivatives", async () => {
+  it("needs FFmpeg before the game launches when the preset has no check key", async () => {
     await withoutFfmpeg({ trailer: { scene: "Capture" } });
-    const { code, result } = await run();
-    expect(code, JSON.stringify(result["error"])).toBe(0);
-    expect(result["warnings"]).toEqual([expect.stringContaining("will not be checked")]);
-    expect((await readJson(result["data"]["manifest"]))["status"]).toBe("succeeded");
-  });
-
-  it("needs FFmpeg before the game launches when the preset asks for the check", async () => {
-    await withoutFfmpeg({ trailer: { scene: "Capture", check: {} } });
     const { code, result } = await run();
     expect(code).toBe(4);
     expect(result["error"]["code"]).toBe("TOOL_NOT_FOUND");
@@ -169,15 +177,15 @@ describe("finished-video check", () => {
     const sessionId: string = recorded.result["data"]["session"]["id"] as string;
     const { code, result } = await runCli(harness, ["replay", sessionId]);
     expect(code).toBe(1);
-    expect(result).toMatchObject({ ok: false, error: { code: "VIDEO_BLACK" }, data: { captured: true, state: "failed" } });
-    expect((await readJson(`sessions/${sessionId}/session.json`))["status"]).toBe("completed");
+    expect(result).toMatchObject({ kind: "failed", error: { code: "VIDEO_BLACK" }, data: { captured: true, state: "failed" } });
+    expect((await readJson(`sessions/${sessionId}/session.json`))["state"]["kind"]).toBe("completed");
   });
 
   it("stops compare-builds at the capture that fails, with no comparison", async () => {
     await capturing("VIDEOBLACK");
     const { code, result } = await runCli(harness, ["compare-builds", "boss_intro", "base", "b"]);
     expect(code).toBe(1);
-    expect(result).toMatchObject({ ok: false, error: { code: "VIDEO_BLACK" }, data: { a: { state: "failed" } } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "VIDEO_BLACK" }, data: { a: { state: "failed" } } });
     expect(result["data"]["comparison"]).toBeUndefined();
   });
 
@@ -187,7 +195,7 @@ describe("finished-video check", () => {
     const { code, result } = await runCli(harness, ["batch", "batch.json"]);
     expect(code).toBe(1);
     expect(result).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "BATCH_INCOMPLETE" },
       data: { jobs: [{ status: "failed", exitCode: 1, error: { code: "VIDEO_BLACK" } }] },
     });
@@ -203,7 +211,7 @@ describe("finished-video check", () => {
       await client.connect(clientTransport);
       const result = CallToolResultSchema.parse(await client.callTool({ name: "cappy_run", arguments: { scenario: "boss_intro" } }));
       expect(result.isError).toBe(true);
-      expect(result.structuredContent).toMatchObject({ ok: false, error: { code: "VIDEO_BLACK" }, data: { state: "failed" } });
+      expect(result.structuredContent).toMatchObject({ kind: "failed", error: { code: "VIDEO_BLACK" }, data: { state: "failed" } });
     } finally {
       await local.close();
       await client.close();

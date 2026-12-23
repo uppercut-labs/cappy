@@ -125,7 +125,7 @@ export class AdapterServer {
         );
       });
     });
-    if (!listening.ok) {
+    if (listening.kind === "failed") {
       server.close();
       return listening;
     }
@@ -153,6 +153,8 @@ export class AdapterServer {
           ),
         );
       }, timeoutMs);
+      // The listener keeps Cappy waiting. Once it has closed, nobody needs the timeout.
+      timer.unref();
       this.waiters.push((result: Result<AdapterConnection>): void => {
         clearTimeout(timer);
         resolve(result);
@@ -161,7 +163,7 @@ export class AdapterServer {
   }
 
   async close(): Promise<void> {
-    if (this.outcome?.ok === true) {
+    if (this.outcome?.kind === "succeeded") {
       this.outcome.value.close();
     }
     for (const client of this.server.clients) {
@@ -197,6 +199,7 @@ export class AdapterServer {
       return;
     }
     const timer: NodeJS.Timeout = setTimeout((): void => socket.terminate(), this.options.handshakeTimeoutMs ?? 10_000);
+    socket.once("close", (): void => clearTimeout(timer));
 
     socket.once("message", (data: RawData, isBinary: boolean): void => {
       clearTimeout(timer);

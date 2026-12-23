@@ -115,6 +115,8 @@ const PROCESS_OPTION_FIELDS = {
     hasFields(value, { blank: isBoolean, audio: isBoolean, frameIntervalMs: isNumber }),
   omitFrames: isBoolean,
   respondToPings: isBoolean,
+  neverReady: isBoolean,
+  onInterrupt: (value: unknown): value is "disconnect" | "fail" => value === "disconnect" || value === "fail",
 } satisfies FieldChecks<SimulatorProcessOptions>;
 
 function isProcessOptions(value: unknown): value is SimulatorProcessOptions {

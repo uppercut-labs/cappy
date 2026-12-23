@@ -40,7 +40,7 @@ afterEach(async () => {
 
 async function started(behavior: Record<string, unknown> = {}): Promise<WindowRecorder> {
   const result: Result<WindowRecorder> = await WindowRecorder.start(fakeHelper(behavior), options);
-  if (!result.ok) {
+  if (result.kind === "failed") {
     throw new Error(result.error.message);
   }
   return result.value;
@@ -59,23 +59,23 @@ describe("prepareWindowHelper", () => {
 
   it("refuses an unsupported platform before it looks for a program", async () => {
     expect(await prepareWindowHelper(undefined, { platform: "linux", arch: "x64", release: "6.8.0" })).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "RECORDER_UNSUPPORTED", details: { platform: "linux", arch: "x64" } },
     });
   });
 
   it("accepts a helper that may record, and names the setting when macOS does not allow it", async () => {
-    expect(await prepareWindowHelper(fakeHelper())).toMatchObject({ ok: true });
+    expect(await prepareWindowHelper(fakeHelper())).toMatchObject({ kind: "succeeded" });
     expect(await prepareWindowHelper(fakeHelper({ screenRecording: false }))).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "SCREEN_RECORDING_DENIED", details: { hint: expect.stringContaining("Screen & System Audio Recording") } },
     });
   });
 
   it("refuses a helper that speaks another protocol version, or cannot be started", async () => {
-    expect(await prepareWindowHelper(fakeHelper({ protocolVersion: 2 }))).toMatchObject({ ok: false, error: { code: "TOOL_FAILED" } });
+    expect(await prepareWindowHelper(fakeHelper({ protocolVersion: 2 }))).toMatchObject({ kind: "failed", error: { code: "TOOL_FAILED" } });
     expect(await prepareWindowHelper({ command: path.join(directory, "missing"), args: [] })).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "TOOL_FAILED" },
     });
   });
@@ -85,14 +85,14 @@ describe("ownCopy", () => {
   it("gives a recording its own executable copy of the shipped program, and leaves any other helper alone", async () => {
     const helper: HelperCommand = { command: script, args: ["{}"], copyPerRecording: true };
     const copied: Result<HelperCommand> = await ownCopy(helper, directory);
-    expect(copied).toEqual({ ok: true, value: { command: path.join(directory, "cappy-window-recorder"), args: ["{}"] } });
+    expect(copied).toEqual({ kind: "succeeded", value: { command: path.join(directory, "cappy-window-recorder"), args: ["{}"] } });
     expect(await readFile(path.join(directory, "cappy-window-recorder"))).toEqual(await readFile(script));
     if (process.platform !== "win32") {
       expect((await stat(path.join(directory, "cappy-window-recorder"))).mode & 0o111).toBe(0o111);
     }
-    expect(await ownCopy(fakeHelper(), directory)).toEqual({ ok: true, value: fakeHelper() });
+    expect(await ownCopy(fakeHelper(), directory)).toEqual({ kind: "succeeded", value: fakeHelper() });
     expect(await ownCopy({ ...helper, command: path.join(directory, "missing") }, directory)).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "TOOL_FAILED" },
     });
   });
@@ -132,21 +132,21 @@ describe("WindowRecorder", () => {
     // One frame at 60 fps, and half the quickest answer.
     expect(recorder.uncertaintyMs).toBeGreaterThan(1000 / 60);
     expect(recorder.uncertaintyMs).toBeLessThan(1000 / 60 + (after - before));
-    expect(await recorder.stop()).toEqual({ ok: true, value: options.output });
+    expect(await recorder.stop()).toEqual({ kind: "succeeded", value: options.output });
     expect(await readFile(options.output, "utf8")).toContain("window recording");
   });
 
   it("fails with the reason the helper gives for not starting", async () => {
     expect(await WindowRecorder.start(fakeHelper({ refuse: "window-not-found" }), options)).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "WINDOW_NOT_FOUND", details: { application: "PPSSPP", applications: ["Finder"] } },
     });
     expect(await WindowRecorder.start(fakeHelper({ refuse: "screen-recording-denied" }), options)).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "SCREEN_RECORDING_DENIED" },
     });
     expect(await WindowRecorder.start(fakeHelper({ refuse: "failed" }), options)).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "TOOL_FAILED" },
     });
   });
@@ -155,12 +155,12 @@ describe("WindowRecorder", () => {
     const before: number = performance.now();
     const recorder: WindowRecorder = await started({ firstFrameAheadMs: 500 });
     expect(recorder.firstFrameAt).toBeGreaterThan(before + 500);
-    expect((await recorder.stop()).ok).toBe(true);
+    expect((await recorder.stop()).kind).toBe("succeeded");
   });
 
   it("fails at once on a message that breaks the protocol", async () => {
     expect(await WindowRecorder.start(fakeHelper({ garbledClock: true }), options)).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "TOOL_FAILED", details: { line: expect.stringContaining("soon") } },
     });
   });
@@ -170,7 +170,7 @@ describe("WindowRecorder", () => {
       ...options,
       cancel: Promise.resolve(),
     });
-    expect(result).toMatchObject({ ok: false, error: { code: "OPERATION_CANCELLED" } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "OPERATION_CANCELLED" } });
   });
 
   it("reports a window that closes, and still returns the file recorded until then", async () => {
@@ -179,17 +179,17 @@ describe("WindowRecorder", () => {
       code: "WINDOW_NOT_FOUND",
       message: expect.stringContaining("closed during the recording"),
     });
-    expect(await recorder.stop()).toEqual({ ok: true, value: options.output });
+    expect(await recorder.stop()).toEqual({ kind: "succeeded", value: options.output });
   });
 
   it("reports a helper that dies, which leaves no usable file", async () => {
     const recorder: WindowRecorder = await started({ crashesAfterMs: 50 });
     expect(await recorder.interrupted).toMatchObject({ code: "TOOL_FAILED", details: { exitCode: 3 } });
-    expect(await recorder.stop()).toMatchObject({ ok: false, error: { code: "TOOL_FAILED" } });
+    expect(await recorder.stop()).toMatchObject({ kind: "failed", error: { code: "TOOL_FAILED" } });
   });
 
   it("does not call a recording without a picture a file", async () => {
     const recorder: WindowRecorder = await started({ frames: 0 });
-    expect(await recorder.stop()).toMatchObject({ ok: false, error: { code: "TOOL_FAILED" } });
+    expect(await recorder.stop()).toMatchObject({ kind: "failed", error: { code: "TOOL_FAILED" } });
   });
 });

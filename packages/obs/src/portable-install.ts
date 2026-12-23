@@ -294,12 +294,12 @@ export async function installPortableObs(host: PortableObsHost, options: Install
     const zip: string = path.join(staging, "obs.zip");
     options.progress(`Downloading OBS ${release.version} (${Math.round(release.bytes / 1_000_000)} MB) from ${release.url}\n`);
     const downloaded: Result<void> = await download(release, zip, options);
-    if (!downloaded.ok) {
+    if (downloaded.kind === "failed") {
       return downloaded;
     }
     options.progress("The checksum matches. Unpacking.\n");
     const placed: Result<void> = await unpackAndPlace(host, state, staging, zip, options.unpack ?? unpackWithWindowsTar);
-    return placed.ok ? ok({ version: release.version, directory: state.directory, changed: true }) : placed;
+    return placed.kind === "succeeded" ? ok({ version: release.version, directory: state.directory, changed: true }) : placed;
   } catch (cause) {
     return err(
       installFailure(`the portable OBS could not be installed in ${host.home}: ${cause instanceof Error ? cause.message : String(cause)}`),

@@ -84,8 +84,8 @@ export function parseFlags(args: string[]): ParsedFlags {
 
 const SHORTHAND: RegExp = /^-[A-Za-z]+$/;
 
-type TranslatedArguments = { readonly ok: true; readonly args: string[] };
-type UnknownShorthand = { readonly ok: false; readonly token: string };
+type TranslatedArguments = { readonly kind: "translated"; readonly args: string[] };
+type UnknownShorthand = { readonly kind: "unknown"; readonly token: string };
 export type Translation = TranslatedArguments | UnknownShorthand;
 
 /** The flags that take a value. */
@@ -111,7 +111,7 @@ export function translateShorthands(argv: readonly string[]): Translation {
     if (SHORTHAND.test(token)) {
       long = BY_SHORT.get(token.slice(1));
       if (long === undefined) {
-        return { ok: false, token };
+        return { kind: "unknown", token };
       }
     } else if (token.startsWith("--") && !token.includes("=")) {
       long = token.slice(2);
@@ -127,5 +127,5 @@ export function translateShorthands(argv: readonly string[]): Translation {
       args.push(`--${long}`);
     }
   }
-  return { ok: true, args };
+  return { kind: "translated", args };
 }

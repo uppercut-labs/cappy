@@ -8,17 +8,16 @@ import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createLocalMcp, type LocalMcp } from "../src/mcp.js";
-import { configure, createHarness, disposeHarness, type Harness, repoRoot, simulatorBin } from "./support.js";
-
-const envelope = z
-  .object({
-    command: z.string(),
-    ok: z.boolean(),
-    data: z.record(z.string(), z.unknown()).optional(),
-    error: z.object({ code: z.string() }).optional(),
-  })
-  .passthrough();
-type Envelope = z.output<typeof envelope>;
+import {
+  type CommandEnvelope,
+  commandEnvelope,
+  configure,
+  createHarness,
+  disposeHarness,
+  type Harness,
+  repoRoot,
+  simulatorBin,
+} from "./support.js";
 
 let harness: Harness;
 let local: LocalMcp;
@@ -32,10 +31,10 @@ async function connect(env: NodeJS.ProcessEnv = process.env, configPath?: string
   await client.connect(clientTransport);
 }
 
-async function call(name: string, args: Record<string, unknown> = {}): Promise<Envelope> {
+async function call(name: string, args: Record<string, unknown> = {}): Promise<CommandEnvelope> {
   const result = CallToolResultSchema.parse(await client.callTool({ name, arguments: args }));
-  const parsed = envelope.parse(result.structuredContent);
-  expect(result.isError).toBe(!parsed.ok);
+  const parsed = commandEnvelope.parse(result.structuredContent);
+  expect(result.isError).toBe(parsed.kind === "failed");
   const text = result.content.find((part) => part.type === "text");
   expect(text?.type === "text" ? JSON.parse(text.text) : undefined).toEqual(result.structuredContent);
   return parsed;
@@ -92,18 +91,18 @@ describe("local MCP", () => {
         game: { command, args: ["--path", "game"] },
       }),
     );
-    expect(await call("cappy_addon_install", { path: "game" })).toMatchObject({ ok: true, data: { projectDir: project } });
-    expect(await call("cappy_addon_install", { path: "game" })).toMatchObject({ ok: true, data: { changed: [] } });
+    expect(await call("cappy_addon_install", { path: "game" })).toMatchObject({ kind: "succeeded", data: { projectDir: project } });
+    expect(await call("cappy_addon_install", { path: "game" })).toMatchObject({ kind: "succeeded", data: { changed: [] } });
     await writeFile(path.join(project, "addons/cappy/plugin.gd"), "# local edit\n");
     expect(await call("cappy_doctor")).toMatchObject({
-      ok: true,
+      kind: "succeeded",
       data: {
         checks: expect.arrayContaining([
           expect.objectContaining({ id: "addon.files", status: "warn", details: { projectDir: project, files: ["plugin.gd"] } }),
         ]),
       },
     });
-    expect(await call("cappy_addon_install", { path: ".." })).toMatchObject({ ok: false, error: { code: "ADDON_PROJECT_INVALID" } });
+    expect(await call("cappy_addon_install", { path: ".." })).toMatchObject({ kind: "failed", error: { code: "ADDON_PROJECT_INVALID" } });
   });
 
   it("validates bounded recording and requires explicit deletion confirmation", async () => {
@@ -117,51 +116,54 @@ describe("local MCP", () => {
 
   it("returns configuration errors and an empty inventory without creating a workspace", async () => {
     await connect();
-    expect(await call("cappy_inventory")).toMatchObject({ ok: true, data: { items: [] } });
+    expect(await call("cappy_inventory")).toMatchObject({ kind: "succeeded", data: { items: [] } });
     expect(existsSync(path.join(harness.project, ".cappy"))).toBe(false);
     await writeFile(path.join(harness.project, "cappy.config.json"), "not json");
-    expect(await call("cappy_doctor")).toMatchObject({ ok: false, error: { code: "CONFIG_PARSE_ERROR" } });
+    expect(await call("cappy_doctor")).toMatchObject({ kind: "failed", error: { code: "CONFIG_PARSE_ERROR" } });
   });
 
   it("uses a selected config and preserves missing-config errors", async () => {
     await connect(process.env, "missing.json");
-    expect(await call("cappy_inventory")).toMatchObject({ ok: false, error: { code: "CONFIG_NOT_FOUND" } });
+    expect(await call("cappy_inventory")).toMatchObject({ kind: "failed", error: { code: "CONFIG_NOT_FOUND" } });
   });
 
   it("runs discovery, capture, recording, replay, comparison, timeline and safe cleanup in process", async () => {
     await connect();
-    expect(await call("cappy_doctor")).toMatchObject({ ok: true });
+    expect(await call("cappy_doctor")).toMatchObject({ kind: "succeeded" });
     expect(await call("cappy_scenarios")).toMatchObject({
-      ok: true,
+      kind: "succeeded",
       data: { scenarios: expect.arrayContaining([expect.objectContaining({ id: "boss_intro" })]) },
     });
     expect(await call("cappy_run", { scenario: "boss_intro", parameters: { difficulty: 3 }, noCapture: true })).toMatchObject({
-      ok: true,
+      kind: "succeeded",
       data: { captured: false, status: "completed", scenario: { id: "boss_intro", parameters: { difficulty: 3 } } },
     });
     const captured = await call("cappy_run", { scenario: "boss_intro", parameters: { difficulty: 3 } });
-    expect(captured.ok).toBe(true);
+    expect(captured.kind).toBe("succeeded");
     const captureA = z.string().parse(captured.data?.["captureId"]);
     const recorded = await call("cappy_record", { durationSeconds: 0.05 });
-    expect(recorded.ok).toBe(true);
+    expect(recorded.kind).toBe("succeeded");
     const sessionId = z.object({ id: z.string() }).parse(recorded.data?.["session"]).id;
     const replayed = await call("cappy_replay", { sessionId, noCapture: true });
-    expect(replayed.ok).toBe(true);
+    expect(replayed.kind).toBe("succeeded");
     const second = await call("cappy_run", { scenario: "boss_intro", parameters: { difficulty: 3 } });
     const captureB = z.string().parse(second.data?.["captureId"]);
-    expect(await call("cappy_compare", { captureA, captureB })).toMatchObject({ ok: true });
+    expect(await call("cappy_compare", { captureA, captureB })).toMatchObject({ kind: "succeeded" });
     expect(await call("cappy_timeline", { id: sessionId, format: "csv" })).toMatchObject({
-      ok: true,
+      kind: "succeeded",
       data: { content: expect.stringContaining("seq,t_ms,type") },
     });
     expect(await call("cappy_inventory", { kind: "capture" })).toMatchObject({
-      ok: true,
+      kind: "succeeded",
       data: { items: expect.arrayContaining([expect.objectContaining({ id: captureA })]) },
     });
-    expect(await call("cappy_clean", { ids: [sessionId] })).toMatchObject({ ok: true, data: { dryRun: true } });
+    expect(await call("cappy_clean", { ids: [sessionId] })).toMatchObject({ kind: "succeeded", data: { dryRun: true } });
     const sessionFile = path.join(harness.project, ".cappy/sessions", sessionId, "session.json");
     expect(existsSync(sessionFile)).toBe(true);
-    expect(await call("cappy_delete", { ids: [sessionId], confirmDelete: true })).toMatchObject({ ok: true, data: { dryRun: false } });
+    expect(await call("cappy_delete", { ids: [sessionId], confirmDelete: true })).toMatchObject({
+      kind: "succeeded",
+      data: { dryRun: false },
+    });
     expect(existsSync(sessionFile)).toBe(false);
   });
 
@@ -179,7 +181,7 @@ describe("local MCP", () => {
         requireSameEvents: true,
       }),
     ).toMatchObject({
-      ok: true,
+      kind: "succeeded",
       data: { builds: { a: "base", b: "alternate" }, comparison: expect.any(Object) },
     });
   });
@@ -192,7 +194,7 @@ describe("local MCP", () => {
     });
     const rejected = expect(recording).rejects.toThrow();
     await expect.poll(async () => (await readdir(path.join(harness.project, ".cappy/sessions")).catch(() => [])).length).toBe(1);
-    expect(await call("cappy_scenarios")).toMatchObject({ ok: false, error: { code: "OPERATION_BUSY" } });
+    expect(await call("cappy_scenarios")).toMatchObject({ kind: "failed", error: { code: "OPERATION_BUSY" } });
     controller.abort();
     await rejected;
     await expect
@@ -200,8 +202,8 @@ describe("local MCP", () => {
         const ids = await readdir(path.join(harness.project, ".cappy/sessions"));
         return JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", ids[0] ?? "", "session.json"), "utf8")) as unknown;
       })
-      .toMatchObject({ status: "cancelled" });
-    await expect.poll(async () => (await call("cappy_inventory")).ok).toBe(true);
+      .toMatchObject({ state: { kind: "cancelled" } });
+    await expect.poll(async () => (await call("cappy_inventory")).kind === "succeeded").toBe(true);
     expect(harness.obs.requests.map((request) => request.requestType)).toContain("StopRecord");
   });
 
@@ -215,11 +217,15 @@ describe("local MCP", () => {
     await local.close();
     const ids = await readdir(path.join(harness.project, ".cappy/sessions"));
     expect(JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", ids[0] ?? "", "session.json"), "utf8"))).toMatchObject({
-      status: "cancelled",
+      state: { kind: "cancelled" },
     });
   });
 
-  it("cancels a game waiting for its adapter and stops the child process", async () => {
+  it.each([
+    ["cappy_scenarios", {}],
+    ["cappy_run", { scenario: "boss_intro", noCapture: true }],
+    ["cappy_run", { scenario: "boss_intro" }],
+  ])("cancels a game waiting for its adapter in %s %j and stops the child process", async (tool, toolArguments) => {
     const pidFile = path.join(harness.project, "game-pid.txt");
     await writeFile(
       path.join(harness.project, "cappy.config.json"),
@@ -231,12 +237,14 @@ describe("local MCP", () => {
           args: ["-e", `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`],
         },
         adapter: { port: 0 },
+        obs: { url: harness.obs.url, scene: "Capture" },
+        tools: harness.tools,
         timeouts: { connectMs: 30_000 },
       }),
     );
     await connect();
     const controller = new AbortController();
-    const discovery = client.callTool({ name: "cappy_scenarios", arguments: {} }, undefined, { signal: controller.signal });
+    const discovery = client.callTool({ name: tool, arguments: toolArguments }, undefined, { signal: controller.signal });
     const outcome = discovery.then(
       (result) => ({ result }),
       (error: unknown) => ({ error }),
@@ -245,7 +253,7 @@ describe("local MCP", () => {
     const pid = Number(await readFile(pidFile, "utf8"));
     controller.abort();
     expect(await outcome).toHaveProperty("error");
-    await expect.poll(async () => (await call("cappy_inventory")).ok).toBe(true);
+    await expect.poll(async () => (await call("cappy_inventory")).kind === "succeeded").toBe(true);
     expect(() => process.kill(pid, 0)).toThrow();
   });
 
@@ -261,7 +269,10 @@ describe("local MCP", () => {
       expect((await executable.listTools()).tools).toHaveLength(12);
       const result = await executable.callTool({ name: "cappy_record", arguments: { durationSeconds: 0.05 } });
       expect(result.isError).toBe(false);
-      expect(envelope.parse(result.structuredContent)).toMatchObject({ ok: true, data: { session: { status: "completed" } } });
+      expect(commandEnvelope.parse(result.structuredContent)).toMatchObject({
+        kind: "succeeded",
+        data: { session: { state: { kind: "completed" } } },
+      });
       // A second protocol message proves recording never attached readline to MCP stdin.
       expect((await executable.callTool({ name: "cappy_inventory", arguments: { kind: "session" } })).isError).toBe(false);
     } finally {
@@ -296,7 +307,7 @@ describe("local MCP", () => {
               await readFile(path.join(harness.project, ".cappy/sessions", ids[0] ?? "", "session.json"), "utf8"),
             ) as unknown;
           })
-          .toMatchObject({ status: "cancelled" });
+          .toMatchObject({ state: { kind: "cancelled" } });
       } finally {
         await executable.close();
       }

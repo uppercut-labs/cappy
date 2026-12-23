@@ -50,9 +50,11 @@ npx cappy replay <session-id> --no-capture --json
 npx cappy replay <session-id> --json
 ```
 
-The last command records through OBS. A successful capture reports `data.state: succeeded` and leaves a master plus `manifest.json` under `.cappy/captures/<capture-id>/`. Repeating a capture allocates the next take; existing takes are never overwritten. Ctrl+C cancels and stops a recording Cappy started.
+The last command records through OBS. A successful capture reports `data.state: succeeded` and leaves a master plus `manifest.json` under `.cappy/captures/<capture-id>/`. Repeating a capture allocates the next take; existing takes are never overwritten. Ctrl+C cancels, stops a recording Cappy started, and closes the game.
 
-Only freeform sessions made by `record` can be replayed. A scenario session from `run` has no replay payload.
+Cappy checks the master before the capture succeeds. A black picture, a picture that stands still for more than 5 seconds, or missing sound fails it. For a game without sound, set `"check": { "sound": false }` in the preset. See [the finished-video check](presets.md#finished-video-check).
+
+The ID is `data.session.id` in the result of `record`, and `data.session.state.kind` is `completed` when the recording finished. Only freeform sessions made by `record` can be replayed. A scenario session from `run` has no replay payload.
 
 ## Without OBS
 

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Session, newId } from "@uppercut-labs/cappy-internal-core";
+import { type SessionState, newId } from "@uppercut-labs/cappy-internal-core";
 import { SessionStore, acquireRunLock, main } from "@uppercut-labs/cappy-internal-cli";
 import { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
 import { type Harness, configure, createHarness, disposeHarness, repoRoot, runCli } from "./support.js";
@@ -33,7 +33,7 @@ const root = (): string => path.join(harness.project, ".cappy");
 
 async function workspace(): Promise<ManagedWorkspace> {
   const opened = await ManagedWorkspace.open({ projectDir: harness.project });
-  if (!opened.ok) {
+  if (opened.kind === "failed") {
     throw new Error(opened.error.message);
   }
   return opened.value;
@@ -74,22 +74,21 @@ async function recordSession(): Promise<string> {
 }
 
 /** A session written directly, for states a real command only leaves behind after a crash. */
-async function writeSession(status: Session["status"], correlationId: string): Promise<string> {
+async function writeSession(status: Exclude<SessionState["kind"], "completed">, correlationId: string): Promise<string> {
   const id = newId("ses");
   const store = new SessionStore(await workspace());
   const saved = await store.save({
-    schemaVersion: 1,
+    schemaVersion: 2,
     id,
     projectId: "sim",
-    origin: "freeform",
+    origin: { kind: "freeform" },
     startedAt: new Date().toISOString(),
-    ...(status === "active" ? {} : { endedAt: new Date().toISOString() }),
+    state: status === "active" ? { kind: "active" } : { kind: status, endedAt: new Date().toISOString() },
     adapter: { name: "cappy-simulator", version: "1.0.0" },
     capabilities: ["freeform_recording"],
-    status,
     correlationId,
   });
-  if (!saved.ok) {
+  if (saved.kind === "failed") {
     throw new Error(saved.error.message);
   }
   return id;
@@ -257,7 +256,7 @@ describe("cappy clean", { timeout: 30_000 }, () => {
     const external = path.join(root(), "captures", referenced["captureId"], "notes.txt");
     await writeFile(external, "mine");
     const ws = await workspace();
-    expect((await ws.referenceFile(external, "external")).ok).toBe(true);
+    expect((await ws.referenceFile(external, "external")).kind).toBe("succeeded");
 
     const { code, result } = await clean([
       edited["captureId"],

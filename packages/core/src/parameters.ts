@@ -81,7 +81,7 @@ export function resolveScenarioParameters(scenario: Scenario, assignments: reado
 
   const resolved: ScenarioParameters = {};
   for (const name of raw.keys()) {
-    if (!(name in scenario.parameters)) {
+    if (!Object.hasOwn(scenario.parameters, name)) {
       problems.push(`unknown parameter "${name}"`);
     }
   }

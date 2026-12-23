@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 2,
+  "workspaceId": "ws_a4c6785d-4a85-4603-bae9-1a53a914e488",
+  "createdAt": "2026-12-22T23:57:17.964Z",
+  "managed": {
+    "sessions/ses_5f5e635e-cd9d-4c00-b4b6-6a9ab0b0d65a/session.json": {
+      "ownership": "managed",
+      "sha256": "03f3ec465212114d5250d9ca17d9fa20f5fa3170095f898a491a78c367447e45",
+      "bytes": 843,
+      "createdAt": "2026-12-22T23:57:18.339Z",
+      "role": "session"
+    },
+    "sessions/ses_5f5e635e-cd9d-4c00-b4b6-6a9ab0b0d65a/replay.bin": {
+      "ownership": "managed",
+      "sha256": "7f4b3a32c1c938ce1f292aad44d800df6ef97e32521c8e71831e2b1232944d73",
+      "bytes": 147,
+      "createdAt": "2026-12-22T23:57:18.331Z",
+      "role": "replay"
+    },
+    "sessions/ses_5f5e635e-cd9d-4c00-b4b6-6a9ab0b0d65a/timeline.json": {
+      "ownership": "managed",
+      "sha256": "b2a5108edfc433cba9357e7107a5ebcc0a7605d01250621d1fbfcf3ab2845bf8",
+      "bytes": 648,
+      "createdAt": "2026-12-22T23:57:18.336Z",
+      "role": "timeline"
+    },
+    "logs/op_57115f08-0995-482f-b4a6-4c0404500463.jsonl": {
+      "ownership": "managed",
+      "sha256": "e061e495a83e6f627abce1c84c04c6cde7e0a54a53b1b7ece35739b12f6283ce",
+      "bytes": 737,
+      "createdAt": "2026-12-22T23:57:18.351Z",
+      "role": "log"
+    },
+    "sessions/ses_6659889b-c0bc-450a-9329-f024b7d0c8c3/session.json": {
+      "ownership": "managed",
+      "sha256": "b39a9f4092267026cd64fb33c4bae1283248b4d44c0eacbc6ffeb0f1a97e943a",
+      "bytes": 623,
+      "createdAt": "2026-12-22T23:57:18.807Z",
+      "role": "session"
+    },
+    "captures/cap_5f7758ba-437e-4770-a288-e8cf85197590/master.mkv": {
+      "ownership": "managed",
+      "sha256": "574c7a16f247638c35b6c65e22ec5137739dd683fb4bbf6833040b2144fdbab9",
+      "bytes": 15198,
+      "createdAt": "2026-12-22T23:57:18.757Z",
+      "role": "master"
+    },
+    "captures/cap_5f7758ba-437e-4770-a288-e8cf85197590/manifest.json": {
+      "ownership": "managed",
+      "sha256": "0629d34675c540d8eacc3c397d613cf7b82321a364d962ebbc4edb140e0321f0",
+      "bytes": 4098,
+      "createdAt": "2026-12-22T23:57:18.811Z",
+      "role": "manifest"
+    },
+    "logs/op_fd48b2ad-8b7b-4899-9265-b461f06bbcce.jsonl": {
+      "ownership": "managed",
+      "sha256": "241e45f812b4e92be4fcfc271f295a3843ea73a6158fc047afb88cb4dd4cd5bd",
+      "bytes": 2817,
+      "createdAt": "2026-12-22T23:57:18.817Z",
+      "role": "log"
+    },
+    "logs/op_03c5461a-8646-411f-83d9-12fea83cf11d.jsonl": {
+      "ownership": "managed",
+      "sha256": "611f35a4529fab318fc16f8866c0605a88f9ba61e802fc9e49830bc200085750",
+      "bytes": 494,
+      "createdAt": "2026-12-22T23:57:18.954Z",
+      "role": "log"
+    },
+    "sessions/ses_2f27208c-972e-4f23-bb6c-686d3a99c3f6/session.json": {
+      "ownership": "managed",
+      "sha256": "8266018d4d2b87e15d377993a08b33ec499a4b2d748e662d4567f3c1b1fb84f3",
+      "bytes": 530,
+      "createdAt": "2026-12-22T23:57:19.426Z",
+      "role": "session"
+    },
+    "sessions/ses_2f27208c-972e-4f23-bb6c-686d3a99c3f6/timeline.json": {
+      "ownership": "managed",
+      "sha256": "28bfe0f372f123b73793751d900393e14d86e05aa30842c46fd5b651af61043a",
+      "bytes": 648,
+      "createdAt": "2026-12-22T23:57:19.421Z",
+      "role": "timeline"
+    },
+    "logs/op_0224f83c-ed5d-4870-ae1f-2767688f6390.jsonl": {
+      "ownership": "managed",
+      "sha256": "233eb13b1f5bfb2fbf814e7ccc0f50948b346b4d8d9d427b938405d608bd928b",
+      "bytes": 694,
+      "createdAt": "2026-12-22T23:57:19.439Z",
+      "role": "log"
+    },
+    "sessions/ses_b3fa9f4f-c598-410d-8853-3b48cb7ea276/session.json": {
+      "ownership": "managed",
+      "sha256": "58c6220ca8ea08360b9515964f05500e0f36913105425984a468e9276f9345d3",
+      "bytes": 486,
+      "createdAt": "2026-12-22T23:57:19.594Z",
+      "role": "session"
+    }
+  },
+  "references": {},
+  "retiredTakes": {}
+}

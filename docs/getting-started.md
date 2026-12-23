@@ -56,6 +56,7 @@ Make a project directory anywhere and add `cappy.config.json`. Start from [cappy
   "obs": { "url": "ws://127.0.0.1:4455", "passwordEnv": "CAPPY_OBS_PASSWORD", "scene": "Capture" },
   "presets": {
     "trailer": {
+      "check": { "sound": false },
       "derivatives": [
         { "kind": "mp4", "role": "delivery" },
         { "kind": "thumbnail", "role": "thumb", "options": { "at": 1 } },
@@ -73,6 +74,7 @@ Make a project directory anywhere and add `cappy.config.json`. Start from [cappy
   - Windows PowerShell: `$env:CAPPY_OBS_PASSWORD = '…'`
 - If OBS authentication is off, remove `passwordEnv`.
 - Add `.cappy/` to the project's `.gitignore`.
+- The demo makes no sound, and Cappy fails a capture without sound unless its preset turns that check off. Leave `check` out for a game that you can hear. See [the finished-video check](presets.md#finished-video-check).
 - The `settled` still is anchored to the demo's `SETTLED` event rather than a fixed second. It is optional because only `orb_launch` emits that event. See [presets.md](presets.md) for anchors.
 
 ## 5. Check the setup

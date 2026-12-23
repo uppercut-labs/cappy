@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "ses_93c0970c-2256-4ea5-9e77-fcfb051affb2",
+  "projectId": "old-sessions",
+  "origin": "freeform",
+  "startedAt": "2026-12-22T23:57:18.016Z",
+  "endedAt": "2026-12-22T23:57:18.337Z",
+  "adapter": {
+    "name": "cappy-adapter-simulator",
+    "version": "0.1.0"
+  },
+  "gameBuild": "simulator-build-1",
+  "capabilities": [
+    "deterministic_replay",
+    "freeform_recording",
+    "replay",
+    "scenarios"
+  ],
+  "replay": {
+    "path": "sessions/ses_93c0970c-2256-4ea5-9e77-fcfb051affb2/replay.bin",
+    "bytes": 147,
+    "sha256": "7f4b3a32c1c938ce1f292aad44d800df6ef97e32521c8e71831e2b1232944d73",
+    "format": "cappy-sim-replay-v1",
+    "requiredCapabilities": [
+      "deterministic_replay",
+      "replay"
+    ]
+  },
+  "status": "completed",
+  "correlationId": "op_705e0310-9c08-46b3-9065-de8d592e2b55"
+}

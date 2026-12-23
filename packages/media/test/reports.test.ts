@@ -34,15 +34,15 @@ describe("ffprobe reports", () => {
   it("fails a report that is not an object instead of crashing", async (): Promise<void> => {
     const ffprobe: string = await fakeFfprobe("null");
     const probed: Result<MediaInfo> = await probeMedia(ffprobe, "master.mkv", { timeoutMs: 20_000 });
-    expect(!probed.ok && probed.error.code).toBe("MEDIA_PROBE_FAILED");
+    expect(probed.kind === "failed" && probed.error.code).toBe("MEDIA_PROBE_FAILED");
     const encoded: Result<EncodedVideo> = await probeEncodedVideo(ffprobe, "master.mp4", 20_000);
-    expect(!encoded.ok && encoded.error.code).toBe("MEDIA_PROBE_FAILED");
+    expect(encoded.kind === "failed" && encoded.error.code).toBe("MEDIA_PROBE_FAILED");
   });
 
   it("reads past an entry that is not a stream", async (): Promise<void> => {
     const ffprobe: string = await fakeFfprobe(JSON.stringify({ streams: [null, { codec_type: "video", width: 2, height: 4 }] }));
     const probed: Result<MediaInfo> = await probeMedia(ffprobe, "master.mkv", { timeoutMs: 20_000 });
-    expect(probed).toEqual({ ok: true, value: { formatName: "unknown", width: 2, height: 4 } });
+    expect(probed).toEqual({ kind: "succeeded", value: { formatName: "unknown", width: 2, height: 4 } });
   });
 });
 
@@ -55,7 +55,7 @@ describe("unresolved event anchors", () => {
       options: { at: { where: { wall: "none" }, occurrence: "every", event: "BOUNCE" } },
     };
     const expanded = expandDerivative(derivative, { timeline: [] });
-    expect(!expanded.ok && JSON.stringify(expanded.error.details?.["at"])).toBe(
+    expect(expanded.kind === "failed" && JSON.stringify(expanded.error.details?.["at"])).toBe(
       '{"offset":0,"occurrence":"every","where":{"wall":"none"},"event":"BOUNCE"}',
     );
   });

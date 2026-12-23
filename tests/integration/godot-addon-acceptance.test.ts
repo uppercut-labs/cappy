@@ -134,6 +134,66 @@ const FILE_PROBE = [
   "\tquit(0)",
 ].join("\n");
 
+/*
+ * Calls the typed public methods with loosely typed values, then with typed ones. Godot reports a
+ * rejected argument as a script error and leaves only the function that made the call, so every
+ * loose call has its own function. A result stays a plain Dictionary: rejecting it would leave the
+ * operation open.
+ */
+const TYPED_CALLS: string = [
+  "extends SceneTree",
+  "",
+  'const Adapter: GDScript = preload("res://addons/cappy/cappy_adapter.gd")',
+  'const Operation: GDScript = preload("res://addons/cappy/cappy_operation.gd")',
+  "",
+  "func _initialize() -> void:",
+  "\tvar adapter: Adapter = Adapter.new()",
+  "\t_loose_parameters(adapter)",
+  "\t_loose_options(adapter)",
+  "\t_loose_capabilities(adapter)",
+  "\t_loose_literal_without_a_static_type()",
+  "\t_plain_result()",
+  "\t_typed(adapter)",
+  "\tadapter.free()",
+  "\tquit(0)",
+  "",
+  "func _noop(_operation: RefCounted) -> void:",
+  "\tpass",
+  "",
+  "func _loose_parameters(adapter: Adapter) -> void:",
+  "\tvar specs: Dictionary = {}",
+  '\tadapter.register_scenario("loose", "Loose", specs, _noop, _noop)',
+  '\tprint("ACCEPTED_LOOSE_PARAMETERS")',
+  "",
+  "func _loose_options(adapter: Adapter) -> void:",
+  "\tvar options: Dictionary = {}",
+  '\tadapter.register_scenario("loose", "Loose", {}, _noop, _noop, options)',
+  '\tprint("ACCEPTED_LOOSE_OPTIONS")',
+  "",
+  "func _loose_capabilities(adapter: Adapter) -> void:",
+  '\tvar names: Array = ["time_scale"]',
+  "\tadapter.declare_capabilities(names)",
+  '\tprint("ACCEPTED_LOOSE_CAPABILITIES")',
+  "",
+  "func _loose_literal_without_a_static_type() -> void:",
+  "\tvar adapter: Node = Adapter.new()",
+  '\tadapter.call("declare_capabilities", ["time_scale"])',
+  '\tprint("ACCEPTED_LOOSE_LITERAL")',
+  "",
+  "func _plain_result() -> void:",
+  '\tvar operation: Operation = Operation.new("plain", "scenario")',
+  '\tvar result: Dictionary = {"ticks": 1}',
+  "\toperation.complete(result)",
+  '\tprint("PLAIN_RESULT_DONE " + str(operation.done))',
+  "",
+  "func _typed(adapter: Adapter) -> void:",
+  "\tvar specs: Dictionary[String, Variant] = {}",
+  '\tvar names: Array[String] = ["time_scale"]',
+  '\tadapter.register_scenario("typed", "Typed", specs, _noop, _noop)',
+  "\tadapter.declare_capabilities(names)",
+  '\tprint("TYPED_CALLS_DONE")',
+].join("\n");
+
 const ENGINE_TIMEOUT: number = 90_000;
 
 /**
@@ -179,8 +239,9 @@ afterEach(async (): Promise<void> => {
   await disposeHarness(holder);
 });
 
-it("keeps addon GDScript lines short, protects release validation, and keeps the Autoload unnamed", async (): Promise<void> => {
+it("keeps addon GDScript lines short, protects release validation, and names only the two public classes", async (): Promise<void> => {
   const root: string = path.join(repoRoot, "adapters/godot/addons/cappy");
+  const classNames: string[] = [];
   for (const name of await readdir(root)) {
     if (!name.endsWith(".gd")) {
       continue;
@@ -189,9 +250,11 @@ it("keeps addon GDScript lines short, protects release validation, and keeps the
     const lines: string[] = text.split("\n");
     const overlong: number[] = lines.flatMap((line: string, index: number): number[] => (line.length >= 100 ? [index + 1] : []));
     expect(overlong, name).toEqual([]);
-    expect(text, name).not.toMatch(/^class_name\b/m);
+    classNames.push(...[...text.matchAll(/^class_name\s+(\w+)/gm)].map((match: RegExpMatchArray): string => `${name}: ${match[1]}`));
     expect(text, name).not.toMatch(/\bassert\(/);
   }
+  // Godot rejects a class named like the Autoload, so the adapter's class is not "Cappy".
+  expect(classNames.sort()).toEqual(["cappy_adapter.gd: CappyAdapter", "cappy_operation.gd: CappyOperation"]);
 });
 
 describe.runIf(engine !== undefined)("Godot addon runtime gates", { timeout: 180_000 }, (): void => {
@@ -206,6 +269,36 @@ describe.runIf(engine !== undefined)("Godot addon runtime gates", { timeout: 180
     const output: string = await runEngine(godot, ["--headless", "--path", demo, "--script", "res://check_addon.gd"], holder.project);
     expect(output).not.toMatch(/Parse Error|SCRIPT ERROR/);
     expect(output).toContain("CAPPY_ADDON_SCRIPT_GATE_OK");
+  });
+
+  it("rejects loosely typed arguments to the public methods and accepts typed ones", async (): Promise<void> => {
+    await writeFile(path.join(demo, "check_types.gd"), TYPED_CALLS + "\n");
+    const output: string = await runEngine(godot, ["--headless", "--path", demo, "--script", "res://check_types.gd"], holder.project);
+    expect(output).not.toMatch(/Parse Error/);
+    expect(output).not.toContain("ACCEPTED_LOOSE");
+    expect(output.match(/SCRIPT ERROR: Invalid type in function '(register_scenario|declare_capabilities)[^']*'/g)).toHaveLength(4);
+    expect(output).toContain("TYPED_CALLS_DONE");
+    expect(output).toContain("PLAIN_RESULT_DONE true");
+  });
+
+  it("runs a game that names CappyAdapter and CappyOperation without preloading them", async (): Promise<void> => {
+    const script: string = path.join(demo, "main.gd");
+    const source: string = await readFile(script, "utf8");
+    const preload: string = 'const Operation := preload("res://addons/cappy/cappy_operation.gd")\n';
+    expect(source).toContain(preload);
+    const named: string = source
+      .replace(preload, "")
+      .replace(/\bOperation\b(?=\s*(=|\)|$))/gm, "CappyOperation")
+      .replace("func _validate_orb(parameters: Dictionary)", "func _validate_orb(parameters: Dictionary[String, Variant])")
+      .replace("func _ready() -> void:\n", "func _ready() -> void:\n\tvar adapter: CappyAdapter = Cappy\n\tprint(adapter.is_active())\n");
+    await writeFile(script, named);
+    // Godot lists global class names when it imports the project.
+    const imported: string = await runEngine(godot, ["--headless", "--path", demo, "--import"], holder.project);
+    expect(imported).not.toMatch(/Parse Error|SCRIPT ERROR/);
+    await configure(holder, {}, { game: { command: godot, args: ["--headless", "--path", demo] }, timeouts: { connectMs: 30_000 } });
+    const ran: Awaited<ReturnType<typeof runCli>> = await runCli(holder, ["run", "orb_launch", "--param", "power=4"]);
+    expect(ran.code, JSON.stringify(ran.result["error"])).toBe(0);
+    expect(ran.result["data"]["events"].at(-1)["type"]).toBe("SETTLED");
   });
 
   it("reports missing and unwritable replay files without null dereferences and round-trips a file handoff", async (): Promise<void> => {

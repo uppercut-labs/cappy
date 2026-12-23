@@ -65,7 +65,7 @@ function fromError(id: string, error: CappyError): DoctorCheck {
 export async function doctor(context: CommandContext): Promise<CommandResult<DoctorReport>> {
   const checks: DoctorCheck[] = [];
   const loaded: Result<LoadedConfig> = await loadProjectConfig(context);
-  if (!loaded.ok) {
+  if (loaded.kind === "failed") {
     checks.push(fromError("config", loaded.error));
     return commandFailure("doctor", loaded.error, { correlationId: context.correlationId, data: { checks } });
   }
@@ -81,7 +81,7 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
   } else {
     checks.push(check("workspace.root", "pass", `managed root is ${root}`, { root, default: isDefault }));
     const opened: Result<ManagedWorkspace> = await ManagedWorkspace.open({ projectDir, config });
-    if (!opened.ok) {
+    if (opened.kind === "failed") {
       checks.push(fromError("workspace", opened.error));
     } else {
       try {
@@ -121,7 +121,7 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
   checks.push(await gameCheck("game", config));
   for (const name of Object.keys(config.builds)) {
     const selected: Result<CappyConfig> = selectBuild(config, name);
-    if (selected.ok) {
+    if (selected.kind === "succeeded") {
       checks.push(await gameCheck(`game.${name}`, selected.value));
       gameRoots.add(godotProjectDir(selected.value, projectDir));
     }
@@ -135,7 +135,7 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
   // FFmpeg and ffprobe.
   for (const tool of ["ffmpeg", "ffprobe"] as const) {
     const located: Result<ToolInfo> = await locateTool(tool, config.tools, { projectDir, env: context.env });
-    if (!located.ok) {
+    if (located.kind === "failed") {
       checks.push(fromError(tool, located.error));
       continue;
     }
@@ -153,7 +153,7 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
     checks.push(...(await portableChecks(portableObsHost(context.env), scenes)));
   } else {
     const probe: Result<ObsProbe> = await probeObs(config.obs, { env: context.env, timeoutMs: config.timeouts.obsMs });
-    if (!probe.ok) {
+    if (probe.kind === "failed") {
       checks.push(fromError("obs", probe.error));
       if (scenes.length > 0) {
         checks.push(check("obs.scenes", "skip", "skipped because OBS is unavailable"));
@@ -260,7 +260,7 @@ async function checkWindowRecorder(config: CappyConfig, context: CommandContext)
     return undefined;
   }
   const prepared: Result<HelperCommand> = await prepareWindowHelper(context.windowHelper);
-  if (prepared.ok) {
+  if (prepared.kind === "succeeded") {
     return check(id, "pass", "the window recorder can record here", { presets });
   }
   const { code, message, details }: CappyError = prepared.error;
