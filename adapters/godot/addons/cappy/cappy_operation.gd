@@ -15,6 +15,10 @@ signal finished(operation: CappyOperation)
 
 enum OperationState { PREPARING, READY, RUNNING }
 
+const UNDRAWN_MESSAGE: String = (
+	"Godot skipped drawing %d of the operation's %d frames, so the movie repeats old pictures. "
+	+ "Keep the game's window on the screen and not minimized while it renders"
+)
 const ReplayPayload = preload("res://addons/cappy/cappy_replay_payload.gd")
 
 ## Operation ID assigned by the controller.
@@ -35,6 +39,7 @@ var done: bool = false
 var _state: OperationState = OperationState.PREPARING
 var _started_msec: int = 0
 var _started_frame: int = 0
+var _started_drawn: int = 0
 var _frame_rate: int = 0
 
 
@@ -123,6 +128,10 @@ func complete(
 		return
 	var message: Dictionary = {"type": "completed", "op": id}
 	if is_frame_exact():
+		var undrawn: int = _undrawn_frames()
+		if undrawn > 0:
+			fail("MOVIE_FRAMES_NOT_DRAWN", UNDRAWN_MESSAGE % [undrawn, elapsed_frames()])
+			return
 		# The first frame after the operation: it covered frames [started, this).
 		message["frame"] = Engine.get_process_frames()
 	if not result.is_empty():
@@ -174,11 +183,21 @@ func begin_running(movie_rate: int) -> void:
 	_state = OperationState.RUNNING
 	_started_msec = Time.get_ticks_msec()
 	_started_frame = Engine.get_process_frames()
+	_started_drawn = Engine.get_frames_drawn()
 	_frame_rate = movie_rate
 	var message: Dictionary = {"type": "started", "op": id}
 	if is_frame_exact():
 		message["frame"] = _started_frame
 	message_ready.emit(message)
+
+
+## Frames of this operation that Godot did not draw, for example because macOS hid the window.
+## Movie Maker writes the last picture again for each of them. A game in low-processor mode, or
+## one that turned the render loop off, skips frames on purpose.
+func _undrawn_frames() -> int:
+	if OS.low_processor_usage_mode or not RenderingServer.render_loop_enabled:
+		return 0
+	return maxi(elapsed_frames() - (Engine.get_frames_drawn() - _started_drawn), 0)
 
 
 func request_stop() -> void:
