@@ -15,13 +15,14 @@ import {
   exitCodeFor,
   newCorrelationId,
   selectBuild,
+  errorCode,
 } from "@uppercut-labs/cappy-internal-core";
 import { z } from "zod";
 import type { CaptureReport } from "../capture-job.js";
 import { type SelectedPreset, selectPreset } from "../capture.js";
 import { type CommandContext, textFlag } from "../context.js";
 import { loadProjectConfig } from "../project.js";
-import { errorCode, thrownMessage } from "../thrown.js";
+import { thrownMessage } from "../thrown.js";
 import { type ReplayReport, replay } from "./replay.js";
 import { type RunReport, run } from "./run.js";
 

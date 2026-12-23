@@ -9,9 +9,9 @@ import {
   cappyError,
   commandFailure,
   commandSuccess,
+  assertNever,
 } from "@uppercut-labs/cappy-internal-core";
 import { type CleanupReport, type ManagedFile, ManagedWorkspace, resolveWorkspaceRoot } from "@uppercut-labs/cappy-internal-workspace";
-import { assertNever } from "../assert-never.js";
 import { type CommandContext, textFlag } from "../context.js";
 import { type ItemKind, type WorkspaceItem, filesOnDisk, readInventory } from "../inventory.js";
 import { liveCorrelationIds } from "../log.js";

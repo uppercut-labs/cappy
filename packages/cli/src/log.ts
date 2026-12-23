@@ -1,10 +1,9 @@
 import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
-import { boundDetails } from "@uppercut-labs/cappy-internal-core";
+import { boundDetails, errorCode } from "@uppercut-labs/cappy-internal-core";
 import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
 import { z } from "zod";
-import { errorCode } from "./thrown.js";
 
 export type LogEntry = {
   readonly at: string;

@@ -1,9 +1,9 @@
+import { errorCode } from "@uppercut-labs/cappy-internal-core";
 import { randomUUID } from "node:crypto";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
-import { errorCode } from "./error-code.js";
 import { REGISTRY_FILENAME } from "./paths.js";
 
 const isoTimestamp: z.ZodISODateTime = z.iso.datetime({ offset: true });
