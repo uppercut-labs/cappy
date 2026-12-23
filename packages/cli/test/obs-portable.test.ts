@@ -1,6 +1,7 @@
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ok } from "@uppercut-labs/cappy-internal-core";
 import type * as Obs from "@uppercut-labs/cappy-internal-obs";
 import { RELEASE_FILES, writeFakeObsProgram } from "../../obs/test/portable-support.js";
 import { type Harness, configure, createHarness, disposeHarness, runCli } from "./support.js";
@@ -17,10 +18,7 @@ vi.mock("@uppercut-labs/cappy-internal-obs", async (original) => {
     portableObsHost: (env: NodeJS.ProcessEnv): Obs.PortableObsHost => actual.portableObsHost(env, "win32", "x64"),
     // The download is tested in the obs package. Here the files are already in place, as after a new install.
     installPortableObs: (host: Obs.PortableObsHost): ReturnType<typeof Obs.installPortableObs> =>
-      Promise.resolve({
-        kind: "succeeded",
-        value: { version: host.release.version, directory: path.join(host.home, host.release.version), changed: isNewInstall },
-      }),
+      Promise.resolve(ok({ version: host.release.version, directory: path.join(host.home, host.release.version), changed: isNewInstall })),
   };
 });
 
