@@ -3,10 +3,10 @@ import {
   type ArtifactManifest,
   type CappyError,
   type CaptureSource,
-  type ChildExit,
   type CommandResult,
   type MovieLaunch,
   type Result,
+  type StoppedProcess,
   cappyError,
   commandFailure,
   commandSuccess,
@@ -114,6 +114,20 @@ function waitForEnding(operation: AdapterOperation, interrupts: Interrupts, reco
   ]);
 }
 
+/** Wait until the video shows the game, so that it has the whole start of the operation. Returns what ended the capture first, if anything did. */
+function waitForPicture(
+  operation: AdapterOperation,
+  interrupts: Interrupts,
+  recording: CaptureRecording,
+): Promise<OperationEnding | undefined> {
+  return Promise.race<OperationEnding | undefined>([
+    recording.failed(),
+    interrupts.cancel.then((): CancelRequested => ({ kind: "cancel" })),
+    operation.completion.then((result: Result<OperationOutcome>): OperationSettled => ({ kind: "settled", result })),
+    recording.shown().then((): undefined => undefined),
+  ]);
+}
+
 /** End the operation the way its ending asks for. */
 async function endOperation(operation: AdapterOperation, ending: OperationEnding): Promise<Result<OperationOutcome>> {
   switch (ending.kind) {
@@ -141,7 +155,12 @@ async function runOperation(
   interrupts: Interrupts,
   label: CapturePlan["label"],
 ): Promise<Result<CompletedOperation>> {
-  const { setup, progress }: RunningCapture = capture;
+  const { command, setup, progress }: RunningCapture = capture;
+  const early: OperationEnding | undefined = await waitForPicture(operation, interrupts, recording);
+  if (early !== undefined) {
+    const judged: Result<OperationOutcome> = await recording.judge(await endOperation(operation, early));
+    return judged.kind === "failed" ? judged : err(cappyError("INTERNAL_ERROR", "the operation completed before it started", command));
+  }
   const started: Result<void> = await operation.start(setup.config.timeouts.readyMs);
   if (started.kind === "failed") {
     return started;
@@ -228,8 +247,8 @@ export async function executeCapture(
   const closeGame = async (): Promise<void> => {
     if (game !== undefined && !isGameClosed) {
       isGameClosed = true;
-      const exit: ChildExit = await game.close(recording.exitGraceMs);
-      log.record("game.closed", { exitCode: exit.exitCode, signal: exit.signal });
+      const { exitCode, signal, cleanupError }: StoppedProcess = await game.close(recording.exitGraceMs);
+      log.record("game.closed", { exitCode, signal, ...(cleanupError === undefined ? {} : { cleanupError }) });
     }
   };
 

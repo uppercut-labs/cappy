@@ -12,6 +12,7 @@ import {
   runProcess,
 } from "@uppercut-labs/cappy-internal-core";
 import { type FfprobeReport, type FfprobeStream, parseFfprobeReport } from "./ffprobe.js";
+import { PICTURE_AREA } from "./picture-area.js";
 
 /*
  * The movie recorder's media work (SPEC 12.1): a game renders every frame
@@ -122,8 +123,6 @@ export async function inspectFrames(range: FrameRange): Promise<Result<{ width: 
   return ok(size);
 }
 
-/** How much of a frame's width and height the blank check looks at, around the middle: a thin border is no picture. */
-const BLANK_AREA = 0.96 as const;
 /** How many of the lightest and of the darkest pixels the blank check leaves out: a speck is no picture either. */
 const STRAY_PIXELS = 16 as const;
 /**
@@ -147,7 +146,7 @@ async function frameSpread(ffmpeg: string, file: string, scratchFile: string, ti
       "-i",
       file,
       "-vf",
-      `crop=iw*${BLANK_AREA}:ih*${BLANK_AREA},format=gray`,
+      `crop=iw*${PICTURE_AREA}:ih*${PICTURE_AREA},format=gray`,
       "-f",
       "rawvideo",
       scratchFile,

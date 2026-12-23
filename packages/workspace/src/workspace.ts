@@ -378,6 +378,8 @@ export class ManagedWorkspace {
       try {
         target = await this.prepareTarget(relativePath, options);
         const temp: string = this.tempPathFor(target.hostPath);
+        // Hashing a long recording takes seconds. Cappy may be ended before it is done, so the file is moved only then.
+        const sourceDigest: FileDigest | undefined = options.move === true ? await hashFile(sourcePath) : undefined;
         let moved: boolean = false;
         if (options.move === true) {
           try {
@@ -392,7 +394,7 @@ export class ManagedWorkspace {
         if (!moved) {
           await copyFile(sourcePath, temp, constants.COPYFILE_EXCL);
         }
-        const digest: FileDigest = await hashFile(temp);
+        const digest: FileDigest = sourceDigest ?? (await hashFile(temp));
         await this.publish(temp, target.hostPath, options.replace === true);
         if (options.move === true && !moved) {
           await unlink(sourcePath);

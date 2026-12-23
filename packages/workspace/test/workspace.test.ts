@@ -1,6 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, unlink, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, truncate, unlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -181,6 +182,32 @@ describe("managed writes", () => {
     expect(result.kind).toBe("succeeded");
     expect(existsSync(produced)).toBe(false);
     expect(await readFile(path.join(workspace.root, "captures/cap_1/delivery.mp4"), "utf8")).toBe("video bytes");
+  });
+
+  /** Windows ends Cappy 5 seconds after its console window was closed, and hashing a long recording can take longer. */
+  it("leaves a moved file where it was when Cappy is ended while it hashes it", async () => {
+    const workspace = await open();
+    const produced = path.join(outside, "recording.mkv");
+    await writeFile(produced, "");
+    await truncate(produced, 4 * 1024 ** 3);
+    const dist: string = new URL("../dist/index.js", import.meta.url).href;
+    const program: string = `
+      const { ManagedWorkspace } = await import(${JSON.stringify(dist)});
+      const { value } = await ManagedWorkspace.open({ projectDir: ${JSON.stringify(project)} });
+      process.stdout.write("opened");
+      await value.publishFile(${JSON.stringify(produced)}, "captures/cap_1/master.mkv", { move: true });
+      process.stdout.write("published");
+    `;
+    const child = spawn(process.execPath, ["--input-type=module", "--eval", program], { stdio: ["ignore", "pipe", "inherit"] });
+    const said: string[] = [];
+    child.stdout.on("data", (chunk: Buffer): void => {
+      said.push(chunk.toString());
+      setTimeout((): boolean => child.kill("SIGKILL"), 300);
+    });
+    await once(child, "close");
+    expect(said).toEqual(["opened"]);
+    expect(existsSync(produced)).toBe(true);
+    expect(await readdir(path.join(workspace.root, "captures/cap_1"))).toEqual([]);
   });
 
   it("leaves no temp files behind after a rejected publish", async () => {

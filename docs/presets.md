@@ -60,6 +60,8 @@ In a scene you made, the scene must have exactly one visible Window Capture or G
 
 While recording, Cappy takes a small screenshot of the live scene four times a second until it shows something. A picture that stays black for `blackAfterMs` fails the capture with `OBS_PICTURE_BLACK`. One flat colour, such as the white window many games show while they load, counts neither as black nor as the game: Cappy keeps looking. When the window is open before recording starts, Cappy gives it up to two seconds to show a picture first, so the master does not open on black.
 
+A window that was open before recording and is still black after that holds the scenario or replay back: Cappy tells the game to start only once OBS shows something, so the video has the whole start. If the window stays black for `blackAfterMs`, the capture fails and the scenario never starts. So a game whose window is open has to show something before it is told to start; a loading screen or one flat colour is enough. A window that opens later, while OBS records, does not hold anything back.
+
 A capture that fails with either code keeps its master in the capture's folder, so you can look at what was recorded.
 
 #### A managed scene
@@ -173,7 +175,7 @@ Every capture's master is checked before the capture counts as succeeded, whiche
 
 | Check | Fails when | Failure code |
 | --- | --- | --- |
-| `black` | Every frame is black from the first to the last: every pixel at limited-range luma 24 or lower (16 is true black). A fade, a black loading screen, or a dark scene with anything lit does not count. | `VIDEO_BLACK` |
+| `black` | Every frame is black from the first to the last: every pixel at limited-range luma 24 or lower (16 is true black), leaving out a border of 2 % on each side. A fade, a black loading screen, or a dark scene with anything lit does not count. | `VIDEO_BLACK` |
 | `frozen` | The picture stays the same for longer than `maxMs` (default 5000). A small moving object or a changing number counts as a change; an encoder's noise does not. A master shorter than `maxMs` cannot fail. | `VIDEO_FROZEN` |
 | `sound` | There is no audio stream, or no track's loudest sample is above -70 dBFS. | `VIDEO_SILENT` |
 
@@ -196,6 +198,8 @@ The manifest records each verdict with what was measured, so you can see how clo
   "sound": { "verdict": "passed", "tracks": 1, "peakDb": -3.1, "meanDb": -19.4, "silentAtDb": -70 }
 }
 ```
+
+A capture whose picture is still black when its scenario or replay starts succeeds with a warning, such as "the picture is black for the first 1.04 s of the scenario". Usually the game's window opened late, and the start of the scenario is missing from the video. A game that fades in from black looks the same, so it does not fail the capture. Up to 250 ms of black is not warned about. `black` then also holds `blackAtStartMs`, the time the picture stayed black after the start, also when it was too short for a warning. With `"black": false` there is no warning.
 
 `verdict` is `passed`, `failed`, `off`, or, for `frozen` on a master that failed as black, `skipped`. `longestMs` is 0 when no still stretch reached 100 ms. A failed capture keeps its master, so you can watch it; no derivatives are made from it. If the check itself cannot run, for example because FFmpeg stops with an error or its output cannot be read, the capture fails with `VIDEO_CHECK_FAILED`: a master that was not checked never passes. Manifests from Cappy 1.x may also say `warning`, for a frozen or silent master of a preset without `check`.
 

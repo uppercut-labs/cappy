@@ -6,7 +6,7 @@ import type { FakeObsOptions } from "@uppercut-labs/cappy-fixture-fake-obs";
 import { manifestSchema } from "@uppercut-labs/cappy-internal-core";
 import { PORTABLE_OBS_RELEASE } from "@uppercut-labs/cappy-internal-obs";
 import { RELEASE_FILES } from "../../obs/test/portable-support.js";
-import { type Harness, configure, createHarness, disposeHarness, runCli } from "./support.js";
+import { type Harness, cancelWhen, configure, createHarness, disposeHarness, runCli } from "./support.js";
 
 /*
  * OBS presets that name a window, watch the live picture, or let Cappy make
@@ -102,6 +102,81 @@ describe("cappy run with an OBS window", () => {
       error: { code: "OBS_PICTURE_BLACK" },
       data: { state: "failed", artifacts: [{ role: "master" }] },
     });
+  });
+
+  /** What Cappy's own log says happened, in order. */
+  async function logged(result: Record<string, any>): Promise<string[]> {
+    const lines: string[] = (await readFile(path.join(harness.project, ".cappy", result["data"]["log"]), "utf8")).trim().split("\n");
+    return lines.map((line: string): string => (JSON.parse(line) as { event: string }).event);
+  }
+
+  it("does not start the scenario before a window it found shows a picture", async () => {
+    await configurePreset({ window: { title: "Demo Game" } }, { inputs: [source], currentScene: "Capture" });
+    harness.obs.openWindow(GAME, "black");
+    let shownAfterMs: number | undefined;
+    let recordingSince: number | undefined;
+    const showing: NodeJS.Timeout = setInterval(() => {
+      if (!harness.obs.recording) return;
+      recordingSince ??= performance.now();
+      if (shownAfterMs === undefined && performance.now() - recordingSince > 1_000) {
+        shownAfterMs = performance.now() - recordingSince;
+        harness.obs.openWindow(GAME, "content");
+      }
+    }, 20);
+    const { code, result } = await runCli(harness, ["run", "boss_intro"]);
+    clearInterval(showing);
+    expect(code, JSON.stringify(result["error"])).toBe(0);
+    const manifest = await readManifest(result);
+    const started = manifest["timing"]["timeline"].find((event: { type: string }) => event.type === "SCENARIO_STARTED");
+    expect(shownAfterMs).toBeGreaterThan(1_000);
+    expect(started["t"]).toBeGreaterThan(900);
+    expect(manifest["result"]["checks"]).toContainEqual({ name: "obs.picture", passed: true });
+  });
+
+  it("never starts the scenario when a window it found stays black, and keeps the master to look at", async () => {
+    await configurePreset({ window: { title: "Demo Game" }, blackAfterMs: 500 }, { inputs: [source], currentScene: "Capture" });
+    harness.obs.openWindow(GAME, "black");
+    const { code, result } = await runCli(harness, ["run", "boss_intro"], SLOW);
+    expect(code).toBe(1);
+    expect(result).toMatchObject({ error: { code: "OBS_PICTURE_BLACK" }, data: { artifacts: [{ role: "master" }] } });
+    expect((await readManifest(result))["result"]["checks"]).toContainEqual(
+      expect.objectContaining({ name: "obs.picture", passed: false }),
+    );
+    const events: string[] = await logged(result);
+    expect(events).toContain("recording.started");
+    expect(events).not.toContain("operation.started");
+  });
+
+  it("can be cancelled while it waits for the picture", async () => {
+    await configurePreset({ window: { title: "Demo Game" }, blackAfterMs: 60_000 }, { inputs: [source], currentScene: "Capture" });
+    harness.obs.openWindow(GAME, "black");
+    const { code, result } = await runCli(harness, ["run", "boss_intro"], {
+      interrupts: cancelWhen(() => harness.obs.recording, 300),
+    });
+    expect(code).toBe(130);
+    expect(result).toMatchObject({ error: { code: "OPERATION_CANCELLED" }, data: { state: "cancelled" } });
+    expect(await logged(result)).not.toContain("operation.started");
+    expect(harness.obs.recording).toBe(false);
+  });
+
+  it("starts the scenario at once when the window opens on one flat colour, or OBS gives no screenshots", async () => {
+    await configurePreset({ window: { title: "Demo Game" } }, { inputs: [source], currentScene: "Capture" });
+    harness.obs.openWindow(GAME, "white");
+    const flat = await runCli(harness, ["run", "boss_intro"]);
+    expect(flat.code, JSON.stringify(flat.result["error"])).toBe(0);
+    await harness.obs.close();
+    await configurePreset(
+      { window: { title: "Demo Game" }, blackAfterMs: 60_000 },
+      {
+        inputs: [source],
+        currentScene: "Capture",
+        failRequests: { GetSourceScreenshot: { code: 702, comment: "Failed to render screenshot." } },
+      },
+    );
+    harness.obs.openWindow(GAME, "black");
+    const unseen = await runCli(harness, ["run", "boss_intro"]);
+    expect(unseen.code, JSON.stringify(unseen.result["error"])).toBe(0);
+    expect(unseen.result["warnings"]).toContainEqual(expect.stringContaining("was not checked for black"));
   });
 
   it("sends an ordinary preset's OBS nothing new", async () => {
