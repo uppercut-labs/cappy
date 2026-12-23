@@ -444,6 +444,22 @@ describe.runIf(ffmpeg !== undefined && ffprobe !== undefined)("checking generate
     expect(Math.abs(endsBlack.blackMs - 3_000)).toBeLessThan(50);
   });
 
+  /** Windows draws a thin grey line around a window, and OBS records it with the window. */
+  it("calls a black window black in spite of the thin border around it", async () => {
+    const border = (more: string): string[] => ["-vf", `drawbox=x=0:y=0:w=iw:h=ih:color=0x2f2f2f:t=2${more}`];
+    const file: string = await generate("black-window.mkv", [...black(3), ...tone, ...border(""), ...encode]);
+    expect((await judge(file, undefined)).failure?.code).toBe("VIDEO_BLACK");
+    const late: string = await generate("late-window.mkv", [
+      ...black(3),
+      ...tone,
+      ...border(",drawbox=x=200:y=100:w=200:h=100:color=orange:t=fill:enable='gte(t,1.5)'"),
+      ...encode,
+    ]);
+    const { blackStretches } = await measure(late);
+    expect(blackStretches).toHaveLength(1);
+    expect(Math.abs((blackStretches[0]?.endMs ?? 0) - 1_500)).toBeLessThan(60);
+  });
+
   it("does not call a dark scene with one small light black", async () => {
     const file: string = await generate("dark.mkv", [
       ...lavfi("color=c=0x080808:size=640x360:rate=30:duration=2"),
