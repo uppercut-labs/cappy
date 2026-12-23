@@ -364,7 +364,7 @@ npm provenance. The trusted publisher must name `publish.yml` with no environmen
 
 ## ADR-034 - Every master is checked for black, stillness, and sound
 
-**Status:** Accepted (2026-12-22, 1.2.0).
+**Status:** Accepted (2026-12-22, 1.2.0). Amended by ADR-040.
 
 **Decision:** Cappy decodes each capture's master once and checks that it is not black throughout, does not stand still, and has sound. A preset without a `check` key fails only on black and warns on the other two; a preset with one fails on every check it leaves on. The manifest records the measured values with the verdicts.
 

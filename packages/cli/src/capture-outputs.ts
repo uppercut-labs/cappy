@@ -33,6 +33,7 @@ export async function checkFinishedVideo(capture: RunningCapture, master: Record
   const { setup, progress }: RunningCapture = capture;
   const { check }: CaptureSetup["preset"] = setup.preset;
   const { ffmpeg, ffprobe }: CaptureSetup["tools"] = setup.tools;
+  // Preflight found FFmpeg unless every check is off.
   if (ffmpeg === undefined) {
     return ok(undefined);
   }
@@ -43,23 +44,15 @@ export async function checkFinishedVideo(capture: RunningCapture, master: Record
     setup.config.timeouts.processMs,
   );
   if (checked.kind === "failed") {
-    const { code, message }: CappyError = checked.error;
-    if (check !== undefined) {
-      progress.checks.push({ name: "video.check", passed: false, detail: message });
-      return checked;
-    }
-    // A preset that never asked for the check keeps its capture when the check cannot run.
-    setup.warnings.push(message);
-    setup.log.record("video.unchecked", { code, message });
-    return ok(undefined);
+    progress.checks.push({ name: "video.check", passed: false, detail: checked.error.message });
+    return checked;
   }
   if (checked.value === undefined) {
     return ok(undefined);
   }
-  const { report, checks, warnings, failure }: VideoJudgement = checked.value;
+  const { report, checks, failure }: VideoJudgement = checked.value;
   progress.videoCheck = report;
   progress.checks.push(...checks);
-  setup.warnings.push(...warnings);
   setup.log.record("video.checked", { black: report.black.verdict, frozen: report.frozen.verdict, sound: report.sound.verdict });
   return failure === undefined ? ok(undefined) : err(failure);
 }

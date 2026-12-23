@@ -12,6 +12,8 @@ import { type Harness, configure, createHarness, disposeHarness, runCli } from "
 
 let harness: Harness;
 
+/** The simulator writes no audio unless a test asks for it. */
+const SILENT_GAME = { sound: false };
 const MOVIE = { kind: "movie", fps: 30, launchArgs: ["--movie", "{movieFile}"] };
 
 beforeEach(async () => {
@@ -24,12 +26,13 @@ beforeEach(async () => {
       presets: {
         movie: {
           recorder: MOVIE,
+          check: SILENT_GAME,
           derivatives: [
             { kind: "still", role: "impact", options: { at: { event: "IMPACT" } } },
             { kind: "clip", role: "cast", options: { start: { event: "SPELL_CAST" }, end: { event: "SCENARIO_COMPLETED" } } },
           ],
         },
-        lossless: { recorder: { ...MOVIE, lossless: true } },
+        lossless: { recorder: { ...MOVIE, lossless: true }, check: SILENT_GAME },
       },
     },
   );
@@ -77,8 +80,7 @@ describe("movie recorder", () => {
       ["SCENARIO_COMPLETED", 633.333, undefined],
       ["RECORDING_STOPPED", 633.333, undefined],
     ]);
-    // The simulator wrote no audio, which the finished-video check reports without failing the capture.
-    expect(result["warnings"]).toEqual(["the finished video has no sound: it has no audio stream"]);
+    expect(result["warnings"]).toEqual([]);
 
     const roles: string[][] = (manifest["artifacts"] as { role: string; path: string; durationMs?: number }[]).map((artifact) => [
       artifact.role,

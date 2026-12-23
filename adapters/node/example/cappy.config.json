@@ -5,7 +5,8 @@
   "adapter": { "port": 0, "expectedAdapter": "cappy-node-example" },
   "presets": {
     "movie": {
-      "recorder": { "kind": "movie", "fps": 30, "launchArgs": ["--movie-dir", "{movieDir}"] }
+      "recorder": { "kind": "movie", "fps": 30, "launchArgs": ["--movie-dir", "{movieDir}"] },
+      "check": { "sound": false }
     }
   },
   "defaultPreset": "movie"
