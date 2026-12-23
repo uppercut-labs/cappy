@@ -61,7 +61,7 @@ Up to 1.x, the envelope said `ok` instead of `kind`. [Migrating to Cappy 2.0](mi
 
 ## Cancelling a command
 
-Ctrl+C (or SIGTERM) cancels `run`, `record`, `replay`, `scenarios`, `batch`, and `compare-builds` from their start. The command stops what it started, prints its result with the error `OPERATION_CANCELLED`, and exits 130. That also holds while OBS is starting, while the game is launching, and while the adapter prepares.
+Ctrl+C, SIGTERM or a closed terminal (SIGHUP; on Windows also Ctrl+Break) cancels `run`, `record`, `replay`, `scenarios`, `batch`, and `compare-builds` from their start. The command stops what it started, prints its result with the error `OPERATION_CANCELLED`, and exits 130. That also holds while OBS is starting, while the game is launching, and while the adapter prepares.
 
 - By the time the command returns, the game is gone, and so is the [portable OBS](presets.md#a-portable-obs) if the command started it.
 - What the portable OBS or the window recorder had recorded becomes the `master` of the cancelled capture. A cancelled recording in your own OBS is stopped, and its file stays where your OBS wrote it.

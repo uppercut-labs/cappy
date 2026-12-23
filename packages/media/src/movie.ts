@@ -122,14 +122,20 @@ export async function inspectFrames(range: FrameRange): Promise<Result<{ width: 
   return ok(size);
 }
 
-const BLANK_SIZE = { width: 64, height: 36 } as const;
-/** A frame whose small greyscale thumbnail varies less than this (standard deviation, 0-255) is blank. */
-export const BLANK_DEVIATION = 2 as const;
+/** How much of a frame's width and height the blank check looks at, around the middle: a thin border is no picture. */
+const BLANK_AREA = 0.96 as const;
+/** How many of the lightest and of the darkest pixels the blank check leaves out: a speck is no picture either. */
+const STRAY_PIXELS = 16 as const;
+/**
+ * A frame is blank when the lightest and darkest of its other pixels, in grey, differ by less than this (0-255). An
+ * average, or a smaller copy of the frame, would miss a character that is small in a flat picture.
+ */
+export const BLANK_SPREAD = 4 as const;
 /** How many frames, spread evenly from first to last, the blank check samples. */
 export const BLANK_SAMPLES = 5 as const;
 
-/** Standard deviation of a frame's 64x36 greyscale thumbnail, read through a scratch file. */
-async function frameDeviation(ffmpeg: string, file: string, scratchFile: string, timeoutMs: number): Promise<Result<number>> {
+/** Lightest minus darkest grey of a frame, without its edge and stray pixels, read through a scratch file. */
+async function frameSpread(ffmpeg: string, file: string, scratchFile: string, timeoutMs: number): Promise<Result<number>> {
   const run: RunResult = await runProcess(
     ffmpeg,
     [
@@ -141,7 +147,7 @@ async function frameDeviation(ffmpeg: string, file: string, scratchFile: string,
       "-i",
       file,
       "-vf",
-      `scale=${BLANK_SIZE.width}:${BLANK_SIZE.height}:flags=area,format=gray`,
+      `crop=iw*${BLANK_AREA}:ih*${BLANK_AREA},format=gray`,
       "-f",
       "rawvideo",
       scratchFile,
@@ -151,7 +157,7 @@ async function frameDeviation(ffmpeg: string, file: string, scratchFile: string,
   try {
     const pixels: NonSharedBuffer | undefined =
       run.exitCode === 0 ? await readFile(scratchFile).catch((): undefined => undefined) : undefined;
-    if (pixels === undefined || pixels.length !== BLANK_SIZE.width * BLANK_SIZE.height) {
+    if (pixels === undefined || pixels.length === 0) {
       return err(
         movieError("MOVIE_ENCODE_FAILED", `FFmpeg could not read ${path.basename(file)}`, {
           stderr: run.stderr.slice(-500),
@@ -159,9 +165,8 @@ async function frameDeviation(ffmpeg: string, file: string, scratchFile: string,
         }),
       );
     }
-    const mean: number = pixels.reduce((sum: number, value: number): number => sum + value, 0) / pixels.length;
-    const variance: number = pixels.reduce((sum: number, value: number): number => sum + (value - mean) ** 2, 0) / pixels.length;
-    return ok(Math.sqrt(variance));
+    pixels.sort();
+    return ok((pixels.at(-1 - STRAY_PIXELS) ?? 0) - (pixels.at(STRAY_PIXELS) ?? 0));
   } finally {
     await unlink(scratchFile).catch((): undefined => undefined);
   }
@@ -188,16 +193,16 @@ export async function checkFramesNotBlank(ffmpeg: string, range: FrameRange, tim
   const blank: number[] = [];
   const sampled: number[] = sampleFrames(range.start, range.count);
   for (const index of sampled) {
-    const deviation: Result<number> = await frameDeviation(
+    const spread: Result<number> = await frameSpread(
       ffmpeg,
       path.join(range.directory, movieFrameName(index)),
       path.join(range.directory, `.blank-${index}.gray`),
       timeoutMs,
     );
-    if (deviation.kind === "failed") {
-      return deviation;
+    if (spread.kind === "failed") {
+      return spread;
     }
-    if (deviation.value < BLANK_DEVIATION) {
+    if (spread.value < BLANK_SPREAD) {
       blank.push(index);
     }
   }

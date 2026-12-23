@@ -282,6 +282,17 @@ describe.skipIf(process.platform === "win32")("Ctrl+C", { timeout: 60_000 }, () 
     expect(await readdir(path.join(home, "recordings"))).toEqual([]);
   });
 
+  it("cancels the same way when its terminal is closed", async () => {
+    await setUp({ portable: true });
+    const running: Running = start(["run", "boss_intro"], { timeScale: 100 });
+    await reach(running, isRecording);
+    const [game, obs] = [known(await gamePid()), known(await obsPid())];
+    cappy?.kill("SIGHUP");
+    const { data } = await expectCancelled(running);
+    expect(data?.["artifacts"]).toMatchObject([{ role: "master" }]);
+    expect([isAlive(game), isAlive(obs)]).toEqual([false, false]);
+  });
+
   it("keeps it in the cancelled session of record --capture", async () => {
     await setUp({ portable: true });
     const running: Running = start(["record", "--capture"]);

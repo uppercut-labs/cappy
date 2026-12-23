@@ -16,7 +16,7 @@ export function err<E>(error: E): Result<never, E> {
 }
 
 /** Cappy controller version, reported by the CLI and recorded in manifests. */
-export const CAPPY_VERSION = "2.0.1" as const;
+export const CAPPY_VERSION = "2.0.2" as const;
 
 export const RESULT_SCHEMA_VERSION = 2 as const;
 
