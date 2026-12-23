@@ -119,6 +119,8 @@ When the game can render offline, every frame at a fixed rate, use the [movie re
 "movie": { "recorder": { "kind": "movie", "fps": 60, "launchArgs": ["--movie-dir", "{movieDir}"] } }
 ```
 
+An adapter that writes no sound needs `"check": { "sound": false }` in that preset, because Cappy fails a master without sound.
+
 Under a movie launch the adapter:
 
 1. reads the folder with `readMovieLaunch()`, which returns a validated `{ directory, frameRate }` pair or `undefined` for an ordinary launch;

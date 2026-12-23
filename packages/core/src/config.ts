@@ -218,8 +218,8 @@ export type DerivativeSpec = z.output<typeof derivativeSchema>;
 export const DEFAULT_FROZEN_MAX_MS: 5000 = 5_000;
 
 /**
- * The finished-video check of a preset (SPEC 30). Writing the key makes every
- * check that is not `false` fail the capture.
+ * The finished-video check of a preset (SPEC 30). Every check that is not
+ * `false` fails the capture.
  */
 const videoCheckRulesSchema = z.strictObject({
   black: z.boolean().default(true),
@@ -237,7 +237,7 @@ const presetFieldsSchema = z.strictObject({
   presentation: z.record(z.string(), z.unknown()).default({}),
   /** How the master is recorded; OBS when absent. */
   recorder: recorderSchema.optional(),
-  /** Absent: only a black master fails, and a frozen or silent one warns. */
+  /** Absent means the same as `{}`. No default is filled in here, because the manifest's preset fingerprint covers what was written. */
   check: videoCheckRulesSchema.optional(),
 });
 type PresetFields = z.output<typeof presetFieldsSchema>;

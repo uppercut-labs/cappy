@@ -14,9 +14,8 @@ import { type Harness, configure, createHarness, disposeHarness, repoRoot, runCl
  */
 const exampleDir: string = path.join(repoRoot, "adapters/node/example");
 const adapter: string = path.join(exampleDir, "cappy/adapter.mjs");
-const MOVIE = { recorder: { kind: "movie", fps: 30, launchArgs: ["--movie-dir", "{movieDir}"] } };
-/** The example draws no sound, which the finished-video check reports without failing a capture. */
-const NO_SOUND: string = "the finished video has no sound: it has no audio stream";
+/** The example makes no sound. */
+const MOVIE = { recorder: { kind: "movie", fps: 30, launchArgs: ["--movie-dir", "{movieDir}"] }, check: { sound: false } };
 
 let harness: Harness;
 
@@ -53,6 +52,7 @@ describe("Node example adapter", () => {
       project: z.object({ id: z.string(), name: z.string() }),
       game: z.object({ command: z.literal("node"), args: z.tuple([z.literal("cappy/adapter.mjs")]) }),
       adapter: z.object({ expectedAdapter: z.string().regex(/^cappy-[a-z0-9][a-z0-9-]*$/), port: z.number() }),
+      presets: z.object({ movie: z.record(z.string(), z.unknown()) }),
     });
     const example: unknown = JSON.parse(await readFile(path.join(exampleDir, "cappy.config.json"), "utf8"));
     const config: z.infer<typeof configSchema> = configSchema.parse(example);
@@ -64,7 +64,7 @@ describe("Node example adapter", () => {
         game: { command: process.execPath, args: [path.resolve(exampleDir, config.game.args[0])] },
         adapter: config.adapter,
         obs: undefined,
-        presets: { movie: MOVIE },
+        presets: config.presets,
         defaultPreset: "movie",
       },
     );
@@ -196,7 +196,7 @@ describe("Node example adapter", () => {
       ["BOUNCE", 16],
       ["SETTLED", 21],
     ]);
-    expect(manifest["result"]["warnings"]).toEqual([NO_SOUND]);
+    expect(manifest["result"]["warnings"]).toEqual([]);
   });
 
   it("replays a recorded session as a movie", async () => {
@@ -217,7 +217,7 @@ describe("Node example adapter", () => {
     const manifest = await manifestOf(result["data"]);
     const game = (manifest["timing"]["timeline"] as (Event & { source: string })[]).filter((event) => event.source === "adapter");
     expect(game.map((event) => event.type)).toEqual(stored.map((event: Event) => event.type));
-    expect(manifest["result"]["warnings"]).toEqual([NO_SOUND]);
+    expect(manifest["result"]["warnings"]).toEqual([]);
   });
 });
 

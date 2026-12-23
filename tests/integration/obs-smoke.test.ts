@@ -43,6 +43,8 @@ describe.runIf(enabled)("real OBS smoke capture", { timeout: 120_000 }, () => {
               { kind: "mp4", role: "delivery", options: { preset: "ultrafast" } },
               { kind: "thumbnail", role: "thumb", options: { at: 0.5 } },
             ],
+            // The scene is whatever the host has, so it may stand still or be silent.
+            check: { frozen: false, sound: false },
           },
         },
         defaultPreset: "smoke",

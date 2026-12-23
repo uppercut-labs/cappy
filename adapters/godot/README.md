@@ -115,10 +115,13 @@ With a capture preset whose recorder is `movie`, Godot renders offline with Movi
 "game": { "command": "godot", "args": ["--path", "/absolute/path/to/my-game", "--position", "-10000,-10000"] },
 "presets": {
   "background": {
-    "recorder": { "kind": "movie", "fps": 30, "launchArgs": ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"] }
+    "recorder": { "kind": "movie", "fps": 30, "launchArgs": ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"] },
+    "check": { "sound": false }
   }
 }
 ```
+
+`"check": { "sound": false }` is for a scene without sound. Leave it out when the capture should have some: Cappy then fails a silent master.
 
 Movie Maker needs a real renderer, so do not pass `--headless`; a window position far off-screen keeps the window out of the way. Godot puts engine arguments before `--`, and Cappy inserts `launchArgs` there.
 

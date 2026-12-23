@@ -50,7 +50,7 @@ export class JobState {
 
 export type CaptureTools = {
   readonly ffprobe: ToolInfo;
-  /** Absent only when nothing about the capture strictly needs it. */
+  /** Absent only when nothing about the capture needs it. */
   readonly ffmpeg?: ToolInfo;
 };
 
@@ -78,12 +78,6 @@ export type CaptureSetup = {
 /** A command's own check before the recorder is prepared, such as loading the session to replay. */
 export type CapturePrecheck = (config: CappyConfig, workspace: ManagedWorkspace, sessions: SessionStore) => Promise<Result<unknown>>;
 
-type LocatedTools = {
-  readonly tools: CaptureTools;
-  /** Why FFmpeg is missing, when the capture can go on without it. */
-  readonly missingFfmpeg?: string;
-};
-
 type ReadyRecorder = {
   readonly recorder: CaptureRecorder;
   readonly secrets: readonly string[];
@@ -95,19 +89,18 @@ async function locateCaptureTools(
   preset: CapturePreset,
   projectDir: string,
   env: NodeJS.ProcessEnv,
-): Promise<Result<LocatedTools>> {
-  // The movie recorder encodes the master itself, and a written `check` decodes it.
-  const needsFfmpeg: boolean =
-    preset.derivatives.length > 0 || recorderOf(preset).kind === "movie" || (preset.check !== undefined && isVideoCheckOn(preset.check));
+): Promise<Result<CaptureTools>> {
+  // The movie recorder encodes the master itself, and the finished-video check decodes it.
+  const needsFfmpeg: boolean = preset.derivatives.length > 0 || recorderOf(preset).kind === "movie" || isVideoCheckOn(preset.check);
   const ffprobe: Result<ToolInfo> = await locateTool("ffprobe", config.tools, { projectDir, env });
   if (ffprobe.kind === "failed") {
     return ffprobe;
   }
   const ffmpeg: Result<ToolInfo> = await locateTool("ffmpeg", config.tools, { projectDir, env });
   if (ffmpeg.kind === "succeeded") {
-    return ok({ tools: { ffprobe: ffprobe.value, ffmpeg: ffmpeg.value } });
+    return ok({ ffprobe: ffprobe.value, ffmpeg: ffmpeg.value });
   }
-  return needsFfmpeg ? ffmpeg : ok({ tools: { ffprobe: ffprobe.value }, missingFfmpeg: ffmpeg.error.message });
+  return needsFfmpeg ? ffmpeg : ok({ ffprobe: ffprobe.value });
 }
 
 /** Ready the preset's recorder: connect to OBS, or check that the window recorder can record here. */
@@ -170,11 +163,11 @@ export async function preflightCapture(
   if (derivativeOptions.kind === "failed") {
     return derivativeOptions;
   }
-  const located: Result<LocatedTools> = await locateCaptureTools(config, preset, projectDir, context.env);
+  const located: Result<CaptureTools> = await locateCaptureTools(config, preset, projectDir, context.env);
   if (located.kind === "failed") {
     return located;
   }
-  const { tools, missingFfmpeg }: LocatedTools = located.value;
+  const tools: CaptureTools = located.value;
   const opened: Result<ManagedWorkspace> = await ManagedWorkspace.open({ projectDir, config });
   if (opened.kind === "failed") {
     return opened;
@@ -185,9 +178,6 @@ export async function preflightCapture(
   log.record("command.started", { command, preset: presetName });
 
   const warnings: string[] = [];
-  if (missingFfmpeg !== undefined && isVideoCheckOn(preset.check)) {
-    warnings.push(`the finished video will not be checked: ${missingFfmpeg}`);
-  }
   const reconciled: readonly string[] = await reconcileOrphanedSessions(sessions, workspace, await liveCorrelationIds(workspace));
   if (reconciled.length > 0) {
     warnings.push(reconciledWarning(reconciled));

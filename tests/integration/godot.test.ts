@@ -268,6 +268,8 @@ describe.runIf(godot !== undefined && process.env["CAPPY_GODOT_MOVIE"] === "1")(
         presets: {
           movie: {
             recorder: { kind: "movie", fps: 30, lossless: true, launchArgs: ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"] },
+            // The demo makes no sound.
+            check: { sound: false },
             derivatives: [{ kind: "still", role: "settled", options: { at: { event: "SETTLED" } } }],
           },
         },
@@ -309,31 +311,25 @@ describe.runIf(godot !== undefined && process.env["CAPPY_GODOT_MOVIE"] === "1")(
     for (const event of events) {
       expect(Math.abs(event.t - (event.frame ?? 0) * (1000 / 30))).toBeLessThan(1000 / 30);
     }
-    // The demo makes no sound, so its movie has a silent track: a warning without a check key.
-    expect(a["result"]["warnings"]).toEqual(["the finished video has no sound: its loudest sample is -91 dBFS"]);
+    expect(a["result"]["warnings"]).toEqual([]);
     expect(a["videoCheck"]).toMatchObject({
       black: { verdict: "passed", blackMs: 0 },
-      frozen: { verdict: "passed" },
-      sound: { verdict: "warning", tracks: 1 },
+      frozen: { verdict: "passed", maxMs: 5_000 },
+      sound: { verdict: "off", tracks: 1 },
     });
   });
 
-  it("passes the finished-video check on the demo's movie once sound is off", async () => {
+  it("fails the demo's movie, which has a silent track, when the preset has no check key", async () => {
     const configPath: string = path.join(harness.project, "cappy.config.json");
     const config: Record<string, any> = JSON.parse(await readFile(configPath, "utf8")) as Record<string, any>;
-    config["presets"]["movie"]["check"] = { sound: false };
+    delete config["presets"]["movie"]["check"];
     await writeFile(configPath, JSON.stringify(config));
     const { code, result } = await runCli(harness, ["run", "orb_launch", "-pa", "power=4", "-p", "movie"]);
-    expect(code, JSON.stringify(result["error"])).toBe(0);
-    const manifest = JSON.parse(await readFile(path.join(harness.project, ".cappy", result["data"]["manifest"]), "utf8")) as Record<
-      string,
-      any
-    >;
-    expect(manifest["videoCheck"]).toMatchObject({
-      black: { verdict: "passed" },
-      frozen: { verdict: "passed", maxMs: 5_000 },
-      sound: { verdict: "off" },
+    expect(code).toBe(1);
+    expect(result["error"]).toMatchObject({
+      code: "VIDEO_SILENT",
+      message: "the finished video has no sound: its loudest sample is -91 dBFS",
+      details: { failed: ["VIDEO_SILENT"] },
     });
-    expect(manifest["result"]["warnings"]).toEqual([]);
   });
 });

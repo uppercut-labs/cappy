@@ -463,7 +463,9 @@ describe.runIf(process.env["CAPPY_REAL_TOOLS"] === "1")("real FFmpeg comparison"
   async function realCaptures(writers: ((outputPath: string) => void)[]): Promise<Record<string, any>[]> {
     await harness.obs.close();
     let next = 0;
-    await configure(harness, { writeMaster: (outputPath) => writers[next++]?.(outputPath) }, { tools: {} });
+    // These masters hold no sound.
+    const quiet = { presets: { quiet: { scene: "Capture", check: { sound: false } } }, defaultPreset: "quiet" };
+    await configure(harness, { writeMaster: (outputPath) => writers[next++]?.(outputPath) }, { tools: {}, ...quiet });
     return [await capture(["run", "boss_intro"], "1.0.0", 1), await capture(["run", "boss_intro"], "1.1.0", 1)];
   }
 

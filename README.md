@@ -116,7 +116,7 @@ A capture preset lists the derivatives FFmpeg makes from the verified master. Ti
 
 Each successful `cappy run` leaves `captures/<capture-id>/` with the master, its derivatives, and `manifest.json`, which records identity, take, tool versions, timing, timeline, and the SHA-256 and size of every artifact.
 
-Before a capture succeeds, Cappy checks its master for a black or frozen picture and for missing sound, and records what it measured in the manifest. See [the finished-video check](docs/presets.md#finished-video-check).
+Before a capture succeeds, Cappy checks its master. A black picture, a picture that stands still for more than 5 seconds, or missing sound fails the capture, unless its preset turns that check off. The manifest records what was measured. See [the finished-video check](docs/presets.md#finished-video-check).
 
 On Windows, an OBS preset can name the game's window (`recorder.window`), so Cappy finds it even when it opens late, and fails a capture whose picture stays black. With `recorder.managed` Cappy makes the OBS scene itself, and with `obs.portable` it records with its own separate OBS. See [docs/presets.md](docs/presets.md#obs-default).
 
