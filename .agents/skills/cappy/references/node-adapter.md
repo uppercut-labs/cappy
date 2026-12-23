@@ -115,6 +115,8 @@ When the game can render every frame offline at a fixed rate (an emulator's fram
 "movie": { "recorder": { "kind": "movie", "fps": 60, "launchArgs": ["--movie-dir", "{movieDir}"] } }
 ```
 
+An adapter that writes no sound needs `"check": { "sound": false }` in that preset, or the capture fails with `VIDEO_SILENT`.
+
 The adapter then reads the folder with `readMovieLaunch()`, which returns a validated `{ directory, frameRate }` pair or `undefined` for an ordinary launch, advertises `frame_exact`, writes frame n with `movieFramePath(directory, n)` in that folder, and reports frames: `context.started({ frame })`, `context.event(name, t, payload, { fields: { frame } })`, and `fields: { frame }` on the returned result, where the last one is the first frame after the operation. Without those frame numbers the capture fails with `MOVIE_FRAMES_UNREPORTED`. See the movie recorder in [the configuration reference](configuration.md).
 
 ## Which kit helper fits the job?

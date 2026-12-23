@@ -26,7 +26,7 @@ Run the failing command again with `--json` and read `error.code`, `error.messag
 | `PARAMETER_INVALID` | A `--param` value fails the scenario's spec or its validate hook. | Check types and ranges shown by `cappy scenarios`. |
 | `OPERATION_TIMEOUT` | The game never called `mark_ready()`, `complete()`, or `fail()`. | Make every operation end exactly once, including on error paths. |
 | `ADAPTER_OPERATION_FAILED` | The game called `op.fail(code, message)`. | `error.message` carries the game's message and `error.details.adapterCode` its code. |
-| `TOOL_NOT_FOUND` | FFmpeg or ffprobe is not on PATH. | Install it with the user's approval, or set `tools.ffmpeg` and `tools.ffprobe`. |
+| `TOOL_NOT_FOUND` | FFmpeg or ffprobe is not on PATH. Every capture needs both, unless its preset turns off every `check` and makes no derivatives. | Install it with the user's approval, or set `tools.ffmpeg` and `tools.ffprobe`. |
 | `OBS_NOT_CONFIGURED` | A capture command ran without an `obs` section. | Add one, or use `replay --no-capture` to verify without OBS. |
 | `OBS_SECRET_MISSING` | The variable named by `obs.passwordEnv` is not set in this shell. | Have the user export it in the same shell. Never put the password in the config file. |
 | `OBS_UNREACHABLE` | OBS is not running, or its WebSocket server is off or on another port. With `obs.portable`, Cappy's OBS did not start. | Start OBS, enable Tools > WebSocket Server Settings, and match `obs.url`. For the portable OBS, read the log that `error.details.log` names. |
@@ -41,7 +41,7 @@ Run the failing command again with `--json` and read `error.code`, `error.messag
 | `VIDEO_BLACK` | Every frame of the finished master is black. | Watch the master in the capture folder. The OBS scene has no source that shows the game, or the game rendered nothing. |
 | `VIDEO_FROZEN` | The picture stood still longer than the preset's `check.frozen.maxMs`. | Watch the master. If the game really hung or OBS captured a stale window, fix that. If the still picture is intended, raise `maxMs` or set `check.frozen` to `false`. |
 | `VIDEO_SILENT` | The master has no audio stream, or its audio is silence. | Check that OBS captures the game's audio and that the game is not muted. For a game without sound, set `check.sound` to `false`. |
-| `VIDEO_CHECK_FAILED` | The preset has a `check` key, and FFmpeg or ffprobe could not check the master or printed something Cappy cannot read. | `error.details.stderr` has FFmpeg's message. A timeout means `timeouts.processMs` is too small. |
+| `VIDEO_CHECK_FAILED` | FFmpeg or ffprobe could not check the master or printed something Cappy cannot read. | `error.details.stderr` has FFmpeg's message. A timeout means `timeouts.processMs` is too small. |
 | `DERIVATIVE_OPTIONS_INVALID` | A preset option is invalid (exit 3, before launch). | `error.details` lists every problem. |
 | `DERIVATIVE_ANCHOR_UNRESOLVED` | No event matched an anchor. | Check the event name and `where` against the capture's timeline (`cappy timeline export <capture-id>`), or mark that derivative optional. |
 | `DERIVATIVE_WINDOW_EMPTY` | An anchored window falls entirely outside the master. | Adjust the offsets. |
@@ -67,7 +67,7 @@ Run the failing command again with `--json` and read `error.code`, `error.messag
 | `RECORDER_UNSUPPORTED` | The window recorder needs Apple silicon and macOS 14 or later. | Use an OBS preset on this machine. |
 | `BATCH_INVALID` | The batch file is missing, not JSON, or has an invalid job (exit 2). | `error.details.issues` lists every problem. Set params, presets, and builds in the file, not as flags. |
 | `BATCH_INCOMPLETE` | At least one batch job failed (exit 1). | `data.jobs` gives each job's status and error; rerun with `--keep-going` to run the rest anyway. |
-| `OPERATION_CANCELLED` | Ctrl+C (exit 130). | Cappy stopped any recording it started; `clean --failed --dry-run` shows leftovers. |
+| `OPERATION_CANCELLED` | Ctrl+C or a cancelled MCP request (exit 130). | Cappy closed the game and any OBS it started, and stopped its recording. A capture may keep a partial master; `clean --failed --dry-run` shows what is left. |
 
 ## Symptoms without a code
 
