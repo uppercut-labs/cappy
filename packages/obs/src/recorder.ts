@@ -208,7 +208,11 @@ export class ObsRecorder {
     if (!connected.ok) {
       return connected;
     }
-    const version = await connected.value.request<{ obsVersion?: string; obsWebSocketVersion?: string; platform?: unknown }>("GetVersion", undefined, options.timeoutMs);
+    const version = await connected.value.request<{ obsVersion?: string; obsWebSocketVersion?: string; platform?: unknown }>(
+      "GetVersion",
+      undefined,
+      options.timeoutMs,
+    );
     if (!version.ok) {
       connected.value.close();
       return version;
@@ -239,7 +243,11 @@ export class ObsRecorder {
     const windowCheck: RecorderCheck | undefined =
       followed === undefined
         ? undefined
-        : { name: "obs.window", passed: this.window !== undefined, detail: this.window === undefined ? describeTarget(followed.target) : this.window.spec };
+        : {
+            name: "obs.window",
+            passed: this.window !== undefined,
+            detail: this.window === undefined ? describeTarget(followed.target) : this.window.spec,
+          };
     return [windowCheck, this.pictureCheck].filter((check): check is RecorderCheck => check !== undefined);
   }
 
@@ -267,11 +275,17 @@ export class ObsRecorder {
     ]);
     if (target !== undefined && this.platform !== "windows") {
       return err(
-        recordError("CONFIG_INVALID", `recorder.window needs OBS on Windows; this OBS reports platform "${this.platform}"`, { platform: this.platform }),
+        recordError("CONFIG_INVALID", `recorder.window needs OBS on Windows; this OBS reports platform "${this.platform}"`, {
+          platform: this.platform,
+        }),
       );
     }
     const wanted: string | undefined = managed ? (scene ?? DEFAULT_MANAGED_SCENE) : scene;
-    const scenes = await this.request<{ scenes?: { sceneName: string }[]; currentProgramSceneName?: string }>("GetSceneList", undefined, options.timeoutMs);
+    const scenes = await this.request<{ scenes?: { sceneName: string }[]; currentProgramSceneName?: string }>(
+      "GetSceneList",
+      undefined,
+      options.timeoutMs,
+    );
     if (!scenes.ok) {
       return scenes;
     }
@@ -339,7 +353,9 @@ export class ObsRecorder {
     const requestedAt = new Date();
     const started = await this.request("StartRecord", undefined, timeoutMs);
     if (!started.ok) {
-      return err(recordError("OBS_START_FAILED", `OBS refused to start recording: ${started.error.message}`, { cause: started.error.code }));
+      return err(
+        recordError("OBS_START_FAILED", `OBS refused to start recording: ${started.error.message}`, { cause: started.error.code }),
+      );
     }
     // From here the recording may be running; make sure stop() attempts cleanup.
     this.owned = true;
@@ -374,7 +390,9 @@ export class ObsRecorder {
     }
     const inactive = await this.waitForActive(false, timeoutMs);
     if (!inactive.ok) {
-      return err(recordError("OBS_STOP_FAILED", `OBS did not confirm the recording stopped within ${timeoutMs} ms`, { cause: inactive.error.code }));
+      return err(
+        recordError("OBS_STOP_FAILED", `OBS did not confirm the recording stopped within ${timeoutMs} ms`, { cause: inactive.error.code }),
+      );
     }
     this.owned = false;
     await this.restoreSound();
@@ -528,7 +546,13 @@ export class ObsRecorder {
         if (now - blackSince >= blackAfterMs) {
           const message: string = `the picture OBS records stayed black for ${blackAfterMs} ms`;
           this.pictureCheck = { name: "obs.picture", passed: false, detail: message };
-          this.reportFailure(recordError("OBS_PICTURE_BLACK", message, { scene, blackAfterMs, ...(this.window === undefined ? {} : { window: this.window.spec }) }));
+          this.reportFailure(
+            recordError("OBS_PICTURE_BLACK", message, {
+              scene,
+              blackAfterMs,
+              ...(this.window === undefined ? {} : { window: this.window.spec }),
+            }),
+          );
           return;
         }
       } else if (kind === "flat") {
@@ -594,7 +618,11 @@ export class ObsRecorder {
 
   /** Send this capture's requests with their replies validated. */
   private requester(timeoutMs?: number): ObsRequester {
-    return async <T>(requestType: string, data: Readonly<Record<string, unknown>> | undefined, schema: z.ZodType<T>): Promise<Result<T>> => {
+    return async <T>(
+      requestType: string,
+      data: Readonly<Record<string, unknown>> | undefined,
+      schema: z.ZodType<T>,
+    ): Promise<Result<T>> => {
       const reply: Result<Record<string, unknown>> = await this.request(requestType, data, timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
       if (!reply.ok) {
         return reply;
@@ -602,11 +630,22 @@ export class ObsRecorder {
       const parsed = schema.safeParse(reply.value);
       return parsed.success
         ? ok(parsed.data)
-        : err(cappyError("OBS_REQUEST_FAILED", `OBS answered ${requestType} with an unexpected reply: ${z.prettifyError(parsed.error)}`, OPERATION, { details: { requestType } }));
+        : err(
+            cappyError(
+              "OBS_REQUEST_FAILED",
+              `OBS answered ${requestType} with an unexpected reply: ${z.prettifyError(parsed.error)}`,
+              OPERATION,
+              { details: { requestType } },
+            ),
+          );
     };
   }
 
-  private request<T extends Record<string, unknown>>(requestType: string, data: Readonly<Record<string, unknown>> | undefined, timeoutMs: number): Promise<Result<T>> {
+  private request<T extends Record<string, unknown>>(
+    requestType: string,
+    data: Readonly<Record<string, unknown>> | undefined,
+    timeoutMs: number,
+  ): Promise<Result<T>> {
     if (!this.allowed.has(requestType)) {
       throw new Error(`OBS request ${requestType} is not allowed`);
     }
@@ -618,7 +657,11 @@ export class ObsRecorder {
  * Verify the master OBS wrote: an absolute path to a regular, non-empty file
  * written during this recording whose size has stopped changing.
  */
-export async function verifyMaster(outputPath: string, recordingStartedAt: Date, options: { settleMs?: number } = {}): Promise<Result<VerifiedMaster>> {
+export async function verifyMaster(
+  outputPath: string,
+  recordingStartedAt: Date,
+  options: { settleMs?: number } = {},
+): Promise<Result<VerifiedMaster>> {
   if (!path.isAbsolute(outputPath)) {
     return err(recordError("MASTER_INVALID", "OBS reported a relative recording path", { path: outputPath }));
   }

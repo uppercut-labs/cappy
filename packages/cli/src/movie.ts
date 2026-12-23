@@ -62,7 +62,11 @@ export function checkMovieLaunch(game: Parameters<typeof gameArguments>[0], conf
 }
 
 /** Create the capture's scratch directory and the launch that writes frames into it. */
-export async function prepareMovieCapture(workspace: ManagedWorkspace, directory: string, config: MovieRecorderConfig): Promise<Result<MovieCapture>> {
+export async function prepareMovieCapture(
+  workspace: ManagedWorkspace,
+  directory: string,
+  config: MovieRecorderConfig,
+): Promise<Result<MovieCapture>> {
   const created: Result<string> = await workspace.ensureDirectory(`${directory}/${MOVIE_SCRATCH}`);
   if (!created.ok) {
     return created;
@@ -100,10 +104,15 @@ export type OperationFrames = {
 export function operationFrames(started: number | undefined, completed: number | undefined, command: string): Result<OperationFrames> {
   if (started === undefined || completed === undefined) {
     return err(
-      cappyError("MOVIE_FRAMES_UNREPORTED", `the adapter did not report the operation's ${started === undefined ? "start" : "end"} frame`, command, {
-        details: { started, completed, hint: "a frame_exact adapter sends frame in started and completed" },
-        retryable: false,
-      }),
+      cappyError(
+        "MOVIE_FRAMES_UNREPORTED",
+        `the adapter did not report the operation's ${started === undefined ? "start" : "end"} frame`,
+        command,
+        {
+          details: { started, completed, hint: "a frame_exact adapter sends frame in started and completed" },
+          retryable: false,
+        },
+      ),
     );
   }
   if (completed <= started) {
@@ -165,7 +174,9 @@ export function movieTimeline(
   const warnings: string[] =
     drifting.length === 0
       ? []
-      : [`${drifting.length} game event time(s) disagree with their rendered frame by a frame or more, so the game's clock may not follow the movie frames: ${drifting.slice(0, 5).join("; ")}`];
+      : [
+          `${drifting.length} game event time(s) disagree with their rendered frame by a frame or more, so the game's clock may not follow the movie frames: ${drifting.slice(0, 5).join("; ")}`,
+        ];
   return { timeline, endMs, warnings };
 }
 
@@ -232,7 +243,11 @@ export async function produceMovieMaster(
   if (!size.ok) {
     return size;
   }
-  checks.push({ name: "movie.frames", passed: true, detail: `${range.count} frame(s) ${frames.start}-${frames.end - 1}, ${size.value.width}x${size.value.height}` });
+  checks.push({
+    name: "movie.frames",
+    passed: true,
+    detail: `${range.count} frame(s) ${frames.start}-${frames.end - 1}, ${size.value.width}x${size.value.height}`,
+  });
   const blank = await checkFramesNotBlank(tools.ffmpeg.path, range, timeoutMs);
   if (!blank.ok) {
     return blank;
@@ -276,7 +291,11 @@ export async function produceMovieMaster(
     await rm(temp, { force: true });
     return err(encodeFailure(`the encoded master does not match its frames: ${problems.join("; ")}`, { problems }));
   }
-  checks.push({ name: "master.encode", passed: true, detail: `${video.value.frames} frames, h264 yuv420p bt709, ${config.fps}/1${audio === undefined ? "" : ", aac"}` });
+  checks.push({
+    name: "master.encode",
+    passed: true,
+    detail: `${video.value.frames} frames, h264 yuv420p bt709, ${config.fps}/1${audio === undefined ? "" : ", aac"}`,
+  });
   const published = await workspace.publishFile(temp, masterTarget.value.path, { move: true, role: "master" });
   if (!published.ok) {
     await rm(temp, { force: true });
@@ -343,12 +362,7 @@ async function produceLosslessSequence(
     return encoded;
   }
   // Decode the sequence and hash it like the frames: lossless means identical pixels.
-  const decoded: Result<string[]> = await hashFrames(
-    tools.ffmpeg.path,
-    { video: temp, count: range.count },
-    `${temp}.sha256`,
-    timeoutMs,
-  );
+  const decoded: Result<string[]> = await hashFrames(tools.ffmpeg.path, { video: temp, count: range.count }, `${temp}.sha256`, timeoutMs);
   if (!decoded.ok || decoded.value.some((hash: string, index: number) => hash !== expected[index])) {
     await rm(temp, { force: true });
     return err(encodeFailure("the lossless sequence does not decode to the original frames", { decoded: decoded.ok }));

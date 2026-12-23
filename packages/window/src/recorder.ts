@@ -89,7 +89,11 @@ class HelperProcess {
 
   constructor(helper: HelperCommand, args: readonly string[]) {
     // Its own process group, so Ctrl+C reaches Cappy alone and Cappy ends the recording in order.
-    this.child = spawn(helper.command, [...helper.args, ...args], { stdio: "pipe", detached: process.platform !== "win32", windowsHide: true });
+    this.child = spawn(helper.command, [...helper.args, ...args], {
+      stdio: "pipe",
+      detached: process.platform !== "win32",
+      windowsHide: true,
+    });
     let onStarted!: (message: StartedMessage) => void;
     let onEnded!: (ending: HelperEnding) => void;
     this.started = new Promise((resolve) => (onStarted = resolve));
@@ -119,7 +123,9 @@ class HelperProcess {
       }
     });
     this.child.once("error", (cause: Error): void => onEnded({ kind: "exited", exitCode: null, signal: null, spawnError: cause.message }));
-    this.child.once("close", (exitCode: number | null, signal: NodeJS.Signals | null): void => onEnded({ kind: "exited", exitCode, signal }));
+    this.child.once("close", (exitCode: number | null, signal: NodeJS.Signals | null): void =>
+      onEnded({ kind: "exited", exitCode, signal }),
+    );
   }
 
   get stderr(): string {

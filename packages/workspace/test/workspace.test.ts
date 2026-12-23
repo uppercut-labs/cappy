@@ -4,7 +4,14 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, unlink, utime
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ManagedWorkspace, REGISTRY_FILENAME, checkGitIgnore, hashFile, resolveWorkspaceRoot, unsafeRootReason } from "@uppercut-labs/cappy-internal-workspace";
+import {
+  ManagedWorkspace,
+  REGISTRY_FILENAME,
+  checkGitIgnore,
+  hashFile,
+  resolveWorkspaceRoot,
+  unsafeRootReason,
+} from "@uppercut-labs/cappy-internal-workspace";
 
 let base: string;
 let project: string;
@@ -308,7 +315,12 @@ describe("dry-run cleanup and retired takes", () => {
     await first.writeManaged("captures/c1/manifest.json", "{}");
 
     const reopened = await open();
-    expect(reopened.listManaged("captures/").map((file) => file.path).sort()).toEqual(["captures/c1/manifest.json", "captures/c1/master.mkv"]);
+    expect(
+      reopened
+        .listManaged("captures/")
+        .map((file) => file.path)
+        .sort(),
+    ).toEqual(["captures/c1/manifest.json", "captures/c1/master.mkv"]);
     expect(await reopened.retiredTakes("replay:ses_1")).toEqual([4]);
     // A stale instance still sees takes retired by another one.
     expect(await first.retiredTakes("replay:ses_1")).toEqual([4]);
@@ -364,7 +376,11 @@ describe("dry-run cleanup and retired takes", () => {
     expect(await reopened.retiredTakes("x")).toEqual([]);
     expect(JSON.parse(await readFile(file, "utf8"))["schemaVersion"]).toBe(1);
     await reopened.retireTakes("x", [1]);
-    expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({ schemaVersion: 2, retiredTakes: { x: [1] }, managed: { "cache/a.txt": {} } });
+    expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({
+      schemaVersion: 2,
+      retiredTakes: { x: [1] },
+      managed: { "cache/a.txt": {} },
+    });
   });
 });
 

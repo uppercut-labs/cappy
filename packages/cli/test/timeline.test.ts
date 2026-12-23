@@ -41,7 +41,11 @@ describe("cappy timeline export", () => {
     const manifest = JSON.parse(await readFile(path.join(harness.project, ".cappy", run["manifest"]), "utf8")) as Record<string, any>;
     const { code, result } = await exportOf([run["captureId"]]);
     expect(code).toBe(0);
-    expect(result["data"]).toMatchObject({ format: "json", source: { kind: "capture", id: run["captureId"] }, events: manifest["timing"]["timeline"].length });
+    expect(result["data"]).toMatchObject({
+      format: "json",
+      source: { kind: "capture", id: run["captureId"] },
+      events: manifest["timing"]["timeline"].length,
+    });
     const exported = JSON.parse(result["data"]["content"]) as Record<string, any>;
     expect(exported).toEqual({
       timelineExportVersion: 1,
@@ -58,7 +62,9 @@ describe("cappy timeline export", () => {
   it("exports a freeform session's timeline on the session clock", async () => {
     const recorded = await runCli(harness, ["record", "--duration", "0.2"]);
     const sessionId = recorded.result["data"]["session"]["id"] as string;
-    const stored = JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", sessionId, "timeline.json"), "utf8")) as unknown[];
+    const stored = JSON.parse(
+      await readFile(path.join(harness.project, ".cappy/sessions", sessionId, "timeline.json"), "utf8"),
+    ) as unknown[];
     const exported = JSON.parse((await exportOf([sessionId])).result["data"]["content"]) as Record<string, any>;
     expect(exported).toEqual({ timelineExportVersion: 1, source: { kind: "session", id: sessionId }, clock: "session", events: stored });
   });
@@ -142,9 +148,13 @@ describe.runIf(process.env["CAPPY_REAL_TOOLS"] === "1")("real FFmpeg and WebVTT"
   it("accepts an exported WebVTT file as subtitles", async () => {
     const run = (await runCli(harness, ["run", "notes"], { sim: { scenarios: [AWKWARD] } })).result["data"];
     await exportOf([run["captureId"], "-fo", "vtt", "-o", "events.vtt"]);
-    const srt = execFileSync("ffmpeg", ["-nostdin", "-hide_banner", "-loglevel", "error", "-i", path.join(harness.project, "events.vtt"), "-f", "srt", "-"], {
-      encoding: "utf8",
-    });
+    const srt = execFileSync(
+      "ffmpeg",
+      ["-nostdin", "-hide_banner", "-loglevel", "error", "-i", path.join(harness.project, "events.vtt"), "-f", "srt", "-"],
+      {
+        encoding: "utf8",
+      },
+    );
     expect(srt).toContain("NOTE text=");
     expect(srt.match(/-->/g)?.length).toBe(run["events"].length + 4);
   });

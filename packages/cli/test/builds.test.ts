@@ -25,14 +25,18 @@ const SHIFTED = [
 
 beforeEach(async () => {
   harness = await createHarness("cappy-builds-");
-  await configure(harness, {}, {
-    builds: {
-      v1: { game: { args: simulator({ build: "1.0.0" }) } },
-      v2: { game: { args: simulator({ build: "2.0.0" }) } },
-      v3: { game: { args: simulator({ build: "3.0.0", scenarios: SHIFTED }) } },
-      broken: { game: { command: "not-a-real-game-binary" } },
+  await configure(
+    harness,
+    {},
+    {
+      builds: {
+        v1: { game: { args: simulator({ build: "1.0.0" }) } },
+        v2: { game: { args: simulator({ build: "2.0.0" }) } },
+        v3: { game: { args: simulator({ build: "3.0.0", scenarios: SHIFTED }) } },
+        broken: { game: { command: "not-a-real-game-binary" } },
+      },
     },
-  });
+  );
 });
 
 afterEach(async () => {
@@ -60,7 +64,10 @@ describe("named builds", () => {
   it("refuses an unknown build before launching and reserves the name base", async () => {
     const unknown = await runCli(harness, ["run", "boss_intro", "--build", "v9"]);
     expect(unknown.code).toBe(2);
-    expect(unknown.result["error"]).toMatchObject({ code: "BUILD_NOT_FOUND", details: { available: ["base", "v1", "v2", "v3", "broken"] } });
+    expect(unknown.result["error"]).toMatchObject({
+      code: "BUILD_NOT_FOUND",
+      details: { available: ["base", "v1", "v2", "v3", "broken"] },
+    });
     expect(harness.obs.requests.map((request) => request.requestType)).not.toContain("StartRecord");
 
     const configPath = path.join(harness.project, "cappy.config.json");
@@ -89,9 +96,16 @@ describe("cappy compare-builds", () => {
     expect(code, JSON.stringify(result["error"])).toBe(0);
     const { builds, a, b, comparison } = result["data"];
     expect(builds).toEqual({ a: "v1", b: "v2" });
-    expect([a.source, b.source]).toEqual([{ kind: "replay", sessionId }, { kind: "replay", sessionId }]);
+    expect([a.source, b.source]).toEqual([
+      { kind: "replay", sessionId },
+      { kind: "replay", sessionId },
+    ]);
     expect([a.take, b.take]).toEqual([1, 2]);
-    expect(comparison).toMatchObject({ status: "succeeded", a: { captureId: a.captureId, gameBuild: "1.0.0" }, b: { captureId: b.captureId, gameBuild: "2.0.0" } });
+    expect(comparison).toMatchObject({
+      status: "succeeded",
+      a: { captureId: a.captureId, gameBuild: "1.0.0" },
+      b: { captureId: b.captureId, gameBuild: "2.0.0" },
+    });
     expect((await manifestOf(a))["build"]["name"]).toBe("v1");
     expect(result["warnings"]).not.toContain(expect.stringContaining("same game build"));
   });
@@ -108,7 +122,9 @@ describe("cappy compare-builds", () => {
     const { code, result } = await runCli(harness, ["compare-builds", "boss_intro", "v1", "v3", "--require-same-events"]);
     expect(code).toBe(1);
     expect(result["error"]).toMatchObject({ code: "COMPARISON_REGRESSED", details: { failedGates: ["requireSameEvents"] } });
-    expect(result["data"]["comparison"]["timelineDiff"]).toContainEqual(expect.objectContaining({ type: "SPELL_CAST", countA: 1, countB: 2 }));
+    expect(result["data"]["comparison"]["timelineDiff"]).toContainEqual(
+      expect.objectContaining({ type: "SPELL_CAST", countA: 1, countB: 2 }),
+    );
   });
 
   it("stops at the first failed capture", async () => {

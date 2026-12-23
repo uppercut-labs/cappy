@@ -23,10 +23,15 @@ try {
   const missing = await client.callTool({ name: "cappy_doctor", arguments: {} });
   assert.equal(missing.isError, true);
   assert.equal(missing.structuredContent.error.code, "CONFIG_NOT_FOUND");
-  await writeFile(path.join(project, "cappy.config.json"), JSON.stringify({
-    schemaVersion: 1, project: { id: "package-check", name: "Package Check" }, game: { command: process.execPath, args: ["-e", "process.exit(0)"] },
-    adapter: { port: 0 },
-  }));
+  await writeFile(
+    path.join(project, "cappy.config.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      project: { id: "package-check", name: "Package Check" },
+      game: { command: process.execPath, args: ["-e", "process.exit(0)"] },
+      adapter: { port: 0 },
+    }),
+  );
   const empty = await client.callTool({ name: "cappy_inventory", arguments: {} });
   assert.equal(empty.isError, false);
   assert.deepEqual(empty.structuredContent.data.items, []);

@@ -1,4 +1,12 @@
-import { type CommandResult, type Result, type Scenario, cappyError, commandFailure, commandSuccess, err } from "@uppercut-labs/cappy-internal-core";
+import {
+  type CommandResult,
+  type Result,
+  type Scenario,
+  cappyError,
+  commandFailure,
+  commandSuccess,
+  err,
+} from "@uppercut-labs/cappy-internal-core";
 import type { NegotiatedAdapter } from "@uppercut-labs/cappy-internal-protocol";
 import type { CommandContext } from "../context.js";
 import { launchGame } from "../game.js";
@@ -19,12 +27,22 @@ export async function scenarios(context: CommandContext): Promise<CommandResult<
   }
   const { config, projectDir } = loaded.value;
 
-  const session = await launchGame({ config, projectDir, env: context.env, signal: context.signal, onAddonWarning: (warning: string): void => { warnings.push(warning); } });
+  const session = await launchGame({
+    config,
+    projectDir,
+    env: context.env,
+    signal: context.signal,
+    onAddonWarning: (warning: string): void => {
+      warnings.push(warning);
+    },
+  });
   if (!session.ok) {
     return commandFailure("scenarios", session.error, options);
   }
   let onAbort!: () => void;
-  const aborted = new Promise<Result<readonly Scenario[]>>((resolve) => (onAbort = () => resolve(err(cappyError("OPERATION_CANCELLED", "scenario discovery cancelled", "scenarios")))));
+  const aborted = new Promise<Result<readonly Scenario[]>>(
+    (resolve) => (onAbort = () => resolve(err(cappyError("OPERATION_CANCELLED", "scenario discovery cancelled", "scenarios")))),
+  );
   context.signal?.addEventListener("abort", onAbort, { once: true });
   if (context.signal?.aborted === true) {
     onAbort();

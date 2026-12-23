@@ -20,11 +20,15 @@ let harness: Harness;
 
 beforeEach(async () => {
   harness = await createHarness("cappy-window-capture-");
-  await configure(harness, {}, {
-    obs: undefined,
-    presets: { window: { recorder: { kind: "window", application: "Example Game" } }, live: {} },
-    defaultPreset: "window",
-  });
+  await configure(
+    harness,
+    {},
+    {
+      obs: undefined,
+      presets: { window: { recorder: { kind: "window", application: "Example Game" } }, live: {} },
+      defaultPreset: "window",
+    },
+  );
 });
 
 afterEach(async () => {
@@ -65,7 +69,13 @@ describe("window recorder captures", () => {
     expect(data["obs"]).toBeUndefined();
 
     const manifest = await manifestOf(data);
-    expect(manifest["artifacts"][0]).toMatchObject({ role: "master", mediaType: "video/mp4", width: 1280, height: 720, source: { tool: "window" } });
+    expect(manifest["artifacts"][0]).toMatchObject({
+      role: "master",
+      mediaType: "video/mp4",
+      width: 1280,
+      height: 720,
+      source: { tool: "window" },
+    });
     expect(manifest["artifacts"][0]["path"]).toMatch(/\/master\.mp4$/);
     expect(manifest["tooling"]["window"]).toMatchObject({ application: "Example Game", fps: 60, audio: true });
     expect(manifest["videoCheck"]["black"]["verdict"]).toBe("passed");
@@ -73,7 +83,12 @@ describe("window recorder captures", () => {
 
     // The recording covers the operation, and adapter events are shifted onto the master.
     const types: string[] = data["timeline"].map((event: TimelineEvent) => event.type);
-    expect([types[0], types[1], types.at(-2), types.at(-1)]).toEqual(["RECORDING_STARTED", "SCENARIO_STARTED", "SCENARIO_COMPLETED", "RECORDING_STOPPED"]);
+    expect([types[0], types[1], types.at(-2), types.at(-1)]).toEqual([
+      "RECORDING_STARTED",
+      "SCENARIO_STARTED",
+      "SCENARIO_COMPLETED",
+      "RECORDING_STOPPED",
+    ]);
     const times: number[] = data["timeline"].map((event: TimelineEvent) => event.t);
     expect(times[0]).toBe(0);
     expect(times[1]).toBeCloseTo(data["sync"]["adapterOffsetMs"], 2);
@@ -111,18 +126,29 @@ describe("window recorder captures", () => {
   });
 
   it("fails when the window closes in the middle, and keeps what was recorded", async () => {
-    const { code, result } = await runCli(harness, ["run", "boss_intro"], { windowHelper: helper({ endsAfterMs: 200, endReason: "window-closed" }), sim: { timeScale: 5 } });
+    const { code, result } = await runCli(harness, ["run", "boss_intro"], {
+      windowHelper: helper({ endsAfterMs: 200, endReason: "window-closed" }),
+      sim: { timeScale: 5 },
+    });
     expect(code).toBe(1);
     expect(result["error"]["code"]).toBe("WINDOW_NOT_FOUND");
     const manifest = await manifestOf(result["data"]);
-    expect(manifest).toMatchObject({ status: "failed", artifacts: [{ role: "master", mediaType: "video/mp4" }], tooling: { window: { title: "Example" } } });
+    expect(manifest).toMatchObject({
+      status: "failed",
+      artifacts: [{ role: "master", mediaType: "video/mp4" }],
+      tooling: { window: { title: "Example" } },
+    });
     expect(existsSync(path.join(harness.project, ".cappy", manifest["artifacts"][0]["path"]))).toBe(true);
     expect(existsSync(path.join(harness.project, ".cappy", "captures", result["data"]["captureId"], ".window"))).toBe(false);
   });
 
   it("completes the file on Ctrl+C and records the capture as cancelled", async () => {
     const log: string = path.join(harness.project, "helper.log");
-    const { code, result } = await runCli(harness, ["run", "boss_intro"], { windowHelper: helper({ log }), interrupts: cancelAfter(600), sim: { timeScale: 5 } });
+    const { code, result } = await runCli(harness, ["run", "boss_intro"], {
+      windowHelper: helper({ log }),
+      interrupts: cancelAfter(600),
+      sim: { timeScale: 5 },
+    });
     expect(code).toBe(130);
     expect(result["data"]["state"]).toBe("cancelled");
     expect(await readFile(log, "utf8")).toContain("stopped requested");
@@ -130,7 +156,10 @@ describe("window recorder captures", () => {
   });
 
   it("stops waiting for the window on Ctrl+C", async () => {
-    const { code, result } = await runCli(harness, ["run", "boss_intro"], { windowHelper: helper({ neverStarts: true }), interrupts: cancelAfter(300) });
+    const { code, result } = await runCli(harness, ["run", "boss_intro"], {
+      windowHelper: helper({ neverStarts: true }),
+      interrupts: cancelAfter(300),
+    });
     expect(code).toBe(130);
     expect(result["data"]).toMatchObject({ state: "cancelled", artifacts: [] });
   });
@@ -161,7 +190,11 @@ describe("doctor and the window recorder", () => {
   it("fails with the setting to change when macOS does not allow it", async () => {
     const { code, result } = await runCli(harness, ["doctor"], { windowHelper: helper({ screenRecording: false }) });
     expect(code).toBe(4);
-    expect(checkOf(result)).toMatchObject({ status: "fail", summary: expect.stringContaining("System Settings"), details: { code: "SCREEN_RECORDING_DENIED" } });
+    expect(checkOf(result)).toMatchObject({
+      status: "fail",
+      summary: expect.stringContaining("System Settings"),
+      details: { code: "SCREEN_RECORDING_DENIED" },
+    });
   });
 
   it("says nothing when no preset records a window", async () => {
@@ -170,7 +203,10 @@ describe("doctor and the window recorder", () => {
   });
 
   it.runIf(process.platform !== "darwin")("fails on another platform only when the default preset needs the recorder", async () => {
-    expect(checkOf((await runCli(harness, ["doctor"])).result)).toMatchObject({ status: "fail", details: { code: "RECORDER_UNSUPPORTED" } });
+    expect(checkOf((await runCli(harness, ["doctor"])).result)).toMatchObject({
+      status: "fail",
+      details: { code: "RECORDER_UNSUPPORTED" },
+    });
     await configure(harness, {}, { obs: undefined, presets: { window: { recorder: { kind: "window", application: "Example Game" } } } });
     const { code, result } = await runCli(harness, ["doctor"]);
     expect(code).toBe(0);

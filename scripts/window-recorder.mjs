@@ -25,7 +25,9 @@ const MARKER = `${RECORDER_NAME} sources sha256:`;
 /** SHA-256 over the Swift files in a directory and the compiler arguments, independent of line endings. */
 export function sourceHash(directory = nativeDir) {
   const hash = createHash("sha256").update(COMPILER_ARGS.join(" "));
-  for (const name of readdirSync(directory).filter((file) => file.endsWith(".swift")).sort()) {
+  for (const name of readdirSync(directory)
+    .filter((file) => file.endsWith(".swift"))
+    .sort()) {
     hash.update(`\0${name}\0`).update(readFileSync(path.join(directory, name), "utf8").replaceAll("\r\n", "\n"));
   }
   return hash.digest("hex");
@@ -59,12 +61,20 @@ function buildRecorder() {
   try {
     const buildInfo = path.join(scratch, "BuildInfo.swift");
     const built = path.join(scratch, RECORDER_NAME);
-    writeFileSync(buildInfo, `let sourceMarker: String = "${MARKER}${sourceHash()}"\nlet sourceSha256: String = String(sourceMarker.suffix(64))\n`);
-    const sources = readdirSync(nativeDir).filter((file) => file.endsWith(".swift")).sort().map((file) => path.join(nativeDir, file));
+    writeFileSync(
+      buildInfo,
+      `let sourceMarker: String = "${MARKER}${sourceHash()}"\nlet sourceSha256: String = String(sourceMarker.suffix(64))\n`,
+    );
+    const sources = readdirSync(nativeDir)
+      .filter((file) => file.endsWith(".swift"))
+      .sort()
+      .map((file) => path.join(nativeDir, file));
     execFileSync("xcrun", ["swiftc", ...COMPILER_ARGS, "-o", built, ...sources, buildInfo], { stdio: "inherit" });
     execFileSync("strip", ["-x", built], { stdio: "inherit" });
     // Stripping breaks the linker's signature, and Apple silicon runs nothing unsigned.
-    execFileSync("codesign", ["--force", "--sign", "-", "--identifier", "com.uppercut-labs.cappy.window-recorder", built], { stdio: "inherit" });
+    execFileSync("codesign", ["--force", "--sign", "-", "--identifier", "com.uppercut-labs.cappy.window-recorder", built], {
+      stdio: "inherit",
+    });
     mkdirSync(path.dirname(prebuiltRecorder), { recursive: true });
     // A new file, not new bytes in the old one: macOS remembers the signature of a file it has run.
     rmSync(prebuiltRecorder, { force: true });

@@ -61,7 +61,10 @@ function fromError(id: string, error: CappyError): DoctorCheck {
  */
 export async function doctor(context: CommandContext): Promise<CommandResult<DoctorReport>> {
   const checks: DoctorCheck[] = [];
-  const loaded = await loadConfig({ projectDir: context.projectDir, ...(context.configPath === undefined ? {} : { configPath: context.configPath }) });
+  const loaded = await loadConfig({
+    projectDir: context.projectDir,
+    ...(context.configPath === undefined ? {} : { configPath: context.configPath }),
+  });
   if (!loaded.ok) {
     checks.push(fromError("config", loaded.error));
     return commandFailure("doctor", loaded.error, { correlationId: context.correlationId, data: { checks } });
@@ -166,11 +169,20 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
         const missing = scenes.filter((scene) => !probe.value.scenes.includes(scene));
         checks.push(
           missing.length === 0
-            ? check("obs.scenes", "pass", `OBS has scene${scenes.length === 1 ? "" : "s"} ${scenes.map((scene) => `"${scene}"`).join(", ")}`)
-            : check("obs.scenes", "fail", `OBS is missing scene${missing.length === 1 ? "" : "s"} ${missing.map((scene) => `"${scene}"`).join(", ")}`, {
-                missing,
-                available: probe.value.scenes,
-              }),
+            ? check(
+                "obs.scenes",
+                "pass",
+                `OBS has scene${scenes.length === 1 ? "" : "s"} ${scenes.map((scene) => `"${scene}"`).join(", ")}`,
+              )
+            : check(
+                "obs.scenes",
+                "fail",
+                `OBS is missing scene${missing.length === 1 ? "" : "s"} ${missing.map((scene) => `"${scene}"`).join(", ")}`,
+                {
+                  missing,
+                  available: probe.value.scenes,
+                },
+              ),
         );
       }
     }
@@ -185,9 +197,14 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
   const failed = checks.filter((entry) => entry.status === "fail");
   const warnings = checks.filter((entry) => entry.status === "warn").map((entry) => entry.summary);
   if (failed.length > 0) {
-    const error = cappyError("DOCTOR_CHECKS_FAILED", `${failed.length} check(s) failed: ${failed.map((entry) => entry.id).join(", ")}`, "doctor", {
-      details: { failed: failed.map((entry) => entry.id) },
-    });
+    const error = cappyError(
+      "DOCTOR_CHECKS_FAILED",
+      `${failed.length} check(s) failed: ${failed.map((entry) => entry.id).join(", ")}`,
+      "doctor",
+      {
+        details: { failed: failed.map((entry) => entry.id) },
+      },
+    );
     return commandFailure("doctor", error, { correlationId: context.correlationId, warnings, data: report });
   }
   return commandSuccess("doctor", report, { correlationId: context.correlationId, warnings });
@@ -216,7 +233,15 @@ async function portableChecks(host: PortableObsHost, scenes: readonly string[]):
     return [installed];
   }
   const names: string = scenes.map((scene: string): string => `"${scene}"`).join(", ");
-  return [installed, check("obs.scenes", "warn", `the portable OBS has only the scenes Cappy manages; set recorder.managed on the presets that record ${names}`, { scenes })];
+  return [
+    installed,
+    check(
+      "obs.scenes",
+      "warn",
+      `the portable OBS has only the scenes Cappy manages; set recorder.managed on the presets that record ${names}`,
+      { scenes },
+    ),
+  ];
 }
 
 /**
@@ -226,7 +251,9 @@ async function portableChecks(host: PortableObsHost, scenes: readonly string[]):
  */
 async function checkWindowRecorder(config: CappyConfig, context: CommandContext): Promise<DoctorCheck | undefined> {
   const id: string = "recorder.window";
-  const presets: string[] = Object.entries(config.presets).flatMap(([name, preset]) => (recorderOf(preset).kind === "window" ? [name] : []));
+  const presets: string[] = Object.entries(config.presets).flatMap(([name, preset]) =>
+    recorderOf(preset).kind === "window" ? [name] : [],
+  );
   if (presets.length === 0) {
     return undefined;
   }
@@ -235,7 +262,8 @@ async function checkWindowRecorder(config: CappyConfig, context: CommandContext)
     return check(id, "pass", "the window recorder can record here", { presets });
   }
   const { code, message, details } = prepared.error;
-  const isNeeded: boolean = code !== "RECORDER_UNSUPPORTED" || (config.defaultPreset !== undefined && presets.includes(config.defaultPreset));
+  const isNeeded: boolean =
+    code !== "RECORDER_UNSUPPORTED" || (config.defaultPreset !== undefined && presets.includes(config.defaultPreset));
   const hint: unknown = details?.["hint"];
   return check(id, isNeeded ? "fail" : "warn", typeof hint === "string" ? `${message}: ${hint}` : message, { code, ...details, presets });
 }

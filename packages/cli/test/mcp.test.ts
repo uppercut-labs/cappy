@@ -10,10 +10,14 @@ import { z } from "zod";
 import { createLocalMcp, type LocalMcp } from "../src/mcp.js";
 import { configure, createHarness, disposeHarness, type Harness, repoRoot, simulatorBin } from "./support.js";
 
-const envelope = z.object({
-  command: z.string(), ok: z.boolean(), data: z.record(z.string(), z.unknown()).optional(),
-  error: z.object({ code: z.string() }).optional(),
-}).passthrough();
+const envelope = z
+  .object({
+    command: z.string(),
+    ok: z.boolean(),
+    data: z.record(z.string(), z.unknown()).optional(),
+    error: z.object({ code: z.string() }).optional(),
+  })
+  .passthrough();
 type Envelope = z.output<typeof envelope>;
 
 let harness: Harness;
@@ -53,8 +57,18 @@ describe("local MCP", () => {
     await connect();
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual([
-      "cappy_doctor", "cappy_addon_install", "cappy_scenarios", "cappy_inventory", "cappy_run", "cappy_record", "cappy_replay",
-      "cappy_compare", "cappy_compare_builds", "cappy_timeline", "cappy_clean", "cappy_delete",
+      "cappy_doctor",
+      "cappy_addon_install",
+      "cappy_scenarios",
+      "cappy_inventory",
+      "cappy_run",
+      "cappy_record",
+      "cappy_replay",
+      "cappy_compare",
+      "cappy_compare_builds",
+      "cappy_timeline",
+      "cappy_clean",
+      "cappy_delete",
     ]);
     expect(tools.find((tool) => tool.name === "cappy_delete")?.annotations).toMatchObject({ destructiveHint: true, readOnlyHint: false });
     expect(tools.find((tool) => tool.name === "cappy_clean")?.annotations).toMatchObject({ destructiveHint: false, readOnlyHint: true });
@@ -67,19 +81,28 @@ describe("local MCP", () => {
     const project: string = path.join(harness.project, "game");
     await mkdir(project);
     await writeFile(path.join(project, "project.godot"), "config_version=5\n");
-    const configuration: Record<string, unknown> = z.record(z.string(), z.unknown()).parse(
-      JSON.parse(await readFile(path.join(harness.project, "cappy.config.json"), "utf8")),
-    );
+    const configuration: Record<string, unknown> = z
+      .record(z.string(), z.unknown())
+      .parse(JSON.parse(await readFile(path.join(harness.project, "cappy.config.json"), "utf8")));
     const command: string = z.object({ command: z.string() }).parse(configuration["game"]).command;
-    await writeFile(path.join(harness.project, "cappy.config.json"), JSON.stringify({
-      ...configuration, game: { command, args: ["--path", "game"] },
-    }));
+    await writeFile(
+      path.join(harness.project, "cappy.config.json"),
+      JSON.stringify({
+        ...configuration,
+        game: { command, args: ["--path", "game"] },
+      }),
+    );
     expect(await call("cappy_addon_install", { path: "game" })).toMatchObject({ ok: true, data: { projectDir: project } });
     expect(await call("cappy_addon_install", { path: "game" })).toMatchObject({ ok: true, data: { changed: [] } });
     await writeFile(path.join(project, "addons/cappy/plugin.gd"), "# local edit\n");
-    expect(await call("cappy_doctor")).toMatchObject({ ok: true, data: { checks: expect.arrayContaining([
-      expect.objectContaining({ id: "addon.files", status: "warn", details: { projectDir: project, files: ["plugin.gd"] } }),
-    ]) } });
+    expect(await call("cappy_doctor")).toMatchObject({
+      ok: true,
+      data: {
+        checks: expect.arrayContaining([
+          expect.objectContaining({ id: "addon.files", status: "warn", details: { projectDir: project, files: ["plugin.gd"] } }),
+        ]),
+      },
+    });
     expect(await call("cappy_addon_install", { path: ".." })).toMatchObject({ ok: false, error: { code: "ADDON_PROJECT_INVALID" } });
   });
 
@@ -108,7 +131,10 @@ describe("local MCP", () => {
   it("runs discovery, capture, recording, replay, comparison, timeline and safe cleanup in process", async () => {
     await connect();
     expect(await call("cappy_doctor")).toMatchObject({ ok: true });
-    expect(await call("cappy_scenarios")).toMatchObject({ ok: true, data: { scenarios: expect.arrayContaining([expect.objectContaining({ id: "boss_intro" })]) } });
+    expect(await call("cappy_scenarios")).toMatchObject({
+      ok: true,
+      data: { scenarios: expect.arrayContaining([expect.objectContaining({ id: "boss_intro" })]) },
+    });
     expect(await call("cappy_run", { scenario: "boss_intro", parameters: { difficulty: 3 }, noCapture: true })).toMatchObject({
       ok: true,
       data: { captured: false, status: "completed", scenario: { id: "boss_intro", parameters: { difficulty: 3 } } },
@@ -124,8 +150,14 @@ describe("local MCP", () => {
     const second = await call("cappy_run", { scenario: "boss_intro", parameters: { difficulty: 3 } });
     const captureB = z.string().parse(second.data?.["captureId"]);
     expect(await call("cappy_compare", { captureA, captureB })).toMatchObject({ ok: true });
-    expect(await call("cappy_timeline", { id: sessionId, format: "csv" })).toMatchObject({ ok: true, data: { content: expect.stringContaining("seq,t_ms,type") } });
-    expect(await call("cappy_inventory", { kind: "capture" })).toMatchObject({ ok: true, data: { items: expect.arrayContaining([expect.objectContaining({ id: captureA })]) } });
+    expect(await call("cappy_timeline", { id: sessionId, format: "csv" })).toMatchObject({
+      ok: true,
+      data: { content: expect.stringContaining("seq,t_ms,type") },
+    });
+    expect(await call("cappy_inventory", { kind: "capture" })).toMatchObject({
+      ok: true,
+      data: { items: expect.arrayContaining([expect.objectContaining({ id: captureA })]) },
+    });
     expect(await call("cappy_clean", { ids: [sessionId] })).toMatchObject({ ok: true, data: { dryRun: true } });
     const sessionFile = path.join(harness.project, ".cappy/sessions", sessionId, "session.json");
     expect(existsSync(sessionFile)).toBe(true);
@@ -138,24 +170,37 @@ describe("local MCP", () => {
     const config = z.record(z.string(), z.unknown()).parse(JSON.parse(await readFile(configPath, "utf8")));
     await writeFile(configPath, JSON.stringify({ ...config, builds: { alternate: { game: { args: [simulatorBin] } } } }));
     await connect();
-    expect(await call("cappy_compare_builds", { source: "boss_intro", buildA: "base", buildB: "alternate", minSsim: 1, requireSameEvents: true })).toMatchObject({
-      ok: true, data: { builds: { a: "base", b: "alternate" }, comparison: expect.any(Object) },
+    expect(
+      await call("cappy_compare_builds", {
+        source: "boss_intro",
+        buildA: "base",
+        buildB: "alternate",
+        minSsim: 1,
+        requireSameEvents: true,
+      }),
+    ).toMatchObject({
+      ok: true,
+      data: { builds: { a: "base", b: "alternate" }, comparison: expect.any(Object) },
     });
   });
 
   it("prevents concurrent operations and cancels an active recording before accepting another", async () => {
     await connect();
     const controller = new AbortController();
-    const recording = client.callTool({ name: "cappy_record", arguments: { durationSeconds: 30, capture: true } }, undefined, { signal: controller.signal });
+    const recording = client.callTool({ name: "cappy_record", arguments: { durationSeconds: 30, capture: true } }, undefined, {
+      signal: controller.signal,
+    });
     const rejected = expect(recording).rejects.toThrow();
     await expect.poll(async () => (await readdir(path.join(harness.project, ".cappy/sessions")).catch(() => [])).length).toBe(1);
     expect(await call("cappy_scenarios")).toMatchObject({ ok: false, error: { code: "OPERATION_BUSY" } });
     controller.abort();
     await rejected;
-    await expect.poll(async () => {
-      const ids = await readdir(path.join(harness.project, ".cappy/sessions"));
-      return JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", ids[0] ?? "", "session.json"), "utf8")) as unknown;
-    }).toMatchObject({ status: "cancelled" });
+    await expect
+      .poll(async () => {
+        const ids = await readdir(path.join(harness.project, ".cappy/sessions"));
+        return JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", ids[0] ?? "", "session.json"), "utf8")) as unknown;
+      })
+      .toMatchObject({ status: "cancelled" });
     await expect.poll(async () => (await call("cappy_inventory")).ok).toBe(true);
     expect(harness.obs.requests.map((request) => request.requestType)).toContain("StopRecord");
   });
@@ -169,20 +214,33 @@ describe("local MCP", () => {
     await rejected;
     await local.close();
     const ids = await readdir(path.join(harness.project, ".cappy/sessions"));
-    expect(JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", ids[0] ?? "", "session.json"), "utf8"))).toMatchObject({ status: "cancelled" });
+    expect(JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", ids[0] ?? "", "session.json"), "utf8"))).toMatchObject({
+      status: "cancelled",
+    });
   });
 
   it("cancels a game waiting for its adapter and stops the child process", async () => {
     const pidFile = path.join(harness.project, "game-pid.txt");
-    await writeFile(path.join(harness.project, "cappy.config.json"), JSON.stringify({
-      schemaVersion: 1, project: { id: "sim", name: "Simulator" },
-      game: { command: process.execPath, args: ["-e", `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`] },
-      adapter: { port: 0 }, timeouts: { connectMs: 30_000 },
-    }));
+    await writeFile(
+      path.join(harness.project, "cappy.config.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        project: { id: "sim", name: "Simulator" },
+        game: {
+          command: process.execPath,
+          args: ["-e", `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`],
+        },
+        adapter: { port: 0 },
+        timeouts: { connectMs: 30_000 },
+      }),
+    );
     await connect();
     const controller = new AbortController();
     const discovery = client.callTool({ name: "cappy_scenarios", arguments: {} }, undefined, { signal: controller.signal });
-    const outcome = discovery.then((result) => ({ result }), (error: unknown) => ({ error }));
+    const outcome = discovery.then(
+      (result) => ({ result }),
+      (error: unknown) => ({ error }),
+    );
     await expect.poll(() => existsSync(pidFile)).toBe(true);
     const pid = Number(await readFile(pidFile, "utf8"));
     controller.abort();
@@ -211,30 +269,37 @@ describe("local MCP", () => {
     }
   });
 
-  it.each(["EOF", ...(process.platform === "win32" ? [] : ["SIGINT", "SIGTERM"])] as const)("cleans up an executable recording on %s", async (ending) => {
-    const transport = new StdioClientTransport({
-      command: process.execPath,
-      args: [path.join(repoRoot, "packages/cli/dist/bin.js"), "mcp", "-C", harness.project],
-      stderr: "pipe",
-    });
-    const executable = new Client({ name: "stdio-shutdown", version: "1.0.0" });
-    try {
-      await executable.connect(transport);
-      const recording = executable.callTool({ name: "cappy_record", arguments: { durationSeconds: 30 } }).catch(() => undefined);
-      await expect.poll(async () => (await readdir(path.join(harness.project, ".cappy/sessions")).catch(() => [])).length).toBe(1);
-      if (ending === "EOF") {
+  it.each(["EOF", ...(process.platform === "win32" ? [] : ["SIGINT", "SIGTERM"])] as const)(
+    "cleans up an executable recording on %s",
+    async (ending) => {
+      const transport = new StdioClientTransport({
+        command: process.execPath,
+        args: [path.join(repoRoot, "packages/cli/dist/bin.js"), "mcp", "-C", harness.project],
+        stderr: "pipe",
+      });
+      const executable = new Client({ name: "stdio-shutdown", version: "1.0.0" });
+      try {
+        await executable.connect(transport);
+        const recording = executable.callTool({ name: "cappy_record", arguments: { durationSeconds: 30 } }).catch(() => undefined);
+        await expect.poll(async () => (await readdir(path.join(harness.project, ".cappy/sessions")).catch(() => [])).length).toBe(1);
+        if (ending === "EOF") {
+          await executable.close();
+        } else {
+          expect(transport.pid).not.toBeNull();
+          process.kill(transport.pid ?? 0, ending);
+        }
+        await recording;
+        await expect
+          .poll(async () => {
+            const ids = await readdir(path.join(harness.project, ".cappy/sessions"));
+            return JSON.parse(
+              await readFile(path.join(harness.project, ".cappy/sessions", ids[0] ?? "", "session.json"), "utf8"),
+            ) as unknown;
+          })
+          .toMatchObject({ status: "cancelled" });
+      } finally {
         await executable.close();
-      } else {
-        expect(transport.pid).not.toBeNull();
-        process.kill(transport.pid ?? 0, ending);
       }
-      await recording;
-      await expect.poll(async () => {
-        const ids = await readdir(path.join(harness.project, ".cappy/sessions"));
-        return JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", ids[0] ?? "", "session.json"), "utf8")) as unknown;
-      }).toMatchObject({ status: "cancelled" });
-    } finally {
-      await executable.close();
-    }
-  });
+    },
+  );
 });

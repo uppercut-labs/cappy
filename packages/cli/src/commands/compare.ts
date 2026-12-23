@@ -71,7 +71,10 @@ export interface CompareReport {
 function usage(message: string, correlationId: string): CommandResult<CompareReport> {
   return commandFailure(
     COMMAND,
-    cappyError("USAGE_INVALID", message, COMMAND, { details: { usage: "cappy compare <capture-a> <capture-b> [--min-ssim <score>]" }, retryable: false }),
+    cappyError("USAGE_INVALID", message, COMMAND, {
+      details: { usage: "cappy compare <capture-a> <capture-b> [--min-ssim <score>]" },
+      retryable: false,
+    }),
     { correlationId },
   );
 }
@@ -84,7 +87,9 @@ export function parseGates(flags: CommandContext["flags"]): { ok: true; value: C
       return undefined;
     }
     const value = Number(raw);
-    return raw.trim() !== "" && Number.isFinite(value) && value >= 0 && value <= 1 ? value : `--${flag} needs a score from 0 to 1, not "${raw}"`;
+    return raw.trim() !== "" && Number.isFinite(value) && value >= 0 && value <= 1
+      ? value
+      : `--${flag} needs a score from 0 to 1, not "${raw}"`;
   };
   const minSsim = score("min-ssim");
   const minFrameSsim = score("min-frame-ssim");
@@ -113,17 +118,29 @@ export function parseGates(flags: CommandContext["flags"]): { ok: true; value: C
 async function loadCapture(workspace: ManagedWorkspace, id: string): Promise<Result<ArtifactManifest>> {
   const file = CAPTURE_ID.test(id) ? workspace.managed(`captures/${id}/manifest.json`) : undefined;
   if (file === undefined) {
-    return err(cappyError("CAPTURE_NOT_FOUND", `no capture ${id} in ${workspace.root}`, COMMAND, { details: { captureId: id }, retryable: false }));
+    return err(
+      cappyError("CAPTURE_NOT_FOUND", `no capture ${id} in ${workspace.root}`, COMMAND, { details: { captureId: id }, retryable: false }),
+    );
   }
   let raw: unknown;
   try {
     raw = JSON.parse(await readFile(file.hostPath, "utf8"));
   } catch (cause) {
-    return err(cappyError("COMPARE_INPUT_INVALID", `capture ${id} has an unreadable manifest`, COMMAND, { details: { captureId: id, cause: String(cause) }, retryable: false }));
+    return err(
+      cappyError("COMPARE_INPUT_INVALID", `capture ${id} has an unreadable manifest`, COMMAND, {
+        details: { captureId: id, cause: String(cause) },
+        retryable: false,
+      }),
+    );
   }
   const parsed = manifestSchema.safeParse(raw);
   if (!parsed.success) {
-    return err(cappyError("COMPARE_INPUT_INVALID", `capture ${id} has an invalid manifest`, COMMAND, { details: { captureId: id, reason: parsed.error.message }, retryable: false }));
+    return err(
+      cappyError("COMPARE_INPUT_INVALID", `capture ${id} has an invalid manifest`, COMMAND, {
+        details: { captureId: id, reason: parsed.error.message },
+        retryable: false,
+      }),
+    );
   }
   if (parsed.data.status !== "succeeded") {
     return err(
@@ -148,7 +165,12 @@ function alignmentOf(manifest: ArtifactManifest): Result<Aligned> {
   const label = manifest.identity.source.kind === "scenario" ? "SCENARIO" : "REPLAY";
   const timeline = manifest.timing.timeline;
   const invalid = (message: string): Result<never> =>
-    err(cappyError("COMPARE_INPUT_INVALID", `capture ${manifest.identity.captureId} ${message}`, COMMAND, { details: { captureId: manifest.identity.captureId }, retryable: false }));
+    err(
+      cappyError("COMPARE_INPUT_INVALID", `capture ${manifest.identity.captureId} ${message}`, COMMAND, {
+        details: { captureId: manifest.identity.captureId },
+        retryable: false,
+      }),
+    );
   if (!Array.isArray(timeline)) {
     return invalid("references an external timeline, which comparison does not read");
   }
@@ -185,7 +207,10 @@ export async function compare(context: CommandContext): Promise<CommandResult<Co
   }
   const gates = parsedGates.value;
 
-  const loaded = await loadConfig({ projectDir: context.projectDir, ...(context.configPath === undefined ? {} : { configPath: context.configPath }) });
+  const loaded = await loadConfig({
+    projectDir: context.projectDir,
+    ...(context.configPath === undefined ? {} : { configPath: context.configPath }),
+  });
   if (!loaded.ok) {
     return commandFailure(COMMAND, loaded.error, { correlationId });
   }
@@ -209,10 +234,15 @@ export async function compare(context: CommandContext): Promise<CommandResult<Co
   if (sourceKey(manifestA.identity.source) !== sourceKey(manifestB.identity.source)) {
     return commandFailure(
       COMMAND,
-      cappyError("COMPARE_INCOMPATIBLE", "the captures have different sources; compare captures of the same scenario and parameters, or of the same replayed session", COMMAND, {
-        details: { a: manifestA.identity.source, b: manifestB.identity.source },
-        retryable: false,
-      }),
+      cappyError(
+        "COMPARE_INCOMPATIBLE",
+        "the captures have different sources; compare captures of the same scenario and parameters, or of the same replayed session",
+        COMMAND,
+        {
+          details: { a: manifestA.identity.source, b: manifestB.identity.source },
+          retryable: false,
+        },
+      ),
       { correlationId },
     );
   }
@@ -260,11 +290,23 @@ export async function compare(context: CommandContext): Promise<CommandResult<Co
   const source = manifestA.identity.source;
   const [alignedA, alignedB] = aligned as [Aligned, Aligned];
   const timelineDiff = diffTimelines(alignedA.timeline, alignedA.startMs, alignedB.timeline, alignedB.startMs);
-  const report = (extra: Partial<CompareReport> = {}): CompareReport => ({ source, a, b, alignment, gates, timelineDiff, artifacts: [], ...extra });
+  const report = (extra: Partial<CompareReport> = {}): CompareReport => ({
+    source,
+    a,
+    b,
+    alignment,
+    gates,
+    timelineDiff,
+    artifacts: [],
+    ...extra,
+  });
   if (!(spanMs > 0)) {
     return commandFailure(
       COMMAND,
-      cappyError("COMPARE_INPUT_INVALID", "the captures have no overlapping span to compare after alignment", COMMAND, { details: { spanMs }, retryable: false }),
+      cappyError("COMPARE_INPUT_INVALID", "the captures have no overlapping span to compare after alignment", COMMAND, {
+        details: { spanMs },
+        retryable: false,
+      }),
       { correlationId, data: report() },
     );
   }
@@ -337,7 +379,9 @@ export async function compare(context: CommandContext): Promise<CommandResult<Co
     let manifestPath: string | undefined;
     let writeError: CappyError | undefined;
     if (parsed.success) {
-      const written = await workspace.writeManaged(`${directory}/manifest.json`, `${JSON.stringify(parsed.data, null, 2)}\n`, { role: "manifest" });
+      const written = await workspace.writeManaged(`${directory}/manifest.json`, `${JSON.stringify(parsed.data, null, 2)}\n`, {
+        role: "manifest",
+      });
       if (written.ok) {
         manifestPath = written.value.path;
       } else {
@@ -359,22 +403,35 @@ export async function compare(context: CommandContext): Promise<CommandResult<Co
       log: log.path,
     });
     if (!parsed.success) {
-      return commandFailure(COMMAND, cappyError("MANIFEST_INVALID", "comparison manifest failed validation", COMMAND, { details: { reason: parsed.error.message } }), {
+      return commandFailure(
+        COMMAND,
+        cappyError("MANIFEST_INVALID", "comparison manifest failed validation", COMMAND, { details: { reason: parsed.error.message } }),
+        {
+          correlationId,
+          warnings,
+          data,
+        },
+      );
+    }
+    if (error !== undefined || writeError !== undefined) {
+      return commandFailure(COMMAND, error ?? writeError ?? cappyError("INTERNAL_ERROR", "comparison failed", COMMAND), {
         correlationId,
         warnings,
         data,
       });
     }
-    if (error !== undefined || writeError !== undefined) {
-      return commandFailure(COMMAND, error ?? writeError ?? cappyError("INTERNAL_ERROR", "comparison failed", COMMAND), { correlationId, warnings, data });
-    }
     if (status === "regressed") {
       return commandFailure(
         COMMAND,
-        cappyError("COMPARISON_REGRESSED", `the comparison failed ${failedGates?.length ?? 0} gate(s): ${(failedGates ?? []).join(", ")}`, COMMAND, {
-          details: { failedGates, gates, ssim: scores?.ssim, manifest: manifestPath },
-          retryable: false,
-        }),
+        cappyError(
+          "COMPARISON_REGRESSED",
+          `the comparison failed ${failedGates?.length ?? 0} gate(s): ${(failedGates ?? []).join(", ")}`,
+          COMMAND,
+          {
+            details: { failedGates, gates, ssim: scores?.ssim, manifest: manifestPath },
+            retryable: false,
+          },
+        ),
         { correlationId, warnings, data },
       );
     }
@@ -382,11 +439,16 @@ export async function compare(context: CommandContext): Promise<CommandResult<Co
   };
 
   try {
-    const [probeA, probeB] = await Promise.all(masters.map((master) => probeMedia(ffprobe.path, master, { timeoutMs: config.timeouts.processMs })));
+    const [probeA, probeB] = await Promise.all(
+      masters.map((master) => probeMedia(ffprobe.path, master, { timeoutMs: config.timeouts.processMs })),
+    );
     if (probeA === undefined || probeB === undefined || !probeA.ok || !probeB.ok) {
       const failed = [probeA, probeB].find((probe) => probe !== undefined && !probe.ok);
       checks.push({ name: "masters.probe", passed: false });
-      return await finish("failed", failed !== undefined && !failed.ok ? failed.error : cappyError("MEDIA_PROBE_FAILED", "could not probe the masters", COMMAND));
+      return await finish(
+        "failed",
+        failed !== undefined && !failed.ok ? failed.error : cappyError("MEDIA_PROBE_FAILED", "could not probe the masters", COMMAND),
+      );
     }
     const width = probeA.value.width;
     const height = probeA.value.height;

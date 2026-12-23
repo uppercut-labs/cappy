@@ -168,15 +168,14 @@ function longestStill(lines: readonly LogLine[], durationSeconds: number): numbe
   return start === undefined ? longest : undefined;
 }
 
-type TrackLevel =
-  | { readonly kind: "level"; readonly level: AudioLevel }
-  | { readonly kind: "empty" }
-  | { readonly kind: "unreported" };
+type TrackLevel = { readonly kind: "level"; readonly level: AudioLevel } | { readonly kind: "empty" } | { readonly kind: "unreported" };
 
 function trackLevel(lines: readonly LogLine[], track: number): TrackLevel {
   // Each track's volumedetect is the instance "a<track>"; FFmpeg 6 logs that name alone, later versions "volumedetect@a<track>".
   const instance: RegExp = new RegExp(`(?:^|@)a${track}$`);
-  const texts: readonly string[] = lines.filter((line: LogLine): boolean => instance.test(line.source)).map((line: LogLine): string => line.text);
+  const texts: readonly string[] = lines
+    .filter((line: LogLine): boolean => instance.test(line.source))
+    .map((line: LogLine): string => line.text);
   const decibels = (name: "max_volume" | "mean_volume"): number | undefined => {
     const pattern: RegExp = new RegExp(`^${name}: (-?\\d+(?:\\.\\d+)?) dB$`);
     const value: string | undefined = texts
@@ -213,7 +212,9 @@ export function parseVideoLog(log: string, audioTracks: number): Result<VideoMea
   if (still === undefined) {
     return unreadable("freezedetect");
   }
-  const levels: readonly TrackLevel[] = Array.from({ length: audioTracks }, (_: unknown, track: number): TrackLevel => trackLevel(lines, track));
+  const levels: readonly TrackLevel[] = Array.from({ length: audioTracks }, (_: unknown, track: number): TrackLevel =>
+    trackLevel(lines, track),
+  );
   if (levels.some((level: TrackLevel): boolean => level.kind === "unreported")) {
     return unreadable("volumedetect");
   }
@@ -261,7 +262,10 @@ export async function measureVideo(tools: VideoTools, file: string, timeoutMs: n
     return counted;
   }
   const tracks: readonly number[] = Array.from({ length: counted.value }, (_: unknown, track: number): number => track);
-  const graph: string = [`[0:v:0]${PICTURE_FILTER}[v]`, ...tracks.map((track: number): string => `[0:a:${track}]volumedetect@a${track}[a${track}]`)].join(";");
+  const graph: string = [
+    `[0:v:0]${PICTURE_FILTER}[v]`,
+    ...tracks.map((track: number): string => `[0:a:${track}]volumedetect@a${track}[a${track}]`),
+  ].join(";");
   const run: RunResult = await runProcess(
     tools.ffmpeg,
     [
@@ -288,9 +292,9 @@ export async function measureVideo(tools: VideoTools, file: string, timeoutMs: n
       ? `FFmpeg timed out after ${timeoutMs} ms (raise timeouts.processMs)`
       : run.spawnError !== undefined
         ? `FFmpeg could not be started (${run.spawnError})`
-      : run.exitCode !== 0
-        ? `FFmpeg exited with ${String(run.exitCode)}`
-        : "FFmpeg's log was too long to read";
+        : run.exitCode !== 0
+          ? `FFmpeg exited with ${String(run.exitCode)}`
+          : "FFmpeg's log was too long to read";
     return err(
       cappyError("VIDEO_CHECK_FAILED", `the finished video could not be checked: ${reason}`, OPERATION, {
         details: { exitCode: run.exitCode, timedOut: run.timedOut, stderr: run.stderr.slice(-500) },
@@ -412,7 +416,9 @@ export function judgeVideo(measured: VideoMeasurement, check: CapturePreset["che
       return outcome === "failed" && problem !== undefined ? [{ name: `video.${name}`, passed: false, detail: problem.message }] : [];
     },
   );
-  const warnings: readonly string[] = problems.filter((problem: Problem): boolean => problem.mode === "warn").map((problem: Problem): string => problem.message);
+  const warnings: readonly string[] = problems
+    .filter((problem: Problem): boolean => problem.mode === "warn")
+    .map((problem: Problem): string => problem.message);
   const failed: readonly Problem[] = problems.filter((problem: Problem): boolean => problem.mode === "fail");
   const first: Problem | undefined = failed[0];
   return {

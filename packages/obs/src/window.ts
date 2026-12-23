@@ -40,7 +40,8 @@ export function parseWindowSpec(spec: string): ObsWindow | undefined {
  */
 export function openWindows(list: z.output<typeof windowListSchema>): readonly ObsWindow[] {
   return list.propertyItems.flatMap((item): readonly ObsWindow[] => {
-    const window: ObsWindow | undefined = item.itemEnabled && typeof item.itemValue === "string" ? parseWindowSpec(item.itemValue) : undefined;
+    const window: ObsWindow | undefined =
+      item.itemEnabled && typeof item.itemValue === "string" ? parseWindowSpec(item.itemValue) : undefined;
     return window === undefined ? [] : [window];
   });
 }
@@ -66,7 +67,8 @@ export function matchesWindow(target: WindowTarget, window: ObsWindow): boolean 
 export function findWindow(target: WindowTarget, windows: readonly ObsWindow[]): ObsWindow | undefined {
   const matches: readonly ObsWindow[] = windows.filter((window: ObsWindow): boolean => matchesWindow(target, window));
   const { title } = target;
-  const exact: ObsWindow | undefined = title === undefined ? undefined : matches.find((window: ObsWindow): boolean => equalsIgnoringCase(title, window.title));
+  const exact: ObsWindow | undefined =
+    title === undefined ? undefined : matches.find((window: ObsWindow): boolean => equalsIgnoringCase(title, window.title));
   return exact ?? matches[0];
 }
 

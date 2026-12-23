@@ -3,7 +3,16 @@ import { access, chmod, copyFile } from "node:fs/promises";
 import { release } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { type CappyError, type ErrorCode, type Result, type RunResult, cappyError, err, ok, runProcess } from "@uppercut-labs/cappy-internal-core";
+import {
+  type CappyError,
+  type ErrorCode,
+  type Result,
+  type RunResult,
+  cappyError,
+  err,
+  ok,
+  runProcess,
+} from "@uppercut-labs/cappy-internal-core";
 import { checkSchema, parseLine } from "./messages.js";
 
 const HELPER_NAME: string = "cappy-window-recorder";
@@ -71,12 +80,19 @@ async function shippedHelper(): Promise<Result<HelperCommand>> {
     if (!(await isAccessible(file, constants.X_OK))) {
       await chmod(file, 0o755).catch((): undefined => undefined);
       if (!(await isAccessible(file, constants.X_OK))) {
-        return err(windowError("TOOL_FAILED", `the window recorder is not executable: ${file}`, { path: file, hint: "make it executable with chmod +x" }));
+        return err(
+          windowError("TOOL_FAILED", `the window recorder is not executable: ${file}`, {
+            path: file,
+            hint: "make it executable with chmod +x",
+          }),
+        );
       }
     }
     return ok({ command: file, args: [], copyPerRecording: true });
   }
-  return err(windowError("TOOL_NOT_FOUND", "this Cappy installation has no window recorder; reinstall the package", { looked: candidates }));
+  return err(
+    windowError("TOOL_NOT_FOUND", "this Cappy installation has no window recorder; reinstall the package", { looked: candidates }),
+  );
 }
 
 /**

@@ -252,7 +252,10 @@ export class FakeObsServer {
     }
     input.removing = true;
     for (const [scene, items] of this.sceneItems) {
-      this.sceneItems.set(scene, items.filter((item) => item.source !== name));
+      this.sceneItems.set(
+        scene,
+        items.filter((item) => item.source !== name),
+      );
     }
     setTimeout(() => {
       if (this.inputs.get(name) === input) {
@@ -284,7 +287,18 @@ export class FakeObsServer {
     const id = this.nextItemId;
     this.nextItemId += 1;
     // A window capture comes in at the size the display's scaling gives it.
-    const transform = { positionX: 0, positionY: 0, rotation: 0, alignment: 5, boundsType: "OBS_BOUNDS_NONE", boundsAlignment: 0, boundsWidth: 0, boundsHeight: 0, width: 1024, height: 576 };
+    const transform = {
+      positionX: 0,
+      positionY: 0,
+      rotation: 0,
+      alignment: 5,
+      boundsType: "OBS_BOUNDS_NONE",
+      boundsAlignment: 0,
+      boundsWidth: 0,
+      boundsHeight: 0,
+      width: 1024,
+      height: 576,
+    };
     this.sceneItems.set(scene, [...(this.sceneItems.get(scene) ?? []), { id, source, enabled, transform }]);
     return id;
   }
@@ -358,13 +372,22 @@ export class FakeObsServer {
       return { baseWidth: width, baseHeight: height, outputWidth: width, outputHeight: height, fpsNumerator: 60, fpsDenominator: 1 };
     });
     this.handle("GetSourceScreenshot", (data) => ({
-      imageData: fakeScreenshot(this.scenePicture(String(data?.["sourceName"])), Number(data?.["imageWidth"]), Number(data?.["imageHeight"])),
+      imageData: fakeScreenshot(
+        this.scenePicture(String(data?.["sourceName"])),
+        Number(data?.["imageWidth"]),
+        Number(data?.["imageHeight"]),
+      ),
     }));
   }
 
   private handleInputRequests(): void {
     this.handle("GetInputList", () => ({
-      inputs: [...this.inputs].map(([inputName, input]) => ({ inputName, inputUuid: inputName, inputKind: input.kind, unversionedInputKind: input.kind })),
+      inputs: [...this.inputs].map(([inputName, input]) => ({
+        inputName,
+        inputUuid: inputName,
+        inputKind: input.kind,
+        unversionedInputKind: input.kind,
+      })),
     }));
     this.handle("CreateInput", (data) => {
       const scene = this.requireScene(data);
@@ -373,7 +396,12 @@ export class FakeObsServer {
         throw new FakeObsFailure(601, "A source already exists by that input name.");
       }
       const kind = String(data?.["inputKind"]);
-      this.inputs.set(name, { kind, settings: { ...(data?.["inputSettings"] as Record<string, unknown> | undefined) }, muted: SOUND_KINDS.includes(kind) ? false : undefined, removing: false });
+      this.inputs.set(name, {
+        kind,
+        settings: { ...(data?.["inputSettings"] as Record<string, unknown> | undefined) },
+        muted: SOUND_KINDS.includes(kind) ? false : undefined,
+        removing: false,
+      });
       return { inputUuid: name, sceneItemId: this.addItem(scene, name, data?.["sceneItemEnabled"] !== false) };
     });
     this.handle("RemoveInput", (data) => {
@@ -395,7 +423,9 @@ export class FakeObsServer {
       const selected = String(this.requireInput(data).settings["window"] ?? "");
       const open = [...this.windows.keys()].map((spec) => ({ itemName: spec, itemValue: spec, itemEnabled: true }));
       // OBS keeps a selected window that is closed in the list, disabled.
-      return { propertyItems: this.windows.has(selected) ? open : [{ itemName: selected, itemValue: selected, itemEnabled: false }, ...open] };
+      return {
+        propertyItems: this.windows.has(selected) ? open : [{ itemName: selected, itemValue: selected, itemEnabled: false }, ...open],
+      };
     });
     this.handle("GetInputMute", (data) => {
       const { muted } = this.requireInput(data);
@@ -471,8 +501,12 @@ export class FakeObsServer {
           return;
         }
         if (this.options.password !== undefined) {
-          const secret = createHash("sha256").update(this.options.password + salt).digest("base64");
-          const expected = createHash("sha256").update(secret + challenge).digest("base64");
+          const secret = createHash("sha256")
+            .update(this.options.password + salt)
+            .digest("base64");
+          const expected = createHash("sha256")
+            .update(secret + challenge)
+            .digest("base64");
           if (frame.d["authentication"] !== expected) {
             socket.close(4009, "authentication failed");
             return;

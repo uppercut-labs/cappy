@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { type Stats, constants } from "node:fs";
 import { copyFile, link, lstat, mkdir, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
@@ -13,7 +13,8 @@ import {
   err,
   ok,
 } from "@uppercut-labs/cappy-internal-core";
-import { hashBytes, hashFile } from "./hash.js";
+import { errorCode } from "./error-code.js";
+import { type FileDigest, hashBytes, hashFile } from "./hash.js";
 import {
   PathRejectedError,
   REGISTRY_FILENAME,
@@ -26,28 +27,43 @@ import {
   toHostPath,
   unsafeRootReason,
 } from "./paths.js";
-import { type ManagedEntry, type ReferenceEntry, type Registry, emptyRegistry, readRegistry, retryTransient, writeRegistry } from "./registry.js";
+import {
+  type ManagedEntry,
+  type ReferenceEntry,
+  type Registry,
+  type RegistryRead,
+  emptyRegistry,
+  readRegistry,
+  retryTransient,
+  writeRegistry,
+} from "./registry.js";
 
-export interface ManagedFile {
+export type ManagedFile = {
   /** Normalized path relative to the managed root. */
   readonly path: string;
   readonly hostPath: string;
   readonly entry: ManagedEntry;
-}
+};
 
-export interface CleanupReport {
+/** A cleanup target that was left untouched, and why. */
+type RejectedTarget = {
+  readonly target: string;
+  readonly reason: string;
+};
+
+export type CleanupReport = {
   /** Removed paths, or with `dryRun` the paths that would be removed. */
   readonly removed: readonly string[];
   readonly missing: readonly string[];
-  readonly rejected: readonly { readonly target: string; readonly reason: string }[];
-}
+  readonly rejected: readonly RejectedTarget[];
+};
 
-export interface RemoveOptions {
+export type RemoveOptions = {
   /** Run every check and report the outcome without deleting or registering anything. */
   readonly dryRun?: boolean;
-}
+};
 
-export interface WriteOptions {
+export type WriteOptions = {
   readonly role?: string;
   /**
    * Replace an existing managed file at the same path. Never implied: without
@@ -55,15 +71,39 @@ export interface WriteOptions {
    * replaced.
    */
   readonly replace?: boolean;
-}
+};
 
-const OPERATION = "workspace";
+type PublishOptions = WriteOptions & { readonly move?: boolean };
+
+type ReferenceOptions = {
+  readonly role?: string;
+  readonly hash?: boolean;
+};
+
+type OpenOptions = {
+  readonly projectDir: string;
+  readonly config?: Pick<CappyConfig, "workspace">;
+  readonly readOnly?: boolean;
+};
+
+type WorkspaceRoot = {
+  root: string;
+  isDefault: boolean;
+};
+
+/** A validated managed path, as registry key and as host path. */
+type ManagedTarget = {
+  path: string;
+  hostPath: string;
+};
+
+const OPERATION = "workspace" as const;
 
 /** Exclusive lock around every registry read-modify-write, shared by all Cappy processes. */
-const REGISTRY_LOCK = `${REGISTRY_FILENAME}.lock`;
+const REGISTRY_LOCK: string = `${REGISTRY_FILENAME}.lock`;
 /** A registry update takes milliseconds; a lock this old was left by a crashed command. */
-const STALE_LOCK_MS = 10_000;
-const LOCK_WAIT_MS = 15_000;
+const STALE_LOCK_MS: number = 10_000;
+const LOCK_WAIT_MS: number = 15_000;
 
 function now(): string {
   return new Date().toISOString();
@@ -80,7 +120,7 @@ function failure(cause: unknown, target: string): CappyError {
   if (cause instanceof PathRejectedError) {
     return rejection(cause);
   }
-  const code = (cause as NodeJS.ErrnoException).code;
+  const code: string | undefined = errorCode(cause);
   if (code === "EEXIST") {
     return cappyError("WORKSPACE_TARGET_EXISTS", `"${target}" already exists; existing files are never overwritten implicitly`, OPERATION, {
       details: { target },
@@ -98,20 +138,20 @@ function failure(cause: unknown, target: string): CappyError {
  * update is broken, and Windows' transient sharing errors count as "busy".
  */
 async function withRegistryLock<T>(root: string, operation: () => Promise<T>): Promise<T> {
-  const lock = path.join(root, REGISTRY_LOCK);
-  const deadline = Date.now() + LOCK_WAIT_MS;
+  const lock: string = path.join(root, REGISTRY_LOCK);
+  const deadline: number = Date.now() + LOCK_WAIT_MS;
   for (;;) {
     try {
       await writeFile(lock, JSON.stringify({ pid: process.pid, host: hostname(), at: now() }), { flag: "wx" });
       break;
     } catch (cause) {
-      const code = (cause as NodeJS.ErrnoException).code ?? "";
+      const code: string = errorCode(cause) ?? "";
       if (!["EEXIST", "EPERM", "EACCES", "EBUSY"].includes(code)) {
         throw cause;
       }
-      const held = await stat(lock).catch(() => undefined);
+      const held: Stats | undefined = await stat(lock).catch((): undefined => undefined);
       if (held !== undefined && Date.now() - held.mtimeMs > STALE_LOCK_MS) {
-        await unlink(lock).catch(() => undefined);
+        await unlink(lock).catch((): undefined => undefined);
         continue;
       }
       if (Date.now() > deadline) {
@@ -123,16 +163,13 @@ async function withRegistryLock<T>(root: string, operation: () => Promise<T>): P
   try {
     return await operation();
   } finally {
-    await retryTransient(() => unlink(lock)).catch(() => undefined);
+    await retryTransient((): Promise<void> => unlink(lock)).catch((): undefined => undefined);
   }
 }
 
 /** Resolve where the managed root lives for a project, without touching disk. */
-export function resolveWorkspaceRoot(projectDir: string, config?: Pick<CappyConfig, "workspace">): {
-  root: string;
-  isDefault: boolean;
-} {
-  const configured = config?.workspace.root;
+export function resolveWorkspaceRoot(projectDir: string, config?: Pick<CappyConfig, "workspace">): WorkspaceRoot {
+  const configured: string | undefined = config?.workspace.root;
   return configured === undefined
     ? { root: path.resolve(projectDir, DEFAULT_WORKSPACE_DIR), isDefault: true }
     : { root: path.resolve(projectDir, configured), isDefault: false };
@@ -162,17 +199,11 @@ export class ManagedWorkspace {
    * `readOnly`, nothing is created: the root must already exist, missing
    * storage areas stay missing, and a missing registry reads as empty.
    */
-  static async open(options: {
-    projectDir: string;
-    config?: Pick<CappyConfig, "workspace">;
-    readOnly?: boolean;
-  }): Promise<Result<ManagedWorkspace>> {
-    const { root, isDefault } = resolveWorkspaceRoot(options.projectDir, options.config);
-    const unsafe = unsafeRootReason(options.projectDir, root);
+  static async open(options: OpenOptions): Promise<Result<ManagedWorkspace>> {
+    const { root, isDefault }: WorkspaceRoot = resolveWorkspaceRoot(options.projectDir, options.config);
+    const unsafe: string | undefined = unsafeRootReason(options.projectDir, root);
     if (unsafe !== undefined) {
-      return err(
-        cappyError("WORKSPACE_PATH_REJECTED", unsafe, OPERATION, { details: { root, reason: "unsafe_root" }, retryable: false }),
-      );
+      return err(cappyError("WORKSPACE_PATH_REJECTED", unsafe, OPERATION, { details: { root, reason: "unsafe_root" }, retryable: false }));
     }
     let realRoot: string;
     try {
@@ -191,38 +222,43 @@ export class ManagedWorkspace {
     } catch (cause) {
       return err(
         cappyError("WORKSPACE_UNAVAILABLE", `managed workspace ${root} is not usable`, OPERATION, {
-          details: { root, cause: (cause as NodeJS.ErrnoException).code ?? String(cause) },
+          details: { root, cause: errorCode(cause) ?? String(cause) },
         }),
       );
     }
 
-    let read = await readRegistry(realRoot);
+    let read: RegistryRead = await readRegistry(realRoot);
     if (read.kind === "missing" && options.readOnly !== true) {
       // Commands opening a new workspace at the same time must agree on one registry.
       try {
-        read = await withRegistryLock(realRoot, async () => {
-          const current = await readRegistry(realRoot);
+        read = await withRegistryLock(realRoot, async (): Promise<RegistryRead> => {
+          const current: RegistryRead = await readRegistry(realRoot);
           if (current.kind === "missing") {
-            const created = emptyRegistry(now());
+            const created: Registry = emptyRegistry(now());
             await writeRegistry(realRoot, created);
-            return { kind: "ok", registry: created } as const;
+            return { kind: "ok", registry: created };
           }
           return current;
         });
       } catch (cause) {
         return err(
           cappyError("WORKSPACE_UNAVAILABLE", `managed workspace ${realRoot} is not writable`, OPERATION, {
-            details: { root: realRoot, cause: (cause as NodeJS.ErrnoException).code ?? String(cause) },
+            details: { root: realRoot, cause: errorCode(cause) ?? String(cause) },
           }),
         );
       }
     }
     if (read.kind === "invalid") {
       return err(
-        cappyError("WORKSPACE_REGISTRY_INVALID", `workspace registry in ${realRoot} is unreadable; refusing to guess ownership`, OPERATION, {
-          details: { root: realRoot, reason: read.reason },
-          retryable: false,
-        }),
+        cappyError(
+          "WORKSPACE_REGISTRY_INVALID",
+          `workspace registry in ${realRoot} is unreadable; refusing to guess ownership`,
+          OPERATION,
+          {
+            details: { root: realRoot, reason: read.reason },
+            retryable: false,
+          },
+        ),
       );
     }
     // Only a read-only open can still see no registry; it reads as empty.
@@ -236,9 +272,9 @@ export class ManagedWorkspace {
   }
 
   /** Validate a managed path and return its normalized form and host path. */
-  resolve(relativePath: string): Result<{ path: string; hostPath: string }> {
+  resolve(relativePath: string): Result<ManagedTarget> {
     try {
-      const normalized = normalizeManagedPath(relativePath);
+      const normalized: string = normalizeManagedPath(relativePath);
       return ok({ path: normalized, hostPath: toHostPath(this.root, normalized) });
     } catch (cause) {
       if (cause instanceof PathRejectedError) {
@@ -249,20 +285,20 @@ export class ManagedWorkspace {
   }
 
   managed(relativePath: string): ManagedFile | undefined {
-    const resolved = this.resolve(relativePath);
+    const resolved: Result<ManagedTarget> = this.resolve(relativePath);
     if (!resolved.ok) {
       return undefined;
     }
-    const entry = this.registry.managed[resolved.value.path];
+    const entry: ManagedEntry | undefined = this.registry.managed[resolved.value.path];
     return entry === undefined ? undefined : { ...resolved.value, entry };
   }
 
   /** Managed files, optionally limited to a path prefix such as `cache/`. */
-  listManaged(prefix = ""): ManagedFile[] {
-    const normalizedPrefix = prefix.replaceAll("\\", "/");
+  listManaged(prefix: string = ""): ManagedFile[] {
+    const normalizedPrefix: string = prefix.replaceAll("\\", "/");
     return Object.entries(this.registry.managed)
-      .filter(([key]) => key.startsWith(normalizedPrefix))
-      .map(([key, entry]) => ({ path: key, hostPath: toHostPath(this.root, key), entry }));
+      .filter(([key]: [string, ManagedEntry]): boolean => key.startsWith(normalizedPrefix))
+      .map(([key, entry]: [string, ManagedEntry]): ManagedFile => ({ path: key, hostPath: toHostPath(this.root, key), entry }));
   }
 
   /**
@@ -272,8 +308,8 @@ export class ManagedWorkspace {
    */
   async ensureDirectory(relativePath: string): Promise<Result<string>> {
     try {
-      const normalized = normalizeManagedPath(relativePath);
-      const hostPath = toHostPath(this.root, normalized);
+      const normalized: string = normalizeManagedPath(relativePath);
+      const hostPath: string = toHostPath(this.root, normalized);
       await assertNoLinkedComponents(this.root, normalized);
       await mkdir(hostPath, { recursive: true });
       await assertRealPathWithin(this.root, hostPath, normalized);
@@ -290,10 +326,15 @@ export class ManagedWorkspace {
    */
   async linkedDirectoryReason(relativePath: string): Promise<string | undefined> {
     try {
-      const normalized = normalizeManagedPath(relativePath);
+      const normalized: string = normalizeManagedPath(relativePath);
       await assertNoLinkedComponents(this.root, normalized);
-      const hostPath = toHostPath(this.root, normalized);
-      if (await lstat(hostPath).then(() => true, () => false)) {
+      const hostPath: string = toHostPath(this.root, normalized);
+      if (
+        await lstat(hostPath).then(
+          (): boolean => true,
+          (): boolean => false,
+        )
+      ) {
         await assertRealPathWithin(this.root, hostPath, normalized);
       }
       return undefined;
@@ -311,13 +352,13 @@ export class ManagedWorkspace {
 
   /** Atomically write bytes to a new managed file. */
   async writeManaged(relativePath: string, data: string | Uint8Array, options: WriteOptions = {}): Promise<Result<ManagedFile>> {
-    return this.serialize(async () => {
-      let target: { path: string; hostPath: string } | undefined;
+    return this.serialize(async (): Promise<Result<ManagedFile>> => {
+      let target: ManagedTarget | undefined;
       try {
         target = await this.prepareTarget(relativePath, options);
-        const temp = this.tempPathFor(target.hostPath);
+        const temp: string = this.tempPathFor(target.hostPath);
         await writeFile(temp, data, { flag: "wx" });
-        const digest = hashBytes(data);
+        const digest: FileDigest = hashBytes(data);
         await this.publish(temp, target.hostPath, options.replace === true);
         return ok(await this.register(target, digest, options.role));
       } catch (cause) {
@@ -331,23 +372,19 @@ export class ManagedWorkspace {
    * managed root. The source is moved when `move` is set and it is on the same
    * volume; otherwise it is copied and left in place.
    */
-  async publishFile(
-    sourcePath: string,
-    relativePath: string,
-    options: WriteOptions & { readonly move?: boolean } = {},
-  ): Promise<Result<ManagedFile>> {
-    return this.serialize(async () => {
-      let target: { path: string; hostPath: string } | undefined;
+  async publishFile(sourcePath: string, relativePath: string, options: PublishOptions = {}): Promise<Result<ManagedFile>> {
+    return this.serialize(async (): Promise<Result<ManagedFile>> => {
+      let target: ManagedTarget | undefined;
       try {
         target = await this.prepareTarget(relativePath, options);
-        const temp = this.tempPathFor(target.hostPath);
-        let moved = false;
+        const temp: string = this.tempPathFor(target.hostPath);
+        let moved: boolean = false;
         if (options.move === true) {
           try {
             await rename(sourcePath, temp);
             moved = true;
           } catch (cause) {
-            if ((cause as NodeJS.ErrnoException).code !== "EXDEV") {
+            if (errorCode(cause) !== "EXDEV") {
               throw cause;
             }
           }
@@ -355,7 +392,7 @@ export class ManagedWorkspace {
         if (!moved) {
           await copyFile(sourcePath, temp, constants.COPYFILE_EXCL);
         }
-        const digest = await hashFile(temp);
+        const digest: FileDigest = await hashFile(temp);
         await this.publish(temp, target.hostPath, options.replace === true);
         if (options.move === true && !moved) {
           await unlink(sourcePath);
@@ -370,20 +407,20 @@ export class ManagedWorkspace {
   /** Record an imported or external file. Cappy will never delete it. */
   async referenceFile(
     hostPath: string,
-    ownership: "imported" | "external",
-    options: { role?: string; hash?: boolean } = {},
+    ownership: ReferenceEntry["ownership"],
+    options: ReferenceOptions = {},
   ): Promise<Result<ReferenceEntry>> {
-    return this.serialize(async () => {
-      const absolute = path.resolve(hostPath);
+    return this.serialize(async (): Promise<Result<ReferenceEntry>> => {
+      const absolute: string = path.resolve(hostPath);
       try {
-        const digest = options.hash === true ? await hashFile(absolute) : undefined;
+        const digest: FileDigest | undefined = options.hash === true ? await hashFile(absolute) : undefined;
         const entry: ReferenceEntry = {
           ownership,
           referencedAt: now(),
           ...(options.role === undefined ? {} : { role: options.role }),
           ...(digest === undefined ? {} : { sha256: digest.sha256, bytes: digest.bytes }),
         };
-        await this.update((registry) => ({ ...registry, references: { ...registry.references, [absolute]: entry } }));
+        await this.update((registry: Registry): Registry => ({ ...registry, references: { ...registry.references, [absolute]: entry } }));
         return ok(entry);
       } catch (cause) {
         return err(failure(cause, absolute));
@@ -396,11 +433,11 @@ export class ManagedWorkspace {
    * reissued. Retired takes are only ever added.
    */
   async retireTakes(group: string, takes: readonly number[]): Promise<Result<readonly number[]>> {
-    return this.serialize(async () => {
+    return this.serialize(async (): Promise<Result<readonly number[]>> => {
       try {
         let retired: number[] = [];
-        await this.update((registry) => {
-          retired = [...new Set([...(registry.retiredTakes[group] ?? []), ...takes])].sort((a, b) => a - b);
+        await this.update((registry: Registry): Registry => {
+          retired = [...new Set([...(registry.retiredTakes[group] ?? []), ...takes])].sort((a: number, b: number): number => a - b);
           return { ...registry, retiredTakes: { ...registry.retiredTakes, [group]: retired } };
         });
         return ok(retired);
@@ -415,8 +452,8 @@ export class ManagedWorkspace {
    * a take retired by a concurrent command is never reissued.
    */
   async retiredTakes(group: string): Promise<readonly number[]> {
-    const current = await readRegistry(this.root).catch(() => undefined);
-    const registry = current?.kind === "ok" ? current.registry : this.registry;
+    const current: RegistryRead | undefined = await readRegistry(this.root).catch((): undefined => undefined);
+    const registry: Registry = current?.kind === "ok" ? current.registry : this.registry;
     return registry.retiredTakes[group] ?? [];
   }
 
@@ -427,15 +464,15 @@ export class ManagedWorkspace {
    * `dryRun`, every check runs but nothing is deleted or unregistered.
    */
   async remove(targets: readonly string[], options: RemoveOptions = {}): Promise<CleanupReport> {
-    return this.serialize(async () => {
+    return this.serialize(async (): Promise<CleanupReport> => {
       const removed: string[] = [];
       const missing: string[] = [];
-      const rejected: { target: string; reason: string }[] = [];
-      const dropped = new Set<string>();
-      const managed = this.registry.managed;
+      const rejected: RejectedTarget[] = [];
+      const dropped: Set<string> = new Set<string>();
+      const managed: Registry["managed"] = this.registry.managed;
 
       for (const target of targets) {
-        const reason = this.referenceReason(target);
+        const reason: string | undefined = this.referenceReason(target);
         if (reason !== undefined) {
           rejected.push({ target, reason });
           continue;
@@ -452,19 +489,19 @@ export class ManagedWorkspace {
           }
           throw cause;
         }
-        const entry = dropped.has(normalized) ? undefined : managed[normalized];
+        const entry: ManagedEntry | undefined = dropped.has(normalized) ? undefined : managed[normalized];
         if (entry === undefined) {
           rejected.push({ target, reason: "not_managed" });
           continue;
         }
         try {
           await assertNoLinkedComponents(this.root, normalized);
-          const stats = await lstat(hostPath);
+          const stats: Stats = await lstat(hostPath);
           if (!stats.isFile()) {
             throw new PathRejectedError("not_a_file", normalized);
           }
           await assertRealPathWithin(this.root, path.dirname(hostPath), normalized);
-          const digest = await hashFile(hostPath);
+          const digest: FileDigest = await hashFile(hostPath);
           if (digest.sha256 !== entry.sha256 || digest.bytes !== entry.bytes) {
             rejected.push({ target, reason: "modified_since_managed_write" });
             continue;
@@ -478,10 +515,10 @@ export class ManagedWorkspace {
             rejected.push({ target, reason: cause.reason });
             continue;
           }
-          if ((cause as NodeJS.ErrnoException).code === "ENOENT") {
+          if (errorCode(cause) === "ENOENT") {
             missing.push(normalized);
           } else {
-            rejected.push({ target, reason: (cause as NodeJS.ErrnoException).code ?? "unknown_error" });
+            rejected.push({ target, reason: errorCode(cause) ?? "unknown_error" });
             continue;
           }
         }
@@ -489,9 +526,11 @@ export class ManagedWorkspace {
       }
 
       if (dropped.size > 0 && options.dryRun !== true) {
-        await this.update((registry) => ({
+        await this.update((registry: Registry): Registry => ({
           ...registry,
-          managed: Object.fromEntries(Object.entries(registry.managed).filter(([key]) => !dropped.has(key))),
+          managed: Object.fromEntries(
+            Object.entries(registry.managed).filter(([key]: [string, ManagedEntry]): boolean => !dropped.has(key)),
+          ),
         }));
       }
       return { removed, missing, rejected };
@@ -503,22 +542,22 @@ export class ManagedWorkspace {
     if (!path.isAbsolute(target)) {
       return undefined;
     }
-    const entry = this.registry.references[path.resolve(target)];
+    const entry: ReferenceEntry | undefined = this.registry.references[path.resolve(target)];
     if (entry !== undefined) {
       return `${entry.ownership}_files_are_never_deleted`;
     }
     return isWithin(this.root, path.resolve(target)) ? "absolute" : "outside_managed_root";
   }
 
-  private async prepareTarget(relativePath: string, options: WriteOptions): Promise<{ path: string; hostPath: string }> {
-    const normalized = normalizeManagedPath(relativePath);
-    const hostPath = toHostPath(this.root, normalized);
+  private async prepareTarget(relativePath: string, options: WriteOptions): Promise<ManagedTarget> {
+    const normalized: string = normalizeManagedPath(relativePath);
+    const hostPath: string = toHostPath(this.root, normalized);
     await assertNoLinkedComponents(this.root, normalized);
-    const existing = this.registry.managed[normalized];
+    const existing: ManagedEntry | undefined = this.registry.managed[normalized];
     if (options.replace === true && existing === undefined) {
-      const occupied = await lstat(hostPath).then(
-        () => true,
-        () => false,
+      const occupied: boolean = await lstat(hostPath).then(
+        (): boolean => true,
+        (): boolean => false,
       );
       if (occupied) {
         throw Object.assign(new Error(`"${normalized}" exists and is not managed`), { code: "EEXIST" });
@@ -547,24 +586,19 @@ export class ManagedWorkspace {
       try {
         await link(temp, hostPath);
       } catch (cause) {
-        const code = (cause as NodeJS.ErrnoException).code;
-        if (code === "EEXIST") {
+        if (errorCode(cause) === "EEXIST") {
           throw cause;
         }
         await copyFile(temp, hostPath, constants.COPYFILE_EXCL);
       }
       await unlink(temp);
     } catch (cause) {
-      await unlink(temp).catch(() => undefined);
+      await unlink(temp).catch((): undefined => undefined);
       throw cause;
     }
   }
 
-  private async register(
-    target: { path: string; hostPath: string },
-    digest: { sha256: string; bytes: number },
-    role: string | undefined,
-  ): Promise<ManagedFile> {
+  private async register(target: ManagedTarget, digest: FileDigest, role: string | undefined): Promise<ManagedFile> {
     const entry: ManagedEntry = {
       ownership: "managed",
       sha256: digest.sha256,
@@ -572,7 +606,7 @@ export class ManagedWorkspace {
       createdAt: now(),
       ...(role === undefined ? {} : { role }),
     };
-    await this.update((registry) => ({ ...registry, managed: { ...registry.managed, [target.path]: entry } }));
+    await this.update((registry: Registry): Registry => ({ ...registry, managed: { ...registry.managed, [target.path]: entry } }));
     return { ...target, entry };
   }
 
@@ -582,20 +616,20 @@ export class ManagedWorkspace {
    * never drop each other's entries or retired takes.
    */
   private async update(change: (registry: Registry) => Registry): Promise<void> {
-    await withRegistryLock(this.root, async () => {
-      const current = await readRegistry(this.root);
+    await withRegistryLock(this.root, async (): Promise<void> => {
+      const current: RegistryRead = await readRegistry(this.root);
       if (current.kind === "invalid") {
         throw new Error(`workspace registry became unreadable: ${current.reason}`);
       }
-      const next = change(current.kind === "ok" ? current.registry : this.registry);
+      const next: Registry = change(current.kind === "ok" ? current.registry : this.registry);
       await writeRegistry(this.root, next);
       this.registry = next;
     });
   }
 
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(operation, operation);
-    this.queue = run.catch(() => undefined);
+    const run: Promise<T> = this.queue.then(operation, operation);
+    this.queue = run.catch((): undefined => undefined);
     return run;
   }
 }

@@ -15,10 +15,14 @@ let harness: Harness;
 
 beforeEach(async () => {
   harness = await createHarness("cappy-e2e-");
-  await configure(harness, {}, {
-    presets: { trailer: { scene: "Capture", derivatives: [{ kind: "mp4", role: "delivery" }] } },
-    defaultPreset: "trailer",
-  });
+  await configure(
+    harness,
+    {},
+    {
+      presets: { trailer: { scene: "Capture", derivatives: [{ kind: "mp4", role: "delivery" }] } },
+      defaultPreset: "trailer",
+    },
+  );
 });
 
 afterEach(async () => {
@@ -72,10 +76,14 @@ describe("replay capture", () => {
 
   it("keeps a failed replay capture clearly non-successful", async () => {
     await harness.obs.close();
-    await configure(harness, { recording: { neverActivates: true } }, {
-      presets: { trailer: { scene: "Capture", derivatives: [{ kind: "mp4", role: "delivery" }] } },
-      defaultPreset: "trailer",
-    });
+    await configure(
+      harness,
+      { recording: { neverActivates: true } },
+      {
+        presets: { trailer: { scene: "Capture", derivatives: [{ kind: "mp4", role: "delivery" }] } },
+        defaultPreset: "trailer",
+      },
+    );
     const recorded = await runCli(harness, ["record", "--duration", "0.2"]);
     const sessionId = recorded.result["data"]["session"]["id"] as string;
     const { code, result } = await runCli(harness, ["replay", sessionId]);
@@ -156,7 +164,12 @@ describe("cancellation and crash reconciliation", () => {
     await mkdir(path.join(harness.project, ".cappy/cache/running"), { recursive: true });
     await writeFile(
       path.join(harness.project, ".cappy/cache/running/op_crashed.json"),
-      JSON.stringify({ correlationId: "op_crashed", pid: 2 ** 22 + 12345, host: (await import("node:os")).hostname(), startedAt: new Date().toISOString() }),
+      JSON.stringify({
+        correlationId: "op_crashed",
+        pid: 2 ** 22 + 12345,
+        host: (await import("node:os")).hostname(),
+        startedAt: new Date().toISOString(),
+      }),
     );
 
     const { code, result } = await runCli(harness, ["run", "boss_intro"]);
@@ -178,10 +191,20 @@ describe("correlation and timeline synchronization", () => {
     expect(manifest["timing"]["timeline"].every((event: { correlationId: string }) => event.correlationId === correlationId)).toBe(true);
 
     expect(data.log).toBe(`logs/${correlationId}.jsonl`);
-    const lines = (await readFile(path.join(harness.project, ".cappy", data.log), "utf8")).trim().split("\n").map((line) => JSON.parse(line));
+    const lines = (await readFile(path.join(harness.project, ".cappy", data.log), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
     expect(lines.every((line: { correlationId: string }) => line.correlationId === correlationId)).toBe(true);
     expect(lines.map((line: { event: string }) => line.event)).toEqual(
-      expect.arrayContaining(["command.started", "game.connected", "take.allocated", "recording.started", "master.published", "job.succeeded"]),
+      expect.arrayContaining([
+        "command.started",
+        "game.connected",
+        "take.allocated",
+        "recording.started",
+        "master.published",
+        "job.succeeded",
+      ]),
     );
     expect(JSON.stringify(lines)).toContain(data.captureId);
   });
@@ -191,7 +214,11 @@ describe("correlation and timeline synchronization", () => {
     const data = result["data"];
     const manifest = await readJson(data.manifest);
     const sync = manifest["timing"]["sync"];
-    expect(sync).toMatchObject({ reference: "obs_recording_confirmed", adapterOffsetMs: expect.any(Number), uncertaintyMs: expect.any(Number) });
+    expect(sync).toMatchObject({
+      reference: "obs_recording_confirmed",
+      adapterOffsetMs: expect.any(Number),
+      uncertaintyMs: expect.any(Number),
+    });
     expect(sync.adapterOffsetMs).toBeGreaterThanOrEqual(0);
 
     const timeline = manifest["timing"]["timeline"] as { type: string; t: number; seq: number; source: string }[];

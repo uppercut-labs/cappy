@@ -1,22 +1,17 @@
+import type { Stats } from "node:fs";
 import { lstat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { errorCode } from "./error-code.js";
 
 /** Semantic storage areas inside a managed root (SPEC section 7). */
 export const STORAGE_AREAS = ["sessions", "captures", "comparisons", "cache", "logs"] as const;
 export type StorageArea = (typeof STORAGE_AREAS)[number];
 
-export const REGISTRY_FILENAME = "cappy-workspace.json";
+export const REGISTRY_FILENAME = "cappy-workspace.json" as const;
 
 /** Why a managed path was refused. */
-export type PathRejection =
-  | "empty"
-  | "absolute"
-  | "invalid_characters"
-  | "escapes_root"
-  | "reserved"
-  | "symlink"
-  | "not_a_file";
+export type PathRejection = "empty" | "absolute" | "invalid_characters" | "escapes_root" | "reserved" | "symlink" | "not_a_file";
 
 export class PathRejectedError extends Error {
   constructor(
@@ -30,7 +25,7 @@ export class PathRejectedError extends Error {
 
 /** True when `candidate` is `root` itself or lies inside it. */
 export function isWithin(root: string, candidate: string): boolean {
-  const relative = path.relative(root, candidate);
+  const relative: string = path.relative(root, candidate);
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
 }
 
@@ -49,14 +44,14 @@ export function normalizeManagedPath(relativePath: string): string {
   if (path.isAbsolute(relativePath) || path.win32.isAbsolute(relativePath) || path.posix.isAbsolute(relativePath)) {
     throw new PathRejectedError("absolute", relativePath);
   }
-  const segments = relativePath.split(/[\\/]+/).filter((segment) => segment !== "" && segment !== ".");
+  const segments: string[] = relativePath.split(/[\\/]+/).filter((segment: string): boolean => segment !== "" && segment !== ".");
   if (segments.includes("..")) {
     throw new PathRejectedError("escapes_root", relativePath);
   }
   if (segments.length === 0) {
     throw new PathRejectedError("empty", relativePath);
   }
-  const normalized = segments.join("/");
+  const normalized: string = segments.join("/");
   if (normalized === REGISTRY_FILENAME) {
     throw new PathRejectedError("reserved", relativePath);
   }
@@ -65,7 +60,7 @@ export function normalizeManagedPath(relativePath: string): string {
 
 /** Map a normalized managed path onto the host filesystem under `root`. */
 export function toHostPath(root: string, normalized: string): string {
-  const resolved = path.resolve(root, ...normalized.split("/"));
+  const resolved: string = path.resolve(root, ...normalized.split("/"));
   if (!isWithin(root, resolved) || resolved === root) {
     throw new PathRejectedError("escapes_root", normalized);
   }
@@ -78,14 +73,14 @@ export function toHostPath(root: string, normalized: string): string {
  * outside the managed root.
  */
 export async function assertNoLinkedComponents(root: string, normalized: string): Promise<void> {
-  let current = root;
+  let current: string = root;
   for (const segment of normalized.split("/")) {
     current = path.join(current, segment);
-    let stats;
+    let stats: Stats;
     try {
       stats = await lstat(current);
     } catch (cause) {
-      if ((cause as NodeJS.ErrnoException).code === "ENOENT") {
+      if (errorCode(cause) === "ENOENT") {
         return;
       }
       throw cause;
@@ -98,7 +93,7 @@ export async function assertNoLinkedComponents(root: string, normalized: string)
 
 /** Confirm the real location of an existing directory stays inside the root. */
 export async function assertRealPathWithin(realRoot: string, directory: string, target: string): Promise<void> {
-  const real = await realpath(directory);
+  const real: string = await realpath(directory);
   if (!isWithin(realRoot, real)) {
     throw new PathRejectedError("escapes_root", target);
   }
@@ -109,9 +104,9 @@ export async function assertRealPathWithin(realRoot: string, directory: string, 
  * Cleanup is confined to the root, so the root itself must never contain the
  * project or the user's home directory, or be a filesystem root.
  */
-export function unsafeRootReason(projectDir: string, root: string, home = homedir()): string | undefined {
-  const project = path.resolve(projectDir);
-  const resolved = path.resolve(root);
+export function unsafeRootReason(projectDir: string, root: string, home: string = homedir()): string | undefined {
+  const project: string = path.resolve(projectDir);
+  const resolved: string = path.resolve(root);
   if (path.parse(resolved).root === resolved) {
     return "the managed root cannot be a filesystem root";
   }

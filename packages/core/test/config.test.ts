@@ -103,7 +103,14 @@ describe("parseConfig", () => {
   it("rejects duplicate derivative roles within a preset", () => {
     const issues = issuesOf({
       ...minimal,
-      presets: { trailer: { derivatives: [{ kind: "mp4", role: "out" }, { kind: "clip", role: "out" }] } },
+      presets: {
+        trailer: {
+          derivatives: [
+            { kind: "mp4", role: "out" },
+            { kind: "clip", role: "out" },
+          ],
+        },
+      },
     });
     expect(issues).toEqual([expect.objectContaining({ path: "presets.trailer.derivatives[1].role" })]);
   });
@@ -119,7 +126,10 @@ function valid(raw: unknown): CappyConfig {
 
 describe("recorders", () => {
   it("records with OBS unless a preset names the movie recorder, which gets defaults", () => {
-    const config = valid({ ...minimal, presets: { live: {}, movie: { recorder: { kind: "movie", fps: 30, launchArgs: ["--write-movie", "{movieFile}"] } } } });
+    const config = valid({
+      ...minimal,
+      presets: { live: {}, movie: { recorder: { kind: "movie", fps: 30, launchArgs: ["--write-movie", "{movieFile}"] } } },
+    });
     expect(recorderOf(config.presets["live"] ?? {})).toEqual({ kind: "obs" });
     expect(config.presets["live"]).not.toHaveProperty("recorder");
     expect(recorderOf(config.presets["movie"] ?? {})).toEqual({
@@ -146,8 +156,17 @@ describe("recorders", () => {
     expect(config.obs).toMatchObject({ portable: true });
     // Nothing is filled in here, so an existing preset keeps its fingerprint.
     expect(config.presets["plain"]?.recorder).toEqual({ kind: "obs" });
-    expect(config.presets["window"]?.recorder).toEqual({ kind: "obs", window: { executable: "demo.exe", waitMs: 10_000 }, blackAfterMs: 2_000 });
-    expect(config.presets["managed"]?.recorder).toEqual({ kind: "obs", window: { title: "Demo", class: "Engine", waitMs: 500 }, managed: true, audio: "none" });
+    expect(config.presets["window"]?.recorder).toEqual({
+      kind: "obs",
+      window: { executable: "demo.exe", waitMs: 10_000 },
+      blackAfterMs: 2_000,
+    });
+    expect(config.presets["managed"]?.recorder).toEqual({
+      kind: "obs",
+      window: { title: "Demo", class: "Engine", waitMs: 500 },
+      managed: true,
+      audio: "none",
+    });
     expect(valid({ ...minimal, obs: {} }).obs?.portable).toBe(false);
   });
 
@@ -173,7 +192,13 @@ describe("recorders", () => {
 
   it("gives the window recorder its defaults and refuses what it cannot use", () => {
     const config = valid({ ...minimal, presets: { window: { recorder: { kind: "window", application: "PPSSPP" } } } });
-    expect(recorderOf(config.presets["window"] ?? {})).toEqual({ kind: "window", application: "PPSSPP", waitMs: 10_000, fps: 60, audio: true });
+    expect(recorderOf(config.presets["window"] ?? {})).toEqual({
+      kind: "window",
+      application: "PPSSPP",
+      waitMs: 10_000,
+      fps: 60,
+      audio: true,
+    });
     const issues = issuesOf({
       ...minimal,
       presets: {
@@ -202,7 +227,13 @@ describe("recorders", () => {
       },
     }).map((issue: ConfigIssue) => issue.path);
     expect(paths).toEqual(
-      expect.arrayContaining(["presets.fast.recorder.fps", "presets.slow.recorder.preset", "presets.slow.recorder.crf", "presets.scene.scene", "presets.other.recorder.kind"]),
+      expect.arrayContaining([
+        "presets.fast.recorder.fps",
+        "presets.slow.recorder.preset",
+        "presets.slow.recorder.crf",
+        "presets.scene.scene",
+        "presets.other.recorder.kind",
+      ]),
     );
   });
 
@@ -215,7 +246,12 @@ describe("recorders", () => {
 });
 
 describe("game launch arguments", () => {
-  const movie = { movieFile: "/tmp/cap/.movie/frame.png", movieDir: "/tmp/cap/.movie", fps: 30, launchArgs: ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"] };
+  const movie = {
+    movieFile: "/tmp/cap/.movie/frame.png",
+    movieDir: "/tmp/cap/.movie",
+    fps: 30,
+    launchArgs: ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"],
+  };
 
   it("puts the movie recorder's arguments before the game's first --, with tokens substituted", () => {
     const game = valid({ ...minimal, game: { command: "engine", args: ["--path", ".", "--", "--level={fps}fps"] } }).game;
@@ -224,7 +260,9 @@ describe("game launch arguments", () => {
       value: ["--path", ".", "--write-movie", "/tmp/cap/.movie/frame.png", "--fixed-fps", "30", "--", "--level=30fps"],
     });
     const plain = valid({ ...minimal, game: { command: "engine", args: ["--path", "."] } }).game;
-    expect(gameArguments(plain, movie)).toMatchObject({ value: ["--path", ".", "--write-movie", "/tmp/cap/.movie/frame.png", "--fixed-fps", "30"] });
+    expect(gameArguments(plain, movie)).toMatchObject({
+      value: ["--path", ".", "--write-movie", "/tmp/cap/.movie/frame.png", "--fixed-fps", "30"],
+    });
     expect(gameArguments(plain)).toEqual({ ok: true, value: ["--path", "."] });
   });
 
@@ -235,7 +273,10 @@ describe("game launch arguments", () => {
 
   it("refuses a movie launch that never says where to write, and tokens outside one", () => {
     const game = valid(minimal).game;
-    expect(gameArguments(game, { ...movie, launchArgs: ["--fixed-fps", "{fps}"] })).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID" } });
+    expect(gameArguments(game, { ...movie, launchArgs: ["--fixed-fps", "{fps}"] })).toMatchObject({
+      ok: false,
+      error: { code: "CONFIG_INVALID" },
+    });
     const tokens = valid({ ...minimal, game: { command: "engine", args: ["--write-movie", "{movieFile}"] } }).game;
     expect(gameArguments(tokens)).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID", details: { argument: "{movieFile}" } } });
   });
@@ -248,8 +289,14 @@ describe("game environment", () => {
       game: { command: "demo-game", env: { LEVEL: "1", LOOK: "ps1" } },
       builds: { n64: { env: { LOOK: "n64" } }, plain: { game: { args: ["--plain"] } } },
     });
-    expect(selectBuild(config, "n64")).toMatchObject({ ok: true, value: { game: { command: "demo-game", env: { LEVEL: "1", LOOK: "n64" } } } });
-    expect(selectBuild(config, "plain")).toMatchObject({ ok: true, value: { game: { args: ["--plain"], env: { LEVEL: "1", LOOK: "ps1" } } } });
+    expect(selectBuild(config, "n64")).toMatchObject({
+      ok: true,
+      value: { game: { command: "demo-game", env: { LEVEL: "1", LOOK: "n64" } } },
+    });
+    expect(selectBuild(config, "plain")).toMatchObject({
+      ok: true,
+      value: { game: { args: ["--plain"], env: { LEVEL: "1", LOOK: "ps1" } } },
+    });
   });
 
   it("refuses to configure the variables Cappy sets for every launch", () => {
@@ -340,7 +387,10 @@ describe("preset check", () => {
     expect(checkOf({ frozen: { maxMs: 12_000 } })).toMatchObject({ frozen: { maxMs: 12_000 } });
   });
 
-  it.each([{ frozen: true }, { frozen: { maxMs: 0 } }, { frozen: { maxMs: 1.5 } }, { black: "no" }, { silent: false }, false])("rejects %j", (check) => {
-    expect(checkOf(check)).toBe("CONFIG_INVALID");
-  });
+  it.each([{ frozen: true }, { frozen: { maxMs: 0 } }, { frozen: { maxMs: 1.5 } }, { black: "no" }, { silent: false }, false])(
+    "rejects %j",
+    (check) => {
+      expect(checkOf(check)).toBe("CONFIG_INVALID");
+    },
+  );
 });

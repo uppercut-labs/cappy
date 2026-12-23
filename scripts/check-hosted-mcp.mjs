@@ -21,7 +21,21 @@ try {
   assert.equal(setup.structuredContent.server.url, "https://cappy.uppercut-labs.com/mcp");
   const { resources } = await client.listResources();
   assert.equal(resources.length, 11);
-  process.stdout.write(JSON.stringify({ endpoint: endpoint.href, version, tools: tools.length, resources: resources.length, guide: "passed", fullSkill: "passed", setup: "passed" }, null, 2) + "\n");
+  process.stdout.write(
+    JSON.stringify(
+      {
+        endpoint: endpoint.href,
+        version,
+        tools: tools.length,
+        resources: resources.length,
+        guide: "passed",
+        fullSkill: "passed",
+        setup: "passed",
+      },
+      null,
+      2,
+    ) + "\n",
+  );
 } finally {
   await client.close();
 }

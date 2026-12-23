@@ -55,7 +55,9 @@ function codeSpans(text: string): string[] {
 /** Each Cappy invocation the skill quotes, from `cappy` to the end of its line. */
 function cappyInvocations(documents: Map<string, string>): string[] {
   return [...documents.values()].flatMap((text) =>
-    codeSpans(text).flatMap((span) => span.split("\n").flatMap((line) => [...line.matchAll(/(?:^|npx\s+)cappy\s+([^#…]+)/g)].map((match) => (match[1] ?? "").trim()))),
+    codeSpans(text).flatMap((span) =>
+      span.split("\n").flatMap((line) => [...line.matchAll(/(?:^|npx\s+)cappy\s+([^#…]+)/g)].map((match) => (match[1] ?? "").trim())),
+    ),
   );
 }
 
@@ -142,7 +144,9 @@ describe("cappy skill matches the CLI", () => {
     const commands = new Set([...HELP.matchAll(/^ {2}([a-z][a-z-]*)/gm)].map((match) => match[1]));
     const invocations = cappyInvocations(await skillDocuments());
     expect(invocations.length).toBeGreaterThan(10);
-    const unknown = invocations.map((invocation) => invocation.split(/\s+/)[0] ?? "").filter((name) => !name.startsWith("-") && !commands.has(name));
+    const unknown = invocations
+      .map((invocation) => invocation.split(/\s+/)[0] ?? "")
+      .filter((name) => !name.startsWith("-") && !commands.has(name));
     expect(unknown).toEqual([]);
   });
 
@@ -156,7 +160,11 @@ describe("cappy skill matches the CLI", () => {
     const flagTokens = [
       ...cappyInvocations(documents).flatMap((invocation) => invocation.split(/\s+/)),
       // Flags quoted on their own in prose, such as `--json` (`-j`).
-      ...[...documents.values()].flatMap((text) => codeSpans(text).filter((span) => /^-{1,2}[a-zA-Z][\w-]*( <[^>]+>)?$/.test(span)).map((span) => span.split(" ")[0] ?? "")),
+      ...[...documents.values()].flatMap((text) =>
+        codeSpans(text)
+          .filter((span) => /^-{1,2}[a-zA-Z][\w-]*( <[^>]+>)?$/.test(span))
+          .map((span) => span.split(" ")[0] ?? ""),
+      ),
     ];
     for (const token of flagTokens.filter((item) => !notCappy.has(item))) {
       const long = /^--([a-z][a-z-]*)(=.*)?$/.exec(token);
@@ -172,7 +180,9 @@ describe("cappy skill matches the CLI", () => {
 
   it("explains only error codes the code base defines", async () => {
     const troubleshooting = (await skillDocuments()).get("references/troubleshooting.md") ?? "";
-    const rows = [...troubleshooting.matchAll(/^\| (`[A-Z_]+`(?:, `[A-Z_]+`)*) \|/gm)].flatMap((match) => [...(match[1] ?? "").matchAll(/`([A-Z_]+)`/g)].map((code) => code[1] ?? ""));
+    const rows = [...troubleshooting.matchAll(/^\| (`[A-Z_]+`(?:, `[A-Z_]+`)*) \|/gm)].flatMap((match) =>
+      [...(match[1] ?? "").matchAll(/`([A-Z_]+)`/g)].map((code) => code[1] ?? ""),
+    );
     expect(rows.length).toBeGreaterThan(20);
     expect(rows.filter((code) => !(code in ERROR_CODES))).toEqual([]);
   });
@@ -195,7 +205,9 @@ describe("cappy skill matches the CLI", () => {
 
 describe("cappy skill matches the Godot addon", () => {
   it("refers only to addon members that exist", async () => {
-    const addon = (await Promise.all(["cappy_adapter.gd", "cappy_operation.gd"].map((file) => readFile(path.join(addonDir, file), "utf8")))).join("\n");
+    const addon = (
+      await Promise.all(["cappy_adapter.gd", "cappy_operation.gd"].map((file) => readFile(path.join(addonDir, file), "utf8")))
+    ).join("\n");
     const members = new Set([...addon.matchAll(/^(?:static )?(?:func|var|signal|const) ([a-z_][a-z0-9_]*)/gm)].map((match) => match[1]));
     const guide = (await skillDocuments()).get("references/godot-adapter.md") ?? "";
     const skill = [...(await skillDocuments()).values()].join("\n");

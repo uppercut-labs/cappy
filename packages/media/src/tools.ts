@@ -40,7 +40,9 @@ export async function locateTool(
     return err(
       cappyError(
         "TOOL_NOT_FOUND",
-        configured === undefined ? `${tool} was not found on PATH` : `configured ${tool} "${configured}" does not exist or is not executable`,
+        configured === undefined
+          ? `${tool} was not found on PATH`
+          : `configured ${tool} "${configured}" does not exist or is not executable`,
         "media.locate",
         { details: { tool, command }, retryable: false },
       ),

@@ -96,7 +96,7 @@ export const ERROR_CODES = {
 
 export type ErrorCode = keyof typeof ERROR_CODES;
 
-export interface CappyError {
+export type CappyError = {
   readonly code: ErrorCode;
   readonly message: string;
   /** The operation or command that failed, such as `config.load` or `doctor`. */
@@ -105,18 +105,18 @@ export interface CappyError {
   readonly details?: Readonly<Record<string, unknown>>;
   /** Whether retrying is plausibly useful, when known. */
   readonly retryable?: boolean;
-}
+};
+
+type CappyErrorOptions = {
+  readonly details?: Record<string, unknown>;
+  readonly retryable?: boolean;
+};
 
 export function categoryOf(code: ErrorCode): ErrorCategory {
   return ERROR_CODES[code];
 }
 
-export function cappyError(
-  code: ErrorCode,
-  message: string,
-  operation: string,
-  options: { details?: Record<string, unknown>; retryable?: boolean } = {},
-): CappyError {
+export function cappyError(code: ErrorCode, message: string, operation: string, options: CappyErrorOptions = {}): CappyError {
   return {
     code,
     message,
@@ -126,9 +126,9 @@ export function cappyError(
   };
 }
 
-const MAX_STRING = 500;
-const MAX_ITEMS = 50;
-const MAX_DEPTH = 4;
+const MAX_STRING: number = 500;
+const MAX_ITEMS: number = 50;
+const MAX_DEPTH: number = 4;
 
 /**
  * Keep error details bounded so JSON results stay small and predictable:
@@ -136,7 +136,19 @@ const MAX_DEPTH = 4;
  * nesting is collapsed.
  */
 export function boundDetails(details: Record<string, unknown>): Record<string, unknown> {
-  return boundValue(details, 0) as Record<string, unknown>;
+  return boundEntries(details, 0);
+}
+
+function boundEntries(value: object, depth: number): Record<string, unknown> {
+  const entries: [string, unknown][] = Object.entries(value);
+  const bounded: Record<string, unknown> = {};
+  for (const [key, item] of entries.slice(0, MAX_ITEMS)) {
+    bounded[key] = boundValue(item, depth + 1);
+  }
+  if (entries.length > MAX_ITEMS) {
+    bounded["…"] = `${entries.length - MAX_ITEMS} more keys`;
+  }
+  return bounded;
 }
 
 function boundValue(value: unknown, depth: number): unknown {
@@ -150,16 +162,8 @@ function boundValue(value: unknown, depth: number): unknown {
     return "[truncated]";
   }
   if (Array.isArray(value)) {
-    const items = value.slice(0, MAX_ITEMS).map((item) => boundValue(item, depth + 1));
+    const items: unknown[] = value.slice(0, MAX_ITEMS).map((item: unknown): unknown => boundValue(item, depth + 1));
     return value.length > MAX_ITEMS ? [...items, `…[${value.length - MAX_ITEMS} more]`] : items;
   }
-  const entries = Object.entries(value);
-  const bounded: Record<string, unknown> = {};
-  for (const [key, item] of entries.slice(0, MAX_ITEMS)) {
-    bounded[key] = boundValue(item, depth + 1);
-  }
-  if (entries.length > MAX_ITEMS) {
-    bounded["…"] = `${entries.length - MAX_ITEMS} more keys`;
-  }
-  return bounded;
+  return boundEntries(value, depth);
 }

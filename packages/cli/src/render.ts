@@ -61,8 +61,7 @@ export function renderScenarios(report: ScenariosReport): string {
     for (const scenario of report.scenarios) {
       lines.push(`  ${scenario.id}  ${scenario.name}`);
       for (const [name, spec] of Object.entries(scenario.parameters)) {
-        const range =
-          spec.minimum !== undefined || spec.maximum !== undefined ? ` ${spec.minimum ?? ""}..${spec.maximum ?? ""}` : "";
+        const range = spec.minimum !== undefined || spec.maximum !== undefined ? ` ${spec.minimum ?? ""}..${spec.maximum ?? ""}` : "";
         const choices = spec.enum === undefined ? "" : ` one of ${spec.enum.join("|")}`;
         const fallback = spec.default === undefined ? "" : ` (default ${String(spec.default)})`;
         lines.push(`    ${name}: ${spec.type}${range}${choices}${spec.required ? ", required" : ""}${fallback}`);
@@ -109,7 +108,9 @@ export function renderRun(result: CommandResult<RunReport>): string {
     return "";
   }
   if ("captured" in report && !report.captured) {
-    const lines: string[] = [`Ran scenario ${report.scenario.id} without capture: session ${report.sessionId} ${report.status}, ${report.events.length} event(s)`];
+    const lines: string[] = [
+      `Ran scenario ${report.scenario.id} without capture: session ${report.sessionId} ${report.status}, ${report.events.length} event(s)`,
+    ];
     for (const event of report.events) {
       lines.push(`  ${String(event.t).padStart(8)} ms  ${event.type}`);
     }
@@ -183,7 +184,9 @@ export function renderClean(result: CommandResult<CleanReport>): string {
     return "Nothing to clean.\n";
   }
   const verb = report.dryRun ? "Would remove" : "Removed";
-  const lines = [`${verb} ${report.removed.length} file(s) from ${report.items.length} item(s), ${formatBytes(report.bytesFreed)}${report.dryRun ? " (dry run; nothing was changed)" : ""}`];
+  const lines = [
+    `${verb} ${report.removed.length} file(s) from ${report.items.length} item(s), ${formatBytes(report.bytesFreed)}${report.dryRun ? " (dry run; nothing was changed)" : ""}`,
+  ];
   for (const item of report.items) {
     lines.push(`  ${item.kind.padEnd(10)}  ${item.id}  ${item.files.length} file(s), ${formatBytes(item.bytes)}`);
   }
@@ -218,13 +221,20 @@ export function renderCompare(result: CommandResult<CompareReport>): string {
   const normalization = report.normalization;
   lines.push(
     `Aligned on ${report.alignment.event}, ${report.alignment.spanMs} ms${
-      normalization === undefined ? "" : ` at ${normalization.width}x${normalization.height}, ${Math.round(normalization.frameRate * 100) / 100} fps${normalization.scaledB ? " (B scaled to A)" : ""}`
+      normalization === undefined
+        ? ""
+        : ` at ${normalization.width}x${normalization.height}, ${Math.round(normalization.frameRate * 100) / 100} fps${normalization.scaledB ? " (B scaled to A)" : ""}`
     }`,
   );
   const scores = report.scores;
   if (scores !== undefined) {
-    const psnr = scores.psnr.mean === null ? "identical frames" : `mean ${scores.psnr.mean.toFixed(2)} dB, min ${String(scores.psnr.min?.toFixed(2))} dB`;
-    lines.push(`SSIM mean ${scores.ssim.mean.toFixed(4)}, min ${scores.ssim.min.toFixed(4)} at ${scores.ssim.minAtMs} ms; PSNR ${psnr} over ${scores.frames} frame(s)`);
+    const psnr =
+      scores.psnr.mean === null
+        ? "identical frames"
+        : `mean ${scores.psnr.mean.toFixed(2)} dB, min ${String(scores.psnr.min?.toFixed(2))} dB`;
+    lines.push(
+      `SSIM mean ${scores.ssim.mean.toFixed(4)}, min ${scores.ssim.min.toFixed(4)} at ${scores.ssim.minAtMs} ms; PSNR ${psnr} over ${scores.frames} frame(s)`,
+    );
   }
   const gates = Object.entries(report.gates).map(([name, value]) => (value === true ? name : `${name} ${String(value)}`));
   if (gates.length > 0) {
@@ -257,7 +267,9 @@ export function renderBatch(result: CommandResult<BatchReport>): string {
     return "";
   }
   const { counts } = report;
-  const lines: string[] = [`Batch ${report.file}: ${counts.succeeded} of ${counts.total} job(s) succeeded${counts.failed === 0 ? "" : `, ${counts.failed} failed`}${counts.cancelled === 0 ? "" : `, ${counts.cancelled} cancelled`}${counts.skipped === 0 ? "" : `, ${counts.skipped} skipped`}`];
+  const lines: string[] = [
+    `Batch ${report.file}: ${counts.succeeded} of ${counts.total} job(s) succeeded${counts.failed === 0 ? "" : `, ${counts.failed} failed`}${counts.cancelled === 0 ? "" : `, ${counts.cancelled} cancelled`}${counts.skipped === 0 ? "" : `, ${counts.skipped} skipped`}`,
+  ];
   for (const job of report.jobs) {
     const subject: string = job.name ?? (job.kind === "scenario" ? `scenario ${job.scenario ?? ""}` : `replay of ${job.session ?? ""}`);
     const outcome: string = job.captureId === undefined ? "" : ` ${job.captureId}${job.take === undefined ? "" : ` take ${job.take}`}`;
@@ -281,7 +293,9 @@ export function renderCompareBuilds(result: CommandResult<CompareBuildsReport>):
     ["B", report.b],
   ] as const) {
     if (capture !== undefined && "captureId" in capture) {
-      lines.push(`  ${label} (${label === "A" ? report.builds.a : report.builds.b}): capture ${capture.captureId}, take ${String(capture.take ?? "?")}, ${capture.state}`);
+      lines.push(
+        `  ${label} (${label === "A" ? report.builds.a : report.builds.b}): capture ${capture.captureId}, take ${String(capture.take ?? "?")}, ${capture.state}`,
+      );
     }
   }
   const header = `${lines.join("\n")}\n`;

@@ -22,14 +22,18 @@ let harness: Harness;
 
 beforeEach(async () => {
   harness = await createHarness("cappy-node-adapter-");
-  await configure(harness, {}, {
-    project: { id: "ball-in-a-box", name: "Ball in a Box" },
-    game: { command: process.execPath, args: [adapter] },
-    adapter: { port: 0, expectedAdapter: "cappy-node-example" },
-    obs: undefined,
-    presets: { movie: MOVIE },
-    defaultPreset: "movie",
-  });
+  await configure(
+    harness,
+    {},
+    {
+      project: { id: "ball-in-a-box", name: "Ball in a Box" },
+      game: { command: process.execPath, args: [adapter] },
+      adapter: { port: 0, expectedAdapter: "cappy-node-example" },
+      obs: undefined,
+      presets: { movie: MOVIE },
+      defaultPreset: "movie",
+    },
+  );
 });
 
 afterEach(async () => {
@@ -52,14 +56,18 @@ describe("Node example adapter", () => {
     });
     const example: unknown = JSON.parse(await readFile(path.join(exampleDir, "cappy.config.json"), "utf8"));
     const config: z.infer<typeof configSchema> = configSchema.parse(example);
-    await configure(harness, {}, {
-      project: config.project,
-      game: { command: process.execPath, args: [path.resolve(exampleDir, config.game.args[0])] },
-      adapter: config.adapter,
-      obs: undefined,
-      presets: { movie: MOVIE },
-      defaultPreset: "movie",
-    });
+    await configure(
+      harness,
+      {},
+      {
+        project: config.project,
+        game: { command: process.execPath, args: [path.resolve(exampleDir, config.game.args[0])] },
+        adapter: config.adapter,
+        obs: undefined,
+        presets: { movie: MOVIE },
+        defaultPreset: "movie",
+      },
+    );
 
     const listed: Awaited<ReturnType<typeof runCli>> = await runCli(harness, ["scenarios"]);
     expect(listed.code, JSON.stringify(listed.result["error"])).toBe(0);
@@ -69,7 +77,9 @@ describe("Node example adapter", () => {
     });
     const data: z.infer<typeof proofSchema> = proofSchema.parse(listed.result["data"]);
     expect(data.adapter.adapter.name).toBe(config.adapter.expectedAdapter);
-    const digest: string = createHash("sha256").update(await readFile(adapter)).digest("hex");
+    const digest: string = createHash("sha256")
+      .update(await readFile(adapter))
+      .digest("hex");
     expect(data.adapter.build).toBe("sha256:" + digest);
     expect(data.scenarios.length).toBeGreaterThan(0);
     for (const scenario of data.scenarios) {
@@ -81,11 +91,7 @@ describe("Node example adapter", () => {
   });
 
   it("keeps the catalogue, Node guide, and skill style in sync", async () => {
-    const paths: readonly string[] = [
-      "adapters/README.md",
-      "adapters/node/README.md",
-      ".agents/skills/cappy/references/node-adapter.md",
-    ];
+    const paths: readonly string[] = ["adapters/README.md", "adapters/node/README.md", ".agents/skills/cappy/references/node-adapter.md"];
     const rules: string[] = [];
     for (const source of paths) {
       const text: string = (await readFile(path.join(repoRoot, source), "utf8")).replaceAll("\r\n", "\n");
@@ -122,7 +128,10 @@ describe("Node example adapter", () => {
     await writeFile(configPath, JSON.stringify(config));
     const { code, result } = await runCli(harness, ["scenarios"]);
     expect(code).toBe(1);
-    expect(result["error"]).toMatchObject({ code: "ADAPTER_UNEXPECTED", details: { expected: "another-adapter", connected: "cappy-node-example" } });
+    expect(result["error"]).toMatchObject({
+      code: "ADAPTER_UNEXPECTED",
+      details: { expected: "another-adapter", connected: "cappy-node-example" },
+    });
   });
 
   it("runs the scenario with events timed by its tick, identically every time", async () => {
@@ -141,7 +150,10 @@ describe("Node example adapter", () => {
 
   it("refuses parameters that only the game can judge", async () => {
     const { result } = await runCli(harness, ["run", "ball_drop", "--param", "height=5", "--param", "bounciness=0.85", "--no-capture"]);
-    expect(result).toMatchObject({ ok: false, error: { code: "ADAPTER_OPERATION_FAILED", details: { adapterCode: "INVALID_PARAMETERS" } } });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "ADAPTER_OPERATION_FAILED", details: { adapterCode: "INVALID_PARAMETERS" } },
+    });
   });
 
   it("records a freeform session and replays it with the same timeline", async () => {
@@ -149,7 +161,9 @@ describe("Node example adapter", () => {
     expect(recorded.code, JSON.stringify(recorded.result["error"])).toBe(0);
     const session = recorded.result["data"]["session"];
     expect(session).toMatchObject({ status: "completed", replay: { format: "ball-kicks-v1" } });
-    const stored: Event[] = JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", session.id, "timeline.json"), "utf8")) as Event[];
+    const stored: Event[] = JSON.parse(
+      await readFile(path.join(harness.project, ".cappy/sessions", session.id, "timeline.json"), "utf8"),
+    ) as Event[];
     expect(stored.map((event: Event) => event.type).slice(0, 2)).toEqual(["KICKOFF", "KICK"]);
 
     const replayed = await runCli(harness, ["replay", session.id, "--no-capture"]);
@@ -163,7 +177,14 @@ describe("Node example adapter", () => {
     const data = result["data"];
     expect(data).toMatchObject({ state: "succeeded", recorder: "movie" });
     // Two lead-in frames come before the operation; 71 ticks at 60 Hz are frames 0 to 36 at 30 fps.
-    expect(data["movie"]).toMatchObject({ fps: 30, frameCount: 37, sourceFrames: { start: 2, end: 39 }, width: 160, height: 90, audio: false });
+    expect(data["movie"]).toMatchObject({
+      fps: 30,
+      frameCount: 37,
+      sourceFrames: { start: 2, end: 39 },
+      width: 160,
+      height: 90,
+      audio: false,
+    });
 
     const manifest = await manifestOf(data);
     expect(manifest["build"]["capabilities"]).toContain("frame_exact");
@@ -181,11 +202,18 @@ describe("Node example adapter", () => {
   it("replays a recorded session as a movie", async () => {
     const recorded = await runCli(harness, ["record", "--duration", "0.9"]);
     const session = recorded.result["data"]["session"];
-    const stored: Event[] = JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", session.id, "timeline.json"), "utf8")) as Event[];
+    const stored: Event[] = JSON.parse(
+      await readFile(path.join(harness.project, ".cappy/sessions", session.id, "timeline.json"), "utf8"),
+    ) as Event[];
 
     const { code, result } = await runCli(harness, ["replay", session.id]);
     expect(code, JSON.stringify(result["error"])).toBe(0);
-    expect(result["data"]).toMatchObject({ captured: true, state: "succeeded", recorder: "movie", source: { kind: "replay", sessionId: session.id } });
+    expect(result["data"]).toMatchObject({
+      captured: true,
+      state: "succeeded",
+      recorder: "movie",
+      source: { kind: "replay", sessionId: session.id },
+    });
     const manifest = await manifestOf(result["data"]);
     const game = (manifest["timing"]["timeline"] as (Event & { source: string })[]).filter((event) => event.source === "adapter");
     expect(game.map((event) => event.type)).toEqual(stored.map((event: Event) => event.type));
@@ -224,7 +252,12 @@ describe("minimal Node adapter in the documentation", () => {
 
     const listed = await runCli(harness, ["scenarios"]);
     expect(listed.code, JSON.stringify(listed.result["error"])).toBe(0);
-    expect(listed.result["data"]["adapter"]["build"]).toBe("sha256:" + createHash("sha256").update(await readFile(gameFile)).digest("hex"));
+    expect(listed.result["data"]["adapter"]["build"]).toBe(
+      "sha256:" +
+        createHash("sha256")
+          .update(await readFile(gameFile))
+          .digest("hex"),
+    );
     expect(listed.result["data"]["scenarios"]).toEqual([expect.objectContaining({ id: "title_screen" })]);
     const ran = await runCli(harness, ["run", "title_screen", "--param", "seconds=2", "--no-capture"]);
     expect(ran.code, JSON.stringify(ran.result["error"])).toBe(0);
@@ -247,7 +280,8 @@ describe.runIf(process.env["CAPPY_REAL_TOOLS"] === "1")("Node example adapter wi
     const [a, b] = await Promise.all([manifestOf(first.result["data"]), manifestOf(second.result["data"])]);
     expect(a["movie"]).toMatchObject({ frameCount: 37, width: 160, height: 90 });
     expect(b["movie"]["frameHashes"]["frames"]).toEqual(a["movie"]["frameHashes"]["frames"]);
-    const master = (manifest: Record<string, any>) => (manifest["artifacts"] as { role: string; sha256: string }[]).find((artifact) => artifact.role === "master")?.sha256;
+    const master = (manifest: Record<string, any>) =>
+      (manifest["artifacts"] as { role: string; sha256: string }[]).find((artifact) => artifact.role === "master")?.sha256;
     expect(master(a)).toBeDefined();
     expect(master(b)).toBe(master(a));
   });
