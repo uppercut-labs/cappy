@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ALLOWED_OBS_REQUESTS } from "@uppercut-labs/cappy-internal-obs";
 import { hashFile } from "@uppercut-labs/cappy-internal-workspace";
-import { type Harness, configure, createHarness, disposeHarness, runCli } from "./support.js";
+import { type Harness, configure, cancelWhen, createHarness, disposeHarness, runCli } from "./support.js";
 
 let harness: Harness;
 
@@ -114,19 +114,19 @@ describe("cappy run", () => {
     await configure(harness, { recording: { neverActivates: true } });
     const { code, result } = await runCli(harness, ["run", "boss_intro"]);
     expect(code).toBe(1);
-    expect(result).toMatchObject({ ok: false, error: { code: "OBS_START_FAILED" }, data: { state: "failed", artifacts: [] } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "OBS_START_FAILED" }, data: { state: "failed", artifacts: [] } });
   });
 
   it("fails when OBS refuses to stop, and publishes no master", async () => {
     await configure(harness, { failRequests: { StopRecord: { code: 501, comment: "OutputNotRunning" } } });
     const { result } = await runCli(harness, ["run", "boss_intro"]);
-    expect(result).toMatchObject({ ok: false, error: { code: "OBS_STOP_FAILED" }, data: { state: "failed", artifacts: [] } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "OBS_STOP_FAILED" }, data: { state: "failed", artifacts: [] } });
   });
 
   it("fails when OBS reports a recording that was never written", async () => {
     await configure(harness, { recording: { noOutputFile: true } });
     const { result } = await runCli(harness, ["run", "boss_intro"]);
-    expect(result).toMatchObject({ ok: false, error: { code: "MASTER_MISSING" }, data: { state: "failed" } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "MASTER_MISSING" }, data: { state: "failed" } });
   });
 
   it("fails when OBS disconnects during the scenario", async () => {
@@ -140,21 +140,17 @@ describe("cappy run", () => {
     }, 10);
     const { result } = await runCli(harness, ["run", "boss_intro"], { sim: { timeScale: 3 } });
     clearInterval(disconnect);
-    expect(result).toMatchObject({ ok: false, error: { code: "OBS_UNREACHABLE" }, data: { state: "failed" } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "OBS_UNREACHABLE" }, data: { state: "failed" } });
   });
 
   it("stops OBS and ends cancelled when the developer cancels", async () => {
     await configure(harness);
-    let cancel!: () => void;
-    const cancelled = new Promise<void>((resolve) => (cancel = resolve));
-    const never = new Promise<void>(() => undefined);
-    setTimeout(() => cancel(), 500);
     const { code, result } = await runCli(harness, ["run", "boss_intro"], {
       sim: { timeScale: 5 },
-      interrupts: () => ({ stop: never, cancel: cancelled, dispose: () => undefined }),
+      interrupts: cancelWhen(() => harness.obs.recording),
     });
     expect(code).toBe(130);
-    expect(result).toMatchObject({ ok: false, error: { code: "OPERATION_CANCELLED" }, data: { state: "cancelled" } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "OPERATION_CANCELLED" }, data: { state: "cancelled" } });
     expect(requestTypes()).toContain("StopRecord");
     expect(harness.obs.recording).toBe(false);
   });
@@ -168,7 +164,7 @@ describe("cappy record --capture", () => {
     const { session, master, replayable } = result["data"];
     expect(replayable).toBe(true);
     expect(master).toMatchObject({ role: "master", path: `sessions/${session.id}/master.mkv`, ownership: "managed", bytes: 2048 });
-    expect(session.replay.path).toBe(`sessions/${session.id}/replay.bin`);
+    expect(session.state.replay.path).toBe(`sessions/${session.id}/replay.bin`);
     expect((await hashFile(path.join(harness.project, ".cappy", master.path))).sha256).toBe(master.sha256);
   });
 

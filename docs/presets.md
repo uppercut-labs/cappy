@@ -76,6 +76,8 @@ On Windows x64, `"obs": { "portable": true }` records with an OBS of Cappy's own
 
 It records at 1920x1080 and 60 fps with x264. To change that, edit `config/obs-studio/basic/profiles/Cappy/basic.ini` in its folder after the first capture; Cappy keeps your changes. One Cappy command at a time can use it.
 
+A capture that fails or is cancelled in the middle keeps what this OBS had recorded as its `master`. If OBS never confirms that it stopped, the file stays in the `recordings` folder of the [portable OBS's directory](cli.md#cappy-obs-install), and a warning names it. Your own OBS keeps its files: Cappy stops a recording there and leaves it where it is.
+
 ### `movie`: offline and frame-exact
 
 The game renders every frame offline at a fixed frame rate, however long each frame takes, and Cappy builds the master from exactly the frames of the operation. Use it for motion graphics, backgrounds, and anything that must be identical on every run.
@@ -89,9 +91,12 @@ The game renders every frame offline at a fixed frame rate, however long each fr
     "crf": 16,
     "lossless": true
   },
+  "check": { "sound": false },
   "derivatives": [{ "kind": "still", "role": "poster", "options": { "at": { "event": "SCENARIO_STARTED", "offset": 1 } } }]
 }
 ```
+
+This background has no sound, so its preset turns the [sound check](#finished-video-check) off.
 
 | Option | Meaning |
 | --- | --- |
@@ -131,8 +136,7 @@ On Apple silicon macOS 14 or later, Cappy records one application's window and t
 
 ```json
 "window": {
-  "recorder": { "kind": "window", "application": "PPSSPP" },
-  "check": {}
+  "recorder": { "kind": "window", "application": "PPSSPP" }
 }
 ```
 
@@ -142,7 +146,7 @@ On Apple silicon macOS 14 or later, Cappy records one application's window and t
 | `title` | Text the window's title contains, when the application has several windows. |
 | `waitMs` | How long to wait for the window once the game is ready (default 10000). |
 | `fps` | Frames per second of the master (1 to 240, default 60). |
-| `audio` | Record the application's sound (default `true`). Without it, set `check.sound` to `false` if the preset has a `check` key. |
+| `audio` | Record the application's sound (default `true`). Without it, set `check.sound` to `false`. |
 
 macOS must allow the application Cappy runs in (your terminal or editor) to record the screen: System Settings, Privacy & Security, Screen & System Audio Recording. Restart that application after allowing it. `cappy doctor` says whether it is allowed, and never opens the macOS prompt. Without the permission a capture fails with `SCREEN_RECORDING_DENIED`, and on another platform or an Intel Mac with `RECORDER_UNSUPPORTED`, both before the game launches.
 
@@ -173,7 +177,7 @@ Every capture's master is checked before the capture counts as succeeded, whiche
 | `frozen` | The picture stays the same for longer than `maxMs` (default 5000). A small moving object or a changing number counts as a change; an encoder's noise does not. A master shorter than `maxMs` cannot fail. | `VIDEO_FROZEN` |
 | `sound` | There is no audio stream, or no track's loudest sample is above -70 dBFS. | `VIDEO_SILENT` |
 
-Without a `check` key, only a black master fails the capture, and a frozen or silent one adds a warning. With a `check` key, every check that is not `false` fails the capture:
+Every check fails the capture unless the preset turns it off:
 
 ```json
 "trailer": {
@@ -181,21 +185,21 @@ Without a `check` key, only a black master fails the capture, and a frozen or si
 }
 ```
 
-Each key defaults to on, so `"check": {}` makes all three fail. Turn `sound` off for a game without sound, and `frozen` off, or raise `maxMs`, for a capture that holds a still picture on purpose. A black master that also stands still is reported as black only. With all three `false`, nothing is checked.
+Each key defaults to on, and a preset without `check` has all three on, the built-in `default` preset included. Turn `sound` off for a game without sound, and `frozen` off, or raise `maxMs`, for a capture that holds a still picture on purpose. A black master that also stands still is reported as black only. With all three `false`, nothing is checked.
 
 The manifest records each verdict with what was measured, so you can see how close a capture came:
 
 ```json
 "videoCheck": {
   "black": { "verdict": "passed", "blackMs": 450, "durationMs": 12000 },
-  "frozen": { "verdict": "warning", "longestMs": 6200, "maxMs": 5000 },
+  "frozen": { "verdict": "passed", "longestMs": 3200, "maxMs": 5000 },
   "sound": { "verdict": "passed", "tracks": 1, "peakDb": -3.1, "meanDb": -19.4, "silentAtDb": -70 }
 }
 ```
 
-`verdict` is `passed`, `failed`, `warning`, `off`, or, for `frozen` on a master that failed as black, `skipped`. `longestMs` is 0 when no still stretch reached 100 ms. A failed capture keeps its master, so you can watch it; no derivatives are made from it. If the check itself cannot run, for example because FFmpeg is missing or its output cannot be read, a preset with a `check` key fails with `VIDEO_CHECK_FAILED`, and one without keeps its capture and adds a warning.
+`verdict` is `passed`, `failed`, `off`, or, for `frozen` on a master that failed as black, `skipped`. `longestMs` is 0 when no still stretch reached 100 ms. A failed capture keeps its master, so you can watch it; no derivatives are made from it. If the check itself cannot run, for example because FFmpeg stops with an error or its output cannot be read, the capture fails with `VIDEO_CHECK_FAILED`: a master that was not checked never passes. Manifests from Cappy 1.x may also say `warning`, for a frozen or silent master of a preset without `check`.
 
-A preset with a `check` key needs FFmpeg and ffprobe, unless every check is off. The check runs under `timeouts.processMs`; raise it for very long masters. `record --capture` saves an OBS master into a session, not a capture, and is not checked.
+A capture needs FFmpeg as well as ffprobe before the game launches, unless every check is off and nothing else in the preset uses it. The check runs under `timeouts.processMs`; raise it for very long masters. `record --capture` saves an OBS master into a session, not a capture, and is not checked.
 
 ## Derivatives
 

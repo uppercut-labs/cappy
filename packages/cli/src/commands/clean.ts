@@ -65,11 +65,11 @@ export function parseAge(value: string): number | undefined {
 function isFailed(item: WorkspaceItem): boolean {
   switch (item.kind) {
     case "capture":
-      return item.record.state === "none" || (item.record.state === "ok" && item.record.status !== "succeeded");
+      return item.record.kind === "none" || (item.record.kind === "read" && item.record.status !== "succeeded");
     case "session":
-      return item.record.state === "ok" && item.record.status !== "completed";
+      return item.record.kind === "read" && item.record.status !== "completed";
     case "comparison":
-      return item.record.state === "none" || (item.record.state === "ok" && item.record.status === "failed");
+      return item.record.kind === "none" || (item.record.kind === "read" && item.record.status === "failed");
     case "log":
       return false;
     default:
@@ -106,7 +106,7 @@ export async function clean(context: CommandContext): Promise<CommandResult<Clea
   }
 
   const loaded: Result<LoadedConfig> = await loadProjectConfig(context);
-  if (!loaded.ok) {
+  if (loaded.kind === "failed") {
     return commandFailure(COMMAND, loaded.error, { correlationId: context.correlationId });
   }
   // Cleaning never creates a workspace, and a dry run never creates anything in one.
@@ -145,7 +145,7 @@ export async function clean(context: CommandContext): Promise<CommandResult<Clea
         );
   }
   const opened: Result<ManagedWorkspace> = await ManagedWorkspace.open({ projectDir, config, readOnly: dryRun });
-  if (!opened.ok) {
+  if (opened.kind === "failed") {
     return commandFailure(COMMAND, opened.error, { correlationId: context.correlationId });
   }
   const workspace: ManagedWorkspace = opened.value;
@@ -160,10 +160,10 @@ export async function clean(context: CommandContext): Promise<CommandResult<Clea
     switch (item.kind) {
       case "session":
         // Any live command may be writing or reconciling an active session.
-        return item.record.state === "ok" && item.record.status === "active" && live.size > 0;
+        return item.record.kind === "read" && item.record.status === "active" && live.size > 0;
       case "capture":
       case "comparison":
-        return item.record.state === "none" && live.size > 0;
+        return item.record.kind === "none" && live.size > 0;
       case "log":
         return live.has(item.id);
       default:
@@ -201,7 +201,7 @@ export async function clean(context: CommandContext): Promise<CommandResult<Clea
     }
   }
   const unreadable: WorkspaceItem[] = inventory.filter(
-    (item: WorkspaceItem): boolean => bulk.failed && !bulk.all && item.kind === "capture" && item.record.state === "unreadable",
+    (item: WorkspaceItem): boolean => bulk.failed && !bulk.all && item.kind === "capture" && item.record.kind === "unreadable",
   );
   if (unreadable.length > 0) {
     warnings.push(
@@ -211,11 +211,11 @@ export async function clean(context: CommandContext): Promise<CommandResult<Clea
 
   // A scenario capture takes the scenario session it created with it.
   for (const item of [...selected.values()]) {
-    if (item.kind !== "capture" || item.record.state !== "ok" || item.record.source.kind !== "scenario") {
+    if (item.kind !== "capture" || item.record.kind !== "read" || item.record.source.kind !== "scenario") {
       continue;
     }
     const session: WorkspaceItem | undefined = byId.get(item.record.sessionId);
-    if (session?.kind !== "session" || selected.has(session.id) || session.record.state !== "ok" || session.record.origin !== "scenario") {
+    if (session?.kind !== "session" || selected.has(session.id) || session.record.kind !== "read" || session.record.origin !== "scenario") {
       continue;
     }
     if (inProgress(session)) {
@@ -243,7 +243,7 @@ export async function clean(context: CommandContext): Promise<CommandResult<Clea
       (other: WorkspaceItem): boolean =>
         other.kind === "capture" &&
         !selected.has(other.id) &&
-        other.record.state === "ok" &&
+        other.record.kind === "read" &&
         other.record.source.kind === "replay" &&
         other.record.source.sessionId === item.id,
     );
@@ -258,7 +258,7 @@ export async function clean(context: CommandContext): Promise<CommandResult<Clea
   const retiredTakes: RetiredTake[] = [];
   const retiring: Map<string, number[]> = new Map<string, number[]>();
   for (const item of selected.values()) {
-    if (item.kind === "capture" && item.record.state === "ok" && item.record.status === "succeeded") {
+    if (item.kind === "capture" && item.record.kind === "read" && item.record.status === "succeeded") {
       retiredTakes.push({ source: item.record.source, take: item.record.take });
       const key: string = sourceKey(item.record.source);
       retiring.set(key, [...(retiring.get(key) ?? []), item.record.take]);
@@ -267,7 +267,7 @@ export async function clean(context: CommandContext): Promise<CommandResult<Clea
   if (!dryRun) {
     for (const [key, takes] of retiring) {
       const retired: Result<readonly number[]> = await workspace.retireTakes(key, takes);
-      if (!retired.ok) {
+      if (retired.kind === "failed") {
         return commandFailure(COMMAND, retired.error, { correlationId: context.correlationId });
       }
     }

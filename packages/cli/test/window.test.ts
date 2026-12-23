@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Interrupts, type WindowCaptureTimes, windowTimeline } from "@uppercut-labs/cappy-internal-cli";
 import { type TimelineEvent, manifestSchema } from "@uppercut-labs/cappy-internal-core";
 import type { HelperCommand } from "@uppercut-labs/cappy-internal-window";
-import { type Harness, configure, createHarness, disposeHarness, runCli } from "./support.js";
+import { type Harness, configure, cancelWhen, createHarness, disposeHarness, runCli } from "./support.js";
 
 /*
  * The window recorder in the capture pipeline, with a stand-in for the macOS
@@ -45,13 +45,9 @@ async function manifestOf(data: Record<string, any>): Promise<Record<string, any
   return manifest;
 }
 
-/** Interrupts whose cancel fires after a delay, as Ctrl+C would. */
-function cancelAfter(ms: number): () => Interrupts {
-  return (): Interrupts => ({
-    stop: new Promise<void>(() => undefined),
-    cancel: new Promise<void>((resolve: () => void): void => void setTimeout(resolve, ms)),
-    dispose: (): void => undefined,
-  });
+/** Cancels once the helper has logged a line that contains `text`, or `laterMs` after that. */
+function cancelOnLog(log: string, text: string, laterMs?: number): () => Interrupts {
+  return cancelWhen((): boolean => existsSync(log) && readFileSync(log, "utf8").includes(text), laterMs);
 }
 
 describe("window recorder captures", () => {
@@ -146,7 +142,8 @@ describe("window recorder captures", () => {
     const log: string = path.join(harness.project, "helper.log");
     const { code, result } = await runCli(harness, ["run", "boss_intro"], {
       windowHelper: helper({ log }),
-      interrupts: cancelAfter(600),
+      // Cappy and the helper first compare their clocks.
+      interrupts: cancelOnLog(log, "started", 500),
       sim: { timeScale: 5 },
     });
     expect(code).toBe(130);
@@ -155,10 +152,22 @@ describe("window recorder captures", () => {
     expect(await manifestOf(result["data"])).toMatchObject({ status: "cancelled", artifacts: [{ role: "master" }] });
   });
 
-  it("stops waiting for the window on Ctrl+C", async () => {
+  it("is cancelled when Ctrl+C closed the game's window before Cappy heard it", async () => {
+    const log: string = path.join(harness.project, "helper.log");
     const { code, result } = await runCli(harness, ["run", "boss_intro"], {
-      windowHelper: helper({ neverStarts: true }),
-      interrupts: cancelAfter(300),
+      windowHelper: helper({ log, endsAfterMs: 200, endReason: "window-closed" }),
+      interrupts: cancelOnLog(log, "stopped window-closed"),
+      sim: { timeScale: 5 },
+    });
+    expect(code).toBe(130);
+    expect(await manifestOf(result["data"])).toMatchObject({ status: "cancelled", artifacts: [{ role: "master" }] });
+  });
+
+  it("stops waiting for the window on Ctrl+C", async () => {
+    const log: string = path.join(harness.project, "helper.log");
+    const { code, result } = await runCli(harness, ["run", "boss_intro"], {
+      windowHelper: helper({ log, neverStarts: true }),
+      interrupts: cancelOnLog(log, "record"),
     });
     expect(code).toBe(130);
     expect(result["data"]).toMatchObject({ state: "cancelled", artifacts: [] });

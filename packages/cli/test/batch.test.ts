@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type Harness, configure, createHarness, disposeHarness, runCli, simulatorBin } from "./support.js";
+import { type Harness, cancelWhen, configure, createHarness, disposeHarness, runCli, simulatorBin } from "./support.js";
 
 let harness: Harness;
 
@@ -83,6 +83,20 @@ describe("cappy batch", () => {
     expect(kept.code).toBe(1);
     expect(kept.result["data"]["jobs"].map((job: { status: string }) => job.status)).toEqual(["succeeded", "failed", "succeeded"]);
     expect(kept.result["data"]["counts"]).toMatchObject({ succeeded: 2, failed: 1, skipped: 0 });
+  });
+
+  it("starts no further job when it is cancelled while a job finishes, even with --keep-going", async () => {
+    const file: string = await writeBatch([{ scenario: "boss_intro" }, { scenario: "menu_idle" }]);
+    // The recording has ended, so this job runs to its end.
+    const interrupts = cancelWhen((): boolean => harness.obs.outputs.length > 0);
+    const { code, result } = await runCli(harness, ["batch", file, "--keep-going"], { interrupts });
+    expect(code).toBe(130);
+    expect(result).toMatchObject({
+      kind: "failed",
+      error: { code: "OPERATION_CANCELLED" },
+      data: { counts: { succeeded: 1, failed: 0, cancelled: 0, skipped: 1 }, jobs: [{ status: "succeeded" }, { status: "skipped" }] },
+    });
+    expect(await captures()).toHaveLength(1);
   });
 
   it("replays sessions as jobs", async () => {

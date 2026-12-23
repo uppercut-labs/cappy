@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { capabilitySetSchema } from "./capabilities.js";
+import { type CapabilitySet, capabilitySetSchema } from "./capabilities.js";
 import { type TimelineDiffEntry, timelineDiffEntrySchema } from "./timeline.js";
 
 /*
@@ -90,9 +90,6 @@ export type TimelineEvent = z.output<typeof timelineEventSchema>;
 // ---------------------------------------------------------------------------
 // Session and Replay
 
-export const SESSION_STATUSES = ["active", "completed", "failed", "cancelled"] as const;
-export type SessionStatus = (typeof SESSION_STATUSES)[number];
-
 /** Cappy-owned envelope around an adapter-owned, opaque replay payload. */
 export const replayEnvelopeSchema = z.strictObject({
   /** Payload location relative to the managed root. */
@@ -105,38 +102,61 @@ export const replayEnvelopeSchema = z.strictObject({
 });
 export type ReplayEnvelope = z.output<typeof replayEnvelopeSchema>;
 
-const sessionFieldsSchema = z.strictObject({
-  schemaVersion: z.literal(1),
+export const SESSION_SCHEMA_VERSION = 2 as const;
+
+/** An authored scenario, with the parameters it ran with. */
+type ScenarioOrigin = { readonly kind: "scenario"; readonly id: string; readonly parameters: ScenarioParameters };
+/** The developer played, with `cappy record`. */
+type FreeformOrigin = { readonly kind: "freeform" };
+export type SessionOrigin = ScenarioOrigin | FreeformOrigin;
+
+/** Its command is still running, or was interrupted before it could record how the session ended. */
+type ActiveState = { readonly kind: "active" };
+/** Only a completed session can hold a replay. A scenario session, or one from an adapter without replay, has none. */
+type CompletedState = { readonly kind: "completed"; readonly endedAt: string; readonly replay?: ReplayEnvelope };
+type FailedState = { readonly kind: "failed"; readonly endedAt: string };
+type CancelledState = { readonly kind: "cancelled"; readonly endedAt: string };
+export type SessionState = ActiveState | CompletedState | FailedState | CancelledState;
+
+/** One gameplay execution under Cappy, as `session.json` stores it. */
+export type Session = {
+  readonly schemaVersion: typeof SESSION_SCHEMA_VERSION;
+  readonly id: string;
+  readonly projectId: string;
+  readonly origin: SessionOrigin;
+  readonly startedAt: string;
+  readonly state: SessionState;
+  readonly adapter: AdapterIdentity;
+  readonly gameBuild?: string;
+  readonly capabilities: CapabilitySet;
+  readonly correlationId: string;
+};
+
+const sessionOriginSchema: z.ZodType<SessionOrigin> = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("scenario"), id: nonEmpty, parameters: scenarioParametersSchema }),
+  z.strictObject({ kind: z.literal("freeform") }),
+]);
+
+const sessionStateSchema: z.ZodType<SessionState> = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("active") }),
+  z.strictObject({ kind: z.literal("completed"), endedAt: isoTimestamp, replay: replayEnvelopeSchema.exactOptional() }),
+  z.strictObject({ kind: z.literal("failed"), endedAt: isoTimestamp }),
+  z.strictObject({ kind: z.literal("cancelled"), endedAt: isoTimestamp }),
+]);
+
+/** The session Cappy writes. `parseStoredSession` also reads the version 1 files of Cappy 1.x. */
+export const sessionSchema: z.ZodType<Session> = z.strictObject({
+  schemaVersion: z.literal(SESSION_SCHEMA_VERSION),
   id: nonEmpty,
   projectId: nonEmpty,
-  origin: z.enum(["scenario", "freeform"]),
-  scenario: z.strictObject({ id: nonEmpty, parameters: scenarioParametersSchema.default({}) }).optional(),
+  origin: sessionOriginSchema,
   startedAt: isoTimestamp,
-  endedAt: isoTimestamp.optional(),
+  state: sessionStateSchema,
   adapter: adapterIdentitySchema,
-  gameBuild: nonEmpty.optional(),
+  gameBuild: nonEmpty.exactOptional(),
   capabilities: capabilitySetSchema,
-  replay: replayEnvelopeSchema.optional(),
-  status: z.enum(SESSION_STATUSES),
   correlationId: nonEmpty,
 });
-type SessionFields = z.output<typeof sessionFieldsSchema>;
-
-/** The combinations of fields a session may not have. */
-function refineSession(session: SessionFields, ctx: z.RefinementCtx<SessionFields>): void {
-  if (session.origin === "scenario" && session.scenario === undefined) {
-    ctx.addIssue({ code: "custom", path: ["scenario"], message: "scenario sessions must identify their scenario" });
-  }
-  if (session.origin === "freeform" && session.scenario !== undefined) {
-    ctx.addIssue({ code: "custom", path: ["scenario"], message: "freeform sessions have no scenario" });
-  }
-  if (session.status !== "active" && session.endedAt === undefined) {
-    ctx.addIssue({ code: "custom", path: ["endedAt"], message: "finished sessions must record endedAt" });
-  }
-}
-
-export const sessionSchema = sessionFieldsSchema.superRefine(refineSession);
-export type Session = z.output<typeof sessionSchema>;
 
 // ---------------------------------------------------------------------------
 // Capture Job

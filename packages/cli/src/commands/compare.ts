@@ -97,12 +97,8 @@ function usage(message: string, correlationId: string): CommandResult<CompareRep
   );
 }
 
-type ValidGates = { readonly ok: true; readonly value: ComparisonGates };
-type InvalidGates = { readonly ok: false; readonly error: string };
-export type ParsedGates = ValidGates | InvalidGates;
-
 /** Read the gate flags (SPEC 11.8); each must be a valid number where one is expected. */
-export function parseGates(flags: CommandFlags): ParsedGates {
+export function parseGates(flags: CommandFlags): Result<ComparisonGates, string> {
   const score = (flag: string): number | undefined | string => {
     const raw: CommandFlags[string] = flags[flag];
     if (typeof raw !== "string") {
@@ -119,21 +115,18 @@ export function parseGates(flags: CommandFlags): ParsedGates {
   const drift: number | undefined = typeof rawDrift === "string" ? Number(rawDrift) : undefined;
   for (const problem of [minSsim, minFrameSsim]) {
     if (typeof problem === "string") {
-      return { ok: false, error: problem };
+      return err(problem);
     }
   }
   if (typeof rawDrift === "string" && (rawDrift.trim() === "" || drift === undefined || !Number.isFinite(drift) || drift < 0)) {
-    return { ok: false, error: `--max-drift-ms needs a non-negative number of milliseconds, not "${rawDrift}"` };
+    return err(`--max-drift-ms needs a non-negative number of milliseconds, not "${rawDrift}"`);
   }
-  return {
-    ok: true,
-    value: {
-      ...(typeof minSsim === "number" ? { minSsim } : {}),
-      ...(typeof minFrameSsim === "number" ? { minFrameSsim } : {}),
-      ...(drift === undefined ? {} : { maxDriftMs: drift }),
-      ...(flags["require-same-events"] === true ? { requireSameEvents: true } : {}),
-    },
-  };
+  return ok({
+    ...(typeof minSsim === "number" ? { minSsim } : {}),
+    ...(typeof minFrameSsim === "number" ? { minFrameSsim } : {}),
+    ...(drift === undefined ? {} : { maxDriftMs: drift }),
+    ...(flags["require-same-events"] === true ? { requireSameEvents: true } : {}),
+  });
 }
 
 /** Read a capture's manifest; only a successful capture of this workspace can be compared. */
@@ -227,7 +220,7 @@ async function readSide(workspace: ManagedWorkspace, manifest: ArtifactManifest)
     );
   }
   const aligned: Result<Aligned> = alignmentOf(manifest);
-  if (!aligned.ok) {
+  if (aligned.kind === "failed") {
     return aligned;
   }
   const { startMs, operationMs }: Aligned = aligned.value;
@@ -265,30 +258,30 @@ export async function compare(context: CommandContext): Promise<CommandResult<Co
   if (idA === idB) {
     return usage("compare needs two different captures", correlationId);
   }
-  const parsedGates: ParsedGates = parseGates(context.flags);
-  if (!parsedGates.ok) {
+  const parsedGates: Result<ComparisonGates, string> = parseGates(context.flags);
+  if (parsedGates.kind === "failed") {
     return usage(parsedGates.error, correlationId);
   }
   const gates: ComparisonGates = parsedGates.value;
 
   const loaded: Result<LoadedConfig> = await loadProjectConfig(context);
-  if (!loaded.ok) {
+  if (loaded.kind === "failed") {
     return commandFailure(COMMAND, loaded.error, { correlationId });
   }
   const { config, projectDir }: LoadedConfig = loaded.value;
   const opened: Result<ManagedWorkspace> = await ManagedWorkspace.open({ projectDir, config });
-  if (!opened.ok) {
+  if (opened.kind === "failed") {
     return commandFailure(COMMAND, opened.error, { correlationId });
   }
   const workspace: ManagedWorkspace = opened.value;
 
   // Eligibility, before any media work.
   const manifestA: Result<ArtifactManifest> = await loadCapture(workspace, idA);
-  if (!manifestA.ok) {
+  if (manifestA.kind === "failed") {
     return commandFailure(COMMAND, manifestA.error, { correlationId });
   }
   const manifestB: Result<ArtifactManifest> = await loadCapture(workspace, idB);
-  if (!manifestB.ok) {
+  if (manifestB.kind === "failed") {
     return commandFailure(COMMAND, manifestB.error, { correlationId });
   }
   const source: CaptureSource = manifestA.value.identity.source;
@@ -309,11 +302,11 @@ export async function compare(context: CommandContext): Promise<CommandResult<Co
     );
   }
   const sideA: Result<ComparisonSide> = await readSide(workspace, manifestA.value);
-  if (!sideA.ok) {
+  if (sideA.kind === "failed") {
     return commandFailure(COMMAND, sideA.error, { correlationId });
   }
   const sideB: Result<ComparisonSide> = await readSide(workspace, manifestB.value);
-  if (!sideB.ok) {
+  if (sideB.kind === "failed") {
     return commandFailure(COMMAND, sideB.error, { correlationId });
   }
   const { compared: a, aligned: alignedA }: ComparisonSide = sideA.value;
@@ -361,11 +354,11 @@ export async function compare(context: CommandContext): Promise<CommandResult<Co
   }
 
   const locatedFfmpeg: Result<ToolInfo> = await locateTool("ffmpeg", config.tools, { projectDir, env: context.env });
-  if (!locatedFfmpeg.ok) {
+  if (locatedFfmpeg.kind === "failed") {
     return commandFailure(COMMAND, locatedFfmpeg.error, { correlationId, warnings, data: report() });
   }
   const locatedFfprobe: Result<ToolInfo> = await locateTool("ffprobe", config.tools, { projectDir, env: context.env });
-  if (!locatedFfprobe.ok) {
+  if (locatedFfprobe.kind === "failed") {
     return commandFailure(COMMAND, locatedFfprobe.error, { correlationId, warnings, data: report() });
   }
   const ffmpeg: ToolInfo = locatedFfmpeg.value;
@@ -418,7 +411,7 @@ export async function compare(context: CommandContext): Promise<CommandResult<Co
           role: "manifest",
         },
       );
-      if (written.ok) {
+      if (written.kind === "succeeded") {
         manifestPath = written.value.path;
       } else {
         writeError = written.error;
@@ -483,10 +476,10 @@ export async function compare(context: CommandContext): Promise<CommandResult<Co
       checks.push({ name: "masters.probe", passed: false });
       return finish("failed", error);
     };
-    if (!probeA.ok) {
+    if (probeA.kind === "failed") {
       return await refuseMasters(probeA.error);
     }
-    if (!probeB.ok) {
+    if (probeB.kind === "failed") {
       return await refuseMasters(probeB.error);
     }
     const width: number | undefined = probeA.value.width;
@@ -512,7 +505,7 @@ export async function compare(context: CommandContext): Promise<CommandResult<Co
       directory,
       { ffmpeg, ffprobe: ffprobe.path, timeoutMs: config.timeouts.processMs },
     );
-    if (!produced.ok) {
+    if (produced.kind === "failed") {
       checks.push({ name: "comparison.media", passed: false, detail: produced.error.message });
       return await finish("failed", produced.error);
     }

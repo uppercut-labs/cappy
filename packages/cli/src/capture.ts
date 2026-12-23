@@ -7,12 +7,14 @@ import {
   type ErrorCode,
   type RecorderConfig,
   type Result,
+  assertNever,
   cappyError,
   err,
   ok,
   recorderOf,
 } from "@uppercut-labs/cappy-internal-core";
 import {
+  type AbandonedRecording,
   ObsRecorder,
   type PortableObs,
   type RecordingStarted,
@@ -48,7 +50,7 @@ export function selectPreset(config: CappyConfig, requested: string | undefined)
   if (name === undefined) {
     return ok({ name: "default", preset: { derivatives: [], requiredCapabilities: [], presentation: {} } });
   }
-  const preset: CapturePreset | undefined = config.presets[name];
+  const preset: CapturePreset | undefined = Object.hasOwn(config.presets, name) ? config.presets[name] : undefined;
   if (preset === undefined) {
     return err(
       cappyError("PRESET_NOT_FOUND", `capture preset "${name}" is not defined`, "capture", {
@@ -84,18 +86,21 @@ export type PreparedRecorder = {
  * OBS can lock up on a change made while it loads. Only ending it helps then,
  * so a portable OBS that leaves a request unanswered is replaced once. The
  * user's own OBS is never restarted.
+ *
+ * When this does not succeed, a portable OBS it started has been closed.
  */
 export async function prepareRecorder(
   config: CappyConfig,
   preset: CapturePreset,
   env: NodeJS.ProcessEnv,
+  signal: AbortSignal | undefined,
 ): Promise<Result<PreparedRecorder>> {
-  const first: Result<PreparedRecorder> = await startRecorder(config, preset, env);
-  if (first.ok || config.obs?.portable !== true || unansweredRequest(first.error) === undefined) {
+  const first: Result<PreparedRecorder> = await startRecorder(config, preset, env, signal);
+  if (first.kind === "succeeded" || config.obs?.portable !== true || unansweredRequest(first.error) === undefined) {
     return first;
   }
-  const second: Result<PreparedRecorder> = await startRecorder(config, preset, env);
-  const unanswered: string | undefined = second.ok ? undefined : unansweredRequest(second.error);
+  const second: Result<PreparedRecorder> = await startRecorder(config, preset, env, signal);
+  const unanswered: string | undefined = second.kind === "succeeded" ? undefined : unansweredRequest(second.error);
   if (unanswered === undefined) {
     return second;
   }
@@ -107,43 +112,69 @@ export async function prepareRecorder(
   );
 }
 
-async function startRecorder(config: CappyConfig, preset: CapturePreset, env: NodeJS.ProcessEnv): Promise<Result<PreparedRecorder>> {
+function cancelledBeforeRecording(): Result<never> {
+  return err(cappyError("OPERATION_CANCELLED", "cancelled before the recording started", "capture"));
+}
+
+async function startRecorder(
+  config: CappyConfig,
+  preset: CapturePreset,
+  env: NodeJS.ProcessEnv,
+  signal: AbortSignal | undefined,
+): Promise<Result<PreparedRecorder>> {
+  // Read again after every step that waits: the signal aborts while Cappy waits.
+  const isCancelled = (): boolean => signal?.aborted === true;
   const obs: CappyConfig["obs"] = config.obs;
   if (obs === undefined) {
     return err(cappyError("OBS_NOT_CONFIGURED", "capture needs an obs section in cappy.config.json", "capture", { retryable: false }));
   }
+  if (isCancelled()) {
+    return cancelledBeforeRecording();
+  }
   let portable: PortableObs | undefined;
   if (obs.portable) {
-    const started: Result<PortableObs> = await startPortableObs(portableObsHost(env), { env });
-    if (!started.ok) {
+    const started: Result<PortableObs> = await startPortableObs(portableObsHost(env), { env, signal });
+    if (started.kind === "failed") {
       return started;
     }
     portable = started.value;
   }
-  const connected: Result<ObsRecorder> = await ObsRecorder.connect(obs, {
-    env,
-    timeoutMs: config.timeouts.obsMs,
-    ...(portable === undefined ? {} : { portable }),
-  });
-  if (!connected.ok) {
-    await portable?.stop();
-    return connected;
+  let connection: ObsRecorder | undefined;
+  let isReady: boolean = false;
+  try {
+    const connected: Result<ObsRecorder> = await ObsRecorder.connect(obs, {
+      env,
+      timeoutMs: config.timeouts.obsMs,
+      ...(portable === undefined ? {} : { portable }),
+    });
+    if (connected.kind === "failed") {
+      return isCancelled() ? cancelledBeforeRecording() : connected;
+    }
+    connection = connected.value;
+    const recorder: RecorderConfig = recorderOf(preset);
+    const prepared: Result<PreparedScene> = await connection.prepare(preset.scene ?? obs.scene, {
+      switchScene: obs.switchScene,
+      timeoutMs: config.timeouts.obsMs,
+      ...(recorder.kind === "obs" ? { recorder } : {}),
+    });
+    if (isCancelled()) {
+      return cancelledBeforeRecording();
+    }
+    if (prepared.kind === "failed") {
+      return prepared;
+    }
+    isReady = true;
+    return ok({
+      recorder: connection,
+      ...(prepared.value.scene === undefined ? {} : { scene: prepared.value.scene }),
+      secrets: portable === undefined ? [] : [portable.password],
+    });
+  } finally {
+    if (!isReady) {
+      await connection?.close();
+      await portable?.stop();
+    }
   }
-  const recorder: RecorderConfig = recorderOf(preset);
-  const prepared: Result<PreparedScene> = await connected.value.prepare(preset.scene ?? obs.scene, {
-    switchScene: obs.switchScene,
-    timeoutMs: config.timeouts.obsMs,
-    ...(recorder.kind === "obs" ? { recorder } : {}),
-  });
-  if (!prepared.ok) {
-    await connected.value.close();
-    return prepared;
-  }
-  return ok({
-    recorder: connected.value,
-    ...(prepared.value.scene === undefined ? {} : { scene: prepared.value.scene }),
-    secrets: portable === undefined ? [] : [portable.password],
-  });
 }
 
 /**
@@ -152,13 +183,13 @@ async function startRecorder(config: CappyConfig, preset: CapturePreset, env: No
  */
 export async function publishMaster(
   outputPath: string,
-  started: RecordingStarted,
+  started: Pick<RecordingStarted, "requestedAt">,
   obsVersion: string,
   workspace: ManagedWorkspace,
   directory: string,
 ): Promise<Result<Artifact>> {
   const verified: Result<VerifiedMaster> = await verifyMaster(outputPath, started.requestedAt);
-  if (!verified.ok) {
+  if (verified.kind === "failed") {
     return verified;
   }
   const published: Result<ManagedFile> = await workspace.publishFile(
@@ -169,7 +200,7 @@ export async function publishMaster(
       role: "master",
     },
   );
-  if (!published.ok) {
+  if (published.kind === "failed") {
     return published;
   }
   return ok({
@@ -183,6 +214,45 @@ export async function publishMaster(
   });
 }
 
+/** What a recording that will not be finished leaves in the workspace, and what a person should know about it. */
+export type PartialMaster = {
+  readonly master?: Artifact;
+  readonly warnings: readonly string[];
+};
+
+/**
+ * End a recording that was cancelled or failed. What the portable OBS had
+ * recorded becomes the directory's master, to look at. A file that has to
+ * stay where OBS wrote it is named in a warning. A recording in the user's own
+ * OBS is stopped and left alone.
+ */
+export async function endPartialRecording(
+  recorder: ObsRecorder,
+  workspace: ManagedWorkspace,
+  directory: string,
+  timeoutMs: number,
+): Promise<PartialMaster> {
+  const left: AbandonedRecording = await recorder.abort(timeoutMs);
+  const warnings: readonly string[] = recorder.takeWarnings();
+  switch (left.kind) {
+    case "nothing":
+      return { warnings };
+    case "unconfirmed": {
+      const where: string = left.path === undefined ? `in ${recorder.portableRecordings ?? "its recordings folder"}` : `at ${left.path}`;
+      return { warnings: [...warnings, `OBS did not confirm that the recording stopped, so what it recorded stays ${where}`] };
+    }
+    case "stopped": {
+      const started: Pick<RecordingStarted, "requestedAt"> = { requestedAt: left.requestedAt };
+      const published: Result<Artifact> = await publishMaster(left.path, started, recorder.obsVersion, workspace, directory);
+      return published.kind === "succeeded"
+        ? { master: published.value, warnings }
+        : { warnings: [...warnings, `the partial recording at ${left.path} was not kept: ${published.error.message}`] };
+    }
+    default:
+      return assertNever(left);
+  }
+}
+
 /** Stop OBS, then verify and publish the master. */
 export async function collectMaster(
   recorder: ObsRecorder,
@@ -192,7 +262,7 @@ export async function collectMaster(
   timeoutMs: number,
 ): Promise<Result<Artifact>> {
   const stopped: Result<string> = await recorder.stop(timeoutMs);
-  if (!stopped.ok) {
+  if (stopped.kind === "failed") {
     return stopped;
   }
   return publishMaster(stopped.value, started, recorder.obsVersion, workspace, directory);

@@ -44,7 +44,7 @@ describe("cappy run --no-capture", () => {
     const session = JSON.parse(
       await readFile(path.join(harness.project, ".cappy/sessions", data["sessionId"], "session.json"), "utf8"),
     ) as Record<string, any>;
-    expect(session).toMatchObject({ origin: "scenario", status: "completed", scenario: { id: "boss_intro" } });
+    expect(session).toMatchObject({ origin: { kind: "scenario", id: "boss_intro" }, state: { kind: "completed" } });
     const timeline = JSON.parse(await readFile(path.join(harness.project, ".cappy", data["timeline"]), "utf8")) as {
       type: string;
       t: number;
@@ -74,7 +74,7 @@ describe("cappy run --no-capture", () => {
     const session = JSON.parse(
       await readFile(path.join(harness.project, ".cappy/sessions", result["data"]["sessionId"], "session.json"), "utf8"),
     ) as Record<string, any>;
-    expect(session["status"]).toBe("failed");
+    expect(session["state"]["kind"]).toBe("failed");
   });
 });
 

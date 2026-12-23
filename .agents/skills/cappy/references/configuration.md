@@ -58,13 +58,13 @@ A preset names the OBS scene to expect and the derivatives FFmpeg makes from eac
 
 ## Finished-video check
 
-Every capture's master is checked before it counts as succeeded: it must not be black from start to end, must not stand still for longer than `maxMs` (5000), and must have sound. Without a `check` key, only black fails the capture; a frozen or silent master is a warning. With a `check` key, every check that is not `false` fails it.
+Every capture's master is checked before it counts as succeeded: it must not be black from start to end, must not stand still for longer than `maxMs` (5000), and must have sound. All three are on, also in a preset without a `check` key, and any of them fails the capture unless the preset sets it to `false`.
 
 ```json
 "trailer": { "check": { "black": true, "frozen": { "maxMs": 8000 }, "sound": false } }
 ```
 
-Set `"sound": false` for a game without sound. The manifest's `videoCheck` holds each verdict and the measured values (`blackMs`, `longestMs`, `peakDb`). A failed capture keeps its master for a person to watch. `record --capture` is not checked.
+Set `"sound": false` for a game without sound. The manifest's `videoCheck` holds each verdict and the measured values (`blackMs`, `longestMs`, `peakDb`). A failed capture keeps its master for a person to watch. The check needs FFmpeg before the game launches, and fails with `VIDEO_CHECK_FAILED` when it cannot run. Before Cappy 2.0, a preset without a `check` key failed only on black; `{ "black": true, "frozen": false, "sound": false }` keeps that. `record --capture` is not checked.
 
 ## OBS recorder options (Windows)
 
@@ -84,6 +84,7 @@ Set `"sound": false` for a game without sound. The manifest's `videoCheck` holds
 - `blackAfterMs` fails a capture whose live picture stays black that long. It defaults to 5000 with `window`; without `window`, nothing is sampled unless it is set.
 - `managed` has Cappy create the scene, a window capture fitted to the canvas, and the game's sound, and reuse them later. During the capture its scene is live and all other sound is muted; both are put back afterwards. `audio` is `game` (default) or `none`.
 - `"obs": { "portable": true }` records with Cappy's own OBS, installed once with `npx cappy obs install` (Windows x64). `url` and `passwordEnv` are then not used and the user's OBS is not touched. Use managed presets with it. `CAPPY_OBS_HOME` moves it from `.cappy-obs` in the home directory; set it for every command.
+- A failed or cancelled capture keeps what the portable OBS recorded as its master. If OBS never confirms that it stopped, a warning names the file.
 - Prefer `managed` with `portable` when the user has no OBS scene for the game yet. A 1.1.0 or older Cappy rejects these keys.
 
 ## Movie recorder (offline, frame-exact)
@@ -92,7 +93,8 @@ A preset with `"recorder": { "kind": "movie", ... }` does not use OBS. The game 
 
 ```json
 "background": {
-  "recorder": { "kind": "movie", "fps": 30, "launchArgs": ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"], "lossless": true }
+  "recorder": { "kind": "movie", "fps": 30, "launchArgs": ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"], "lossless": true },
+  "check": { "sound": false }
 }
 ```
 
@@ -107,7 +109,7 @@ A preset with `"recorder": { "kind": "movie", ... }` does not use OBS. The game 
 A preset with `"recorder": { "kind": "window", ... }` records one application's window and that application's sound in real time, without OBS. It needs Apple silicon and macOS 14 or later.
 
 ```json
-"window": { "recorder": { "kind": "window", "application": "PPSSPP" }, "check": {} }
+"window": { "recorder": { "kind": "window", "application": "PPSSPP" } }
 ```
 
 - `application` is the application's whole name or bundle identifier, in any case. `title` is text the window's title contains. `waitMs` (10000) is how long to wait for the window once the game is ready. `fps` defaults to 60 and `audio` to true.

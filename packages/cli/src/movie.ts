@@ -67,7 +67,7 @@ function launchFor(config: MovieRecorderConfig, hostDir: string): MovieLaunch {
 /** Check, before anything launches, that the game's arguments tell it where to write frames. */
 export function checkMovieLaunch(game: CappyConfig["game"], config: MovieRecorderConfig): Result<void> {
   const checked: Result<string[]> = gameArguments(game, launchFor(config, path.resolve("movie")));
-  return checked.ok ? ok(undefined) : checked;
+  return checked.kind === "succeeded" ? ok(undefined) : checked;
 }
 
 /** Create the capture's scratch directory and the launch that writes frames into it. */
@@ -77,7 +77,7 @@ export async function prepareMovieCapture(
   config: MovieRecorderConfig,
 ): Promise<Result<MovieCapture>> {
   const created: Result<string> = await workspace.ensureDirectory(`${directory}/${MOVIE_SCRATCH}`);
-  if (!created.ok) {
+  if (created.kind === "failed") {
     return created;
   }
   return ok({ config, hostDir: created.value, launch: launchFor(config, created.value) });
@@ -98,7 +98,7 @@ export async function discardScratch(workspace: ManagedWorkspace, relative: stri
     return;
   }
   const resolved: Result<ManagedTarget> = workspace.resolve(relative);
-  if (resolved.ok) {
+  if (resolved.kind === "succeeded") {
     await rm(resolved.value.hostPath, { recursive: true, force: true }).catch((): undefined => undefined);
   }
 }
@@ -263,7 +263,7 @@ export async function produceMovieMaster(
   const warnings: string[] = [];
 
   const size: Result<FrameSize> = await inspectFrames(range);
-  if (!size.ok) {
+  if (size.kind === "failed") {
     return size;
   }
   checks.push({
@@ -272,7 +272,7 @@ export async function produceMovieMaster(
     detail: `${range.count} frame(s) ${frames.start}-${frames.end - 1}, ${size.value.width}x${size.value.height}`,
   });
   const blank: Result<BlankFrames> = await checkFramesNotBlank(tools.ffmpeg.path, range, timeoutMs);
-  if (!blank.ok) {
+  if (blank.kind === "failed") {
     return blank;
   }
   checks.push({ name: "movie.not_blank", passed: true });
@@ -280,14 +280,14 @@ export async function produceMovieMaster(
     warnings.push(`movie frame ${index} (the ${index === frames.start ? "first" : "last"} of the master) is blank`);
   }
   const hashes: Result<string[]> = await hashFrames(tools.ffmpeg.path, range, path.join(capture.hostDir, ".frames.sha256"), timeoutMs);
-  if (!hashes.ok) {
+  if (hashes.kind === "failed") {
     return hashes;
   }
 
   let audio: MovieAudio | undefined;
   if (config.audio) {
     const found: Result<MovieAudio | undefined> = await findMovieAudio(tools.ffprobe.path, capture.hostDir, timeoutMs);
-    if (found.ok) {
+    if (found.kind === "succeeded") {
       audio = found.value;
     } else {
       warnings.push(`the master has no audio: ${found.error.message}`);
@@ -295,7 +295,7 @@ export async function produceMovieMaster(
   }
 
   const masterTarget: Result<ManagedTarget> = workspace.resolve(`${directory}/master.mp4`);
-  if (!masterTarget.ok) {
+  if (masterTarget.kind === "failed") {
     return masterTarget;
   }
   const temp: string = path.join(path.dirname(masterTarget.value.hostPath), `.master.${randomUUID()}.partial.mp4`);
@@ -305,12 +305,12 @@ export async function produceMovieMaster(
     temp,
     timeoutMs,
   );
-  if (!encoded.ok) {
+  if (encoded.kind === "failed") {
     return encoded;
   }
   const video: Result<EncodedVideo> = await probeEncodedVideo(tools.ffprobe.path, temp, timeoutMs);
-  const problems: string[] = video.ok ? verifyMaster(video.value, range, size.value, config.fps) : [video.error.message];
-  if (!video.ok || problems.length > 0) {
+  const problems: string[] = video.kind === "succeeded" ? verifyMaster(video.value, range, size.value, config.fps) : [video.error.message];
+  if (video.kind === "failed" || problems.length > 0) {
     await rm(temp, { force: true });
     return err(encodeFailure(`the encoded master does not match its frames: ${problems.join("; ")}`, { problems }));
   }
@@ -320,7 +320,7 @@ export async function produceMovieMaster(
     detail: `${video.value.frames} frames, h264 yuv420p bt709, ${config.fps}/1${audio === undefined ? "" : ", aac"}`,
   });
   const published: Result<ManagedFile> = await workspace.publishFile(temp, masterTarget.value.path, { move: true, role: "master" });
-  if (!published.ok) {
+  if (published.kind === "failed") {
     await rm(temp, { force: true });
     return published;
   }
@@ -350,7 +350,7 @@ export async function produceMovieMaster(
       tools,
       timeoutMs,
     );
-    if (!sequence.ok) {
+    if (sequence.kind === "failed") {
       return sequence;
     }
     artifacts.push({ ...sequence.value, durationMs, width: size.value.width, height: size.value.height });
@@ -384,22 +384,22 @@ async function produceLosslessSequence(
   timeoutMs: number,
 ): Promise<Result<Artifact>> {
   const target: Result<ManagedTarget> = workspace.resolve(`${directory}/sequence.mkv`);
-  if (!target.ok) {
+  if (target.kind === "failed") {
     return target;
   }
   const temp: string = path.join(path.dirname(target.value.hostPath), `.sequence.${randomUUID()}.partial.mkv`);
   const encoded: Result<void> = await encodeFrames(tools.ffmpeg.path, losslessArguments(range, fps, temp), temp, timeoutMs);
-  if (!encoded.ok) {
+  if (encoded.kind === "failed") {
     return encoded;
   }
   // Decode the sequence and hash it like the frames: lossless means identical pixels.
   const decoded: Result<string[]> = await hashFrames(tools.ffmpeg.path, { video: temp, count: range.count }, `${temp}.sha256`, timeoutMs);
-  if (!decoded.ok || decoded.value.some((hash: string, index: number): boolean => hash !== expected[index])) {
+  if (decoded.kind === "failed" || decoded.value.some((hash: string, index: number): boolean => hash !== expected[index])) {
     await rm(temp, { force: true });
-    return err(encodeFailure("the lossless sequence does not decode to the original frames", { decoded: decoded.ok }));
+    return err(encodeFailure("the lossless sequence does not decode to the original frames", { decoded: decoded.kind === "succeeded" }));
   }
   const published: Result<ManagedFile> = await workspace.publishFile(temp, target.value.path, { move: true, role: "sequence" });
-  if (!published.ok) {
+  if (published.kind === "failed") {
     await rm(temp, { force: true });
     return published;
   }

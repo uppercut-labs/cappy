@@ -29,7 +29,7 @@ function presetCheck(check: unknown) {
     adapter: { port: 0 },
     presets: { a: check === undefined ? {} : { check } },
   });
-  if (!parsed.ok) {
+  if (parsed.kind === "failed") {
     throw new Error(JSON.stringify(parsed.error.details));
   }
   return parsed.value.presets["a"]?.check;
@@ -51,7 +51,6 @@ describe("judging a measured master", () => {
       const judged: VideoJudgement = judgeVideo(good, check);
       expect(verdicts(judged)).toEqual(["passed", "passed", "passed"]);
       expect(judged.failure).toBeUndefined();
-      expect(judged.warnings).toEqual([]);
       expect(judged.checks.map((entry) => [entry.name, entry.passed])).toEqual([
         ["video.black", true],
         ["video.frozen", true],
@@ -61,20 +60,24 @@ describe("judging a measured master", () => {
     }
   });
 
-  it("without a check key fails only a black master; frozen and silent ones warn", () => {
-    const judged: VideoJudgement = judgeVideo({ ...good, longestStillMs: 7_200, loudest: { peakDb: -91, meanDb: -91 } }, undefined);
-    expect(verdicts(judged)).toEqual(["passed", "warning", "warning"]);
-    expect(judged.failure).toBeUndefined();
-    expect(judged.warnings).toEqual([
-      "the picture stood still for 7.2 s; the limit is 5 s",
-      "the finished video has no sound: its loudest sample is -91 dBFS",
-    ]);
-    expect(judged.report.frozen).toEqual({ verdict: "warning", longestMs: 7_200, maxMs: 5_000 });
-    expect(judged.checks.map((entry) => entry.name)).toEqual(["video.black"]);
+  it("judges a preset without a check key exactly as one with an empty check", () => {
+    const masters: readonly VideoMeasurement[] = [
+      good,
+      quiet,
+      { ...good, longestStillMs: 7_200, loudest: { peakDb: -91, meanDb: -91 } },
+      { ...good, isAllBlack: true, blackMs: 10_000, longestStillMs: 10_000 },
+    ];
+    for (const master of masters) {
+      expect(judgeVideo(master, undefined)).toEqual(judgeVideo(master, presetCheck({})));
+    }
+    expect(judgeVideo({ ...good, longestStillMs: 7_200 }, undefined)).toMatchObject({
+      report: { frozen: { verdict: "failed", longestMs: 7_200, maxMs: 5_000 } },
+      failure: { code: "VIDEO_FROZEN", message: "the picture stood still for 7.2 s; the limit is 5 s" },
+    });
   });
 
-  it("with a check key fails a frozen or silent master, naming the first problem and listing all", () => {
-    const judged: VideoJudgement = judgeVideo({ ...quiet, longestStillMs: 5_001 }, presetCheck({}));
+  it("fails a frozen or silent master, naming the first problem and listing all", () => {
+    const judged: VideoJudgement = judgeVideo({ ...quiet, longestStillMs: 5_001 }, undefined);
     expect(judged.failure?.code).toBe("VIDEO_FROZEN");
     expect(judged.failure?.details?.["failed"]).toEqual(["VIDEO_FROZEN", "VIDEO_SILENT"]);
     expect(judged.failure?.message).toContain("no audio stream");
@@ -95,7 +98,6 @@ describe("judging a measured master", () => {
     const judged: VideoJudgement = judgeVideo({ ...good, isAllBlack: true, blackMs: 10_000, longestStillMs: 10_000 }, presetCheck({}));
     expect(verdicts(judged)).toEqual(["failed", "skipped", "passed"]);
     expect(judged.failure?.details?.["failed"]).toEqual(["VIDEO_BLACK"]);
-    expect(judged.warnings).toEqual([]);
   });
 
   it("turns single checks off, and then judges a still black picture as frozen", () => {
@@ -139,7 +141,7 @@ function log(parts: {
 }
 
 function measured(result: Result<VideoMeasurement>): VideoMeasurement {
-  if (!result.ok) {
+  if (result.kind === "failed") {
     throw new Error(`${result.error.message}: ${JSON.stringify(result.error.details)}`);
   }
   return result.value;
@@ -261,7 +263,7 @@ describe("reading the check's FFmpeg log", () => {
     ["a missing sound track", log({ peaks: [-6] }), 2, "volumedetect"],
   ])("fails the check, never passes it, on %s", (_name, text, tracks, part) => {
     const result = parseVideoLog(text, tracks);
-    expect(result).toMatchObject({ ok: false, error: { code: "VIDEO_CHECK_FAILED", details: { part } } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "VIDEO_CHECK_FAILED", details: { part } } });
   });
 });
 
@@ -303,7 +305,7 @@ describe.runIf(ffmpeg !== undefined && ffprobe !== undefined)("checking generate
   const measure = async (file: string): Promise<VideoMeasurement> => measured(await measureVideo(tools, file, 60_000));
   const judge = async (file: string, check: unknown): Promise<VideoJudgement> => {
     const result = await checkVideo(presetCheck(check), tools, file, 60_000);
-    if (!result.ok || result.value === undefined) {
+    if (result.kind === "failed" || result.value === undefined) {
       throw new Error(JSON.stringify(result));
     }
     return result.value;
@@ -394,7 +396,7 @@ describe.runIf(ffmpeg !== undefined && ffprobe !== undefined)("checking generate
     const value = await measure(long);
     expect(Math.abs(value.longestStillMs - 8_000)).toBeLessThan(50);
     expect((await judge(long, {})).failure?.code).toBe("VIDEO_FROZEN");
-    expect(verdicts(await judge(long, undefined))).toEqual(["passed", "warning", "passed"]);
+    expect(await judge(long, undefined)).toEqual(await judge(long, {}));
     const short: string = await generate("short.mkv", [...(await still(4)), ...tone, ...encode]);
     expect(verdicts(await judge(short, {}))).toEqual(["passed", "passed", "passed"]);
   });
@@ -452,11 +454,11 @@ describe.runIf(ffmpeg !== undefined && ffprobe !== undefined)("checking generate
   it.each([
     ["a silent audio track", "silent.mp4", [...silence], 1],
     ["no audio stream", "mute.mp4", [], 0],
-  ])("treats %s as no sound: a warning without a check key, a failure with one", async (_name, file, audio, tracks) => {
+  ])("treats %s as no sound, with or without a check key", async (_name, file, audio, tracks) => {
     const made: string = await generate(file, [...moving(3), ...audio, ...encode]);
     const value = await measure(made);
     expect(value.audioTracks).toBe(tracks);
-    expect(verdicts(await judge(made, undefined))).toEqual(["passed", "passed", "warning"]);
+    expect(verdicts(await judge(made, undefined))).toEqual(["passed", "passed", "failed"]);
     expect((await judge(made, {})).failure?.code).toBe("VIDEO_SILENT");
     const off: VideoJudgement = await judge(made, { sound: false });
     expect(off.failure).toBeUndefined();
@@ -487,6 +489,6 @@ describe.runIf(ffmpeg !== undefined && ffprobe !== undefined)("checking generate
 
   it("fails, never passes, a file FFmpeg cannot read", async () => {
     const result = await measureVideo(tools, path.join(directory, "missing.mkv"), 60_000);
-    expect(result).toMatchObject({ ok: false, error: { code: "VIDEO_CHECK_FAILED" } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "VIDEO_CHECK_FAILED" } });
   });
 });

@@ -143,6 +143,13 @@ export class AdapterOperation {
 
   /** Begin a prepared scenario or replay and wait for the adapter to confirm. */
   async start(timeoutMs: number): Promise<Result<void>> {
+    if (this.currentState === "done") {
+      // It ended while it was ready: cancelled, or its game went away.
+      const outcome: Result<OperationOutcome> = await this.completion;
+      if (outcome.kind === "failed") {
+        return outcome;
+      }
+    }
     if (this.currentState !== "ready") {
       return err(protocolError("PROTOCOL_OUT_OF_STATE", `cannot start operation in state "${this.currentState}"`, { op: this.id }));
     }
@@ -276,7 +283,9 @@ export class AdapterOperation {
     if (waiter !== undefined) {
       clearTimeout(waiter.timer);
       this.waiter = undefined;
-      waiter.deferred.resolve(result.ok ? err(protocolError("PROTOCOL_OUT_OF_STATE", "operation ended early", { op: this.id })) : result);
+      waiter.deferred.resolve(
+        result.kind === "succeeded" ? err(protocolError("PROTOCOL_OUT_OF_STATE", "operation ended early", { op: this.id })) : result,
+      );
     }
     this.settled.resolve(result);
     this.connection.release(this);
@@ -293,6 +302,7 @@ export class AdapterConnection {
   private scenarioWaiters: ScenarioWaiter[] = [];
   private sequence: number = 0;
   private closedWith: CappyError | undefined;
+  private cancelledWith: CappyError | undefined;
   private readonly closed: Deferred<CappyError> = new Deferred<CappyError>();
   private readonly issues: CappyError[] = [];
   /** Operations that already settled; late messages for them cannot change the outcome. */
@@ -346,8 +356,9 @@ export class AdapterConnection {
 
   /** Request the adapter's scenario registry. */
   async listScenarios(timeoutMs: number): Promise<Result<readonly Scenario[]>> {
-    if (this.closedWith !== undefined) {
-      return err(this.closedWith);
+    const unusable: CappyError | undefined = this.cancelledWith ?? this.closedWith;
+    if (unusable !== undefined) {
+      return err(unusable);
     }
     const waiter: ScenarioWaiter = new Deferred<Result<readonly Scenario[]>>();
     this.scenarioWaiters.push(waiter);
@@ -393,6 +404,21 @@ export class AdapterConnection {
     }));
   }
 
+  /**
+   * Cancel everything asked of the adapter: the operation in any state, one
+   * that is still being prepared included, and every later request.
+   */
+  cancel(reason: string): void {
+    if (this.cancelledWith !== undefined) {
+      return;
+    }
+    this.cancelledWith = cappyError("OPERATION_CANCELLED", reason, OPERATION);
+    for (const waiter of this.scenarioWaiters.splice(0)) {
+      waiter.resolve(err(this.cancelledWith));
+    }
+    void this.active?.cancel(reason);
+  }
+
   close(): void {
     this.shutdown(protocolError("ADAPTER_DISCONNECTED", "connection closed by controller"));
     this.socket.close(1000, "closed by controller");
@@ -422,8 +448,9 @@ export class AdapterConnection {
     timeoutMs: number,
     request: (op: string) => ControllerMessage,
   ): Promise<Result<AdapterOperation>> {
-    if (this.closedWith !== undefined) {
-      return err(this.closedWith);
+    const unusable: CappyError | undefined = this.cancelledWith ?? this.closedWith;
+    if (unusable !== undefined) {
+      return err(unusable);
     }
     if (this.active !== undefined) {
       return err(protocolError("OPERATION_BUSY", "another adapter operation is already active", { op: this.active.id }));
@@ -433,7 +460,7 @@ export class AdapterConnection {
     const acknowledged: Promise<Result<void>> = operation.await(expect, timeoutMs);
     this.send(request(operation.id));
     const result: Result<void> = await acknowledged;
-    return result.ok ? ok(operation) : result;
+    return result.kind === "succeeded" ? ok(operation) : result;
   }
 
   private receive(text: string | undefined): void {
@@ -441,7 +468,7 @@ export class AdapterConnection {
       return this.violation(protocolError("PROTOCOL_INVALID_MESSAGE", "binary frames are not part of the protocol"));
     }
     const parsed: ParseResult<AdapterMessage> = parseAdapterMessage(text);
-    if (!parsed.ok) {
+    if (parsed.kind === "invalid") {
       const error: CappyError = protocolError("PROTOCOL_INVALID_MESSAGE", parsed.reason);
       // A scenario list that breaks its schema never arrives, so whoever asked for it hears why now, not at the timeout.
       if (claimsScenarios(text)) {

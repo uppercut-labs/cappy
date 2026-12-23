@@ -43,14 +43,19 @@ allow_release_builds=true
 
 Never turn the setting on in the project itself, and never ship that `override.cfg`. Every build, debug or release, also refuses an endpoint that is not on loopback.
 
+## Classes and types
+
+The addon declares the global classes `CappyAdapter` (the `Cappy` autoload) and `CappyOperation`. Godot learns them when it imports the project, so after installing or upgrading the addon, open the editor once or run `godot --headless --path <project-dir> --import`.
+
+The parameters and options of `register_scenario`, and an operation's `parameters` and `presentation`, are `Dictionary[String, Variant]`; `declare_capabilities` takes an `Array[String]`. `op.complete()` takes any `Dictionary`. A literal converts only when Godot knows the type of the object being called, as it does for `Cappy` and a `CappyOperation` variable. A plain `Dictionary` or `Array` variable, or any literal passed through `call()` or an untyped variable, is refused with `Invalid type in function`, and a refused scenario is not registered.
+
+Code written for the 1.x addon needs those values declared with their types. Its `preload` constants for `CappyOperation` still work, with a `shadowed_global_identifier` warning.
+
 ## Register a scenario
 
 A scenario is a named, parameterized moment Cappy can reproduce on demand.
 
 ```gdscript
-const CappyOperation := preload("res://addons/cappy/cappy_operation.gd")
-
-
 func _ready() -> void:
 	Cappy.register_scenario(
 		"boss_intro",
@@ -62,7 +67,7 @@ func _ready() -> void:
 	)
 
 
-func _validate_boss(parameters: Dictionary) -> String:
+func _validate_boss(parameters: Dictionary[String, Variant]) -> String:
 	return ""  # A non-empty string rejects the parameters.
 
 

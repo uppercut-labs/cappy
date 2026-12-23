@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeObsServer } from "@uppercut-labs/cappy-fixture-fake-obs";
 import { main } from "@uppercut-labs/cappy-internal-cli";
-import { writeFakeTool } from "./support.js";
+import { parseEnvelope, writeFakeTool } from "./support.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const simulatorBin = path.join(repoRoot, "fixtures/adapter-simulator/dist/bin.js");
@@ -63,7 +63,7 @@ async function cli(args: string[], env: NodeJS.ProcessEnv = process.env): Promis
 function json(stdout: string): Record<string, any> {
   const lines = stdout.trimEnd().split("\n");
   expect(lines).toHaveLength(1);
-  return JSON.parse(lines[0] ?? "") as Record<string, any>;
+  return parseEnvelope(lines[0] ?? "");
 }
 
 function checks(result: Record<string, any>): Record<string, string> {
@@ -75,20 +75,43 @@ describe("CLI shell", () => {
     const help = await cli(["--help"]);
     expect(help.code).toBe(0);
     expect(help.stdout).toContain("Usage: cappy <command>");
-    expect((await cli(["--version"])).stdout.trim()).toBe("1.3.1");
+    expect((await cli(["--version"])).stdout.trim()).toBe("2.0.0");
   });
 
   it("rejects unknown commands and flags with exit code 2", async () => {
     expect((await cli(["bogus"])).code).toBe(2);
     const flag = await cli(["doctor", "--nope", "--json"]);
     expect(flag.code).toBe(2);
-    expect(json(flag.stdout)).toMatchObject({ ok: false, error: { code: "USAGE_INVALID" } });
+    expect(json(flag.stdout)).toMatchObject({ kind: "failed", error: { code: "USAGE_INVALID" } });
     expect((await cli([])).code).toBe(2);
+  });
+
+  it("takes no property that every object has for a command, a preset, or a build", async () => {
+    for (const name of ["constructor", "toString", "__proto__"]) {
+      const command = await cli([name, "--json"]);
+      expect(command.code).toBe(2);
+      expect(json(command.stdout)).toMatchObject({ error: { code: "USAGE_INVALID", message: `unknown command "${name}"` } });
+    }
+    await writeConfig();
+    const build = await cli(["run", "boss_intro", "--no-capture", "--build", "constructor", "--json"]);
+    expect(json(build.stdout)).toMatchObject({ error: { code: "BUILD_NOT_FOUND" } });
+    const preset = await cli(["run", "boss_intro", "--no-capture", "--preset", "constructor", "--json"]);
+    expect(json(preset.stdout)).toMatchObject({ error: { code: "PRESET_NOT_FOUND" } });
+    expect([build.code, preset.code]).toEqual([2, 2]);
+  });
+
+  it("says how many configuration problems there are beyond the first 50", async () => {
+    await writeConfig({ presets: Object.fromEntries(Array.from({ length: 53 }, (_, index) => [`p${index}`, { nope: true }])) });
+    const { code, stderr } = await cli(["doctor"]);
+    expect(code).toBe(3);
+    expect(stderr.match(/^ {2}presets\.p\d+: /gm)).toHaveLength(50);
+    expect(stderr).toMatch(/^ {2}…\[3 more\]$/m);
+    expect(stderr).not.toContain("undefined");
   });
 
   it("accepts whole-token shorthands for global flags", async () => {
     expect((await cli(["-h"])).stdout).toContain("Usage: cappy <command>");
-    expect((await cli(["-v"])).stdout.trim()).toBe("1.3.1");
+    expect((await cli(["-v"])).stdout.trim()).toBe("2.0.0");
     await writeConfig();
     await writeFile(path.join(project, "alt.json"), await readFile(path.join(project, "cappy.config.json"), "utf8"));
     const long = json((await cli(["doctor", "--json", "--config", "alt.json"])).stdout);
@@ -115,7 +138,7 @@ describe("CLI shell", () => {
     expect(human.stderr).toContain('unknown option "-zz"');
     const machine = await cli(["doctor", "-zz", "-j"]);
     expect(machine.code).toBe(2);
-    expect(json(machine.stdout)).toMatchObject({ ok: false, error: { code: "USAGE_INVALID" } });
+    expect(json(machine.stdout)).toMatchObject({ kind: "failed", error: { code: "USAGE_INVALID" } });
   });
 
   it("fails with a configuration exit code when config is missing or invalid", async () => {
@@ -142,7 +165,7 @@ describe("cappy doctor", () => {
     expect(result.stderr).toBe("");
     expect(result.stdout).not.toContain("\u001b");
     const parsed = json(result.stdout);
-    expect(parsed).toMatchObject({ schemaVersion: 1, command: "doctor", ok: true });
+    expect(parsed).toMatchObject({ schemaVersion: 2, command: "doctor", kind: "succeeded" });
     expect(checks(parsed)).toEqual({
       config: "pass",
       "workspace.root": "pass",
@@ -332,11 +355,11 @@ describe("cappy binary", () => {
     await writeConfig();
     const run = spawnSync(process.execPath, [cliBin, "doctor", "--json", "-C", project], { encoding: "utf8" });
     expect(run.status).toBe(0);
-    expect(JSON.parse(run.stdout)).toMatchObject({ command: "doctor", ok: true });
+    expect(parseEnvelope(run.stdout)).toMatchObject({ command: "doctor", kind: "succeeded" });
 
     const bad = spawnSync(process.execPath, [cliBin, "scenarios", "--json", "-C", path.join(project, "nope")], { encoding: "utf8" });
     expect(bad.status).toBe(3);
-    expect(JSON.parse(bad.stdout)).toMatchObject({ ok: false, error: { code: "CONFIG_NOT_FOUND" } });
+    expect(parseEnvelope(bad.stdout)).toMatchObject({ kind: "failed", error: { code: "CONFIG_NOT_FOUND" } });
   });
 });
 

@@ -29,12 +29,21 @@ npx @uppercut-labs/cappy doctor -C /path/to/project
 Do not run `npx cappy` without installing this package first: the unscoped
 `cappy` name on npm belongs to an unrelated project.
 
+## Upgrading from 1.x
+
+Cappy 2.0 changes the result of `--json` commands and MCP tools (`kind` in place
+of `ok`), the session files, the finished-video check, which is now on by default,
+and the Godot addon's methods, which are typed. It still reads and replays every
+1.x session, and the config file and adapter protocol are the same.
+[Migrating to Cappy 2.0](https://docs.uppercut-labs.com/cappy/migrating-to-2/) has
+the old and the new form of each change.
+
 ## What the package contains
 
 - `dist/cappy.js`: the `cappy` command.
-- `addons/cappy/`: the Godot 4 adapter. Copy it into your game so the game has
-  `res://addons/cappy/`, then enable **Cappy** under Project Settings > Plugins.
-  Copy it again after upgrading, so the addon matches the CLI.
+- `addons/cappy/`: the Godot 4 adapter. Run `cappy addon install` in your game,
+  then enable **Cappy** under Project Settings > Plugins. Run it again after
+  upgrading, so the addon matches the CLI.
 - `.agents/skills/cappy/`: an agent skill that walks an agent through setup, the
   configuration file, capture, replay, and Cappy's error codes. Point your agent
   at `.agents/skills/cappy/SKILL.md` inside the installed package, or copy the
@@ -45,7 +54,7 @@ FFmpeg, and OBS before running capture commands.
 
 ## MCP
 
-Version 1.0.1 adds a local stdio server:
+Cappy has a local stdio server:
 
 ```sh
 cappy mcp -C /absolute/path/to/game

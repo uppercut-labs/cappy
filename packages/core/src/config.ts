@@ -218,8 +218,8 @@ export type DerivativeSpec = z.output<typeof derivativeSchema>;
 export const DEFAULT_FROZEN_MAX_MS: 5000 = 5_000;
 
 /**
- * The finished-video check of a preset (SPEC 30). Writing the key makes every
- * check that is not `false` fail the capture.
+ * The finished-video check of a preset (SPEC 30). Every check that is not
+ * `false` fails the capture.
  */
 const videoCheckRulesSchema = z.strictObject({
   black: z.boolean().default(true),
@@ -237,7 +237,7 @@ const presetFieldsSchema = z.strictObject({
   presentation: z.record(z.string(), z.unknown()).default({}),
   /** How the master is recorded; OBS when absent. */
   recorder: recorderSchema.optional(),
-  /** Absent: only a black master fails, and a frozen or silent one warns. */
+  /** Absent means the same as `{}`. No default is filled in here, because the manifest's preset fingerprint covers what was written. */
   check: videoCheckRulesSchema.optional(),
 });
 type PresetFields = z.output<typeof presetFieldsSchema>;
@@ -309,10 +309,10 @@ type ConfigFields = z.output<typeof configFieldsSchema>;
 
 /** The names a configuration uses must be defined, and none may be reserved. */
 function refineConfig(config: ConfigFields, ctx: z.RefinementCtx<ConfigFields>): void {
-  if (config.defaultPreset !== undefined && !(config.defaultPreset in config.presets)) {
+  if (config.defaultPreset !== undefined && !Object.hasOwn(config.presets, config.defaultPreset)) {
     ctx.addIssue({ code: "custom", path: ["defaultPreset"], message: `preset "${config.defaultPreset}" is not defined` });
   }
-  if (BASE_BUILD in config.builds) {
+  if (Object.hasOwn(config.builds, BASE_BUILD)) {
     ctx.addIssue({
       code: "custom",
       path: ["builds", BASE_BUILD],
@@ -365,7 +365,8 @@ export function selectBuild(config: CappyConfig, name: string | undefined): Resu
   if (name === undefined || name === BASE_BUILD) {
     return ok(config);
   }
-  const build: BuildOverride | undefined = config.builds[name];
+  // Only names the configuration gives: every object also has a "constructor".
+  const build: BuildOverride | undefined = Object.hasOwn(config.builds, name) ? config.builds[name] : undefined;
   if (build === undefined) {
     return err(
       cappyError("BUILD_NOT_FOUND", `build "${name}" is not defined in builds`, "config.build", {
@@ -517,7 +518,7 @@ export async function loadConfig(options: LoadConfigOptions): Promise<Result<Loa
   }
 
   const parsed: Result<CappyConfig> = parseConfig(raw, configPath);
-  if (!parsed.ok) {
+  if (parsed.kind === "failed") {
     return parsed;
   }
   return ok({ config: parsed.value, configPath, projectDir });

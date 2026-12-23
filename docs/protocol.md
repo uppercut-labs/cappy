@@ -23,7 +23,7 @@ The adapter's first message is `hello`:
   "type": "hello",
   "protocol": { "min": 1, "max": 1 },
   "token": "<CAPPY_SESSION_TOKEN>",
-  "adapter": { "name": "cappy-godot", "version": "1.3.1" },
+  "adapter": { "name": "cappy-godot", "version": "2.0.0" },
   "game": { "id": "cappy-godot-demo", "name": "Cappy Godot Demo" },
   "build": "optional build identity",
   "capabilities": ["scenarios", "freeform_recording", "replay"]
@@ -32,7 +32,7 @@ The adapter's first message is `hello`:
 
 Cappy replies with one of:
 
-- `{ "type": "welcome", "protocol": 1, "controller": { "name": "cappy", "version": "1.3.1" } }`: negotiation succeeded, at the highest shared version.
+- `{ "type": "welcome", "protocol": 1, "controller": { "name": "cappy", "version": "2.0.0" } }`: negotiation succeeded, at the highest shared version.
 - `{ "type": "reject", "code": "...", "message": "..." }`, followed by a close. Codes include `PROTOCOL_UNAUTHENTICATED` (wrong token), `PROTOCOL_VERSION_INCOMPATIBLE`, `PROTOCOL_INVALID_MESSAGE`, `CAPABILITY_MISSING`, `ADAPTER_UNEXPECTED` (the project's `adapter.expectedAdapter` names another adapter), and `OPERATION_BUSY` (another adapter is already connected).
 
 Unknown hello fields and unknown capability names are accepted, so newer adapters work with older controllers. A missing capability fails the handshake only when the project requires it.
@@ -52,7 +52,7 @@ At most one operation is active at a time. Cappy creates an operation ID (`op`),
 | Replay | `prepare_replay` {op, replay, presentation?} | `ready`, then after `start`: `started`, `event`*, `completed` or `failed` |
 
 - `stop` {op} asks a running freeform recording or replay to finish.
-- `cancel` {op} aborts the operation. The adapter should tear down and may stay silent.
+- `cancel` {op} aborts the operation in any state, also while the adapter is still preparing it. The adapter should tear down and may stay silent.
 - `failed` {op, code, message} reports adapter-side failure at any point, for example `SCENARIO_NOT_FOUND`, `INVALID_PARAMETERS`, or `REPLAY_UNSUPPORTED`. Use `UNSUPPORTED_OPERATION` for an unsupported kind of operation, `REPLAY_CORRUPT` for an unreadable replay handoff or a byte/hash mismatch, and `OPERATION_FAILED` when an operation cannot write its replay. Game-defined failures can keep their own codes.
 
 ### Events

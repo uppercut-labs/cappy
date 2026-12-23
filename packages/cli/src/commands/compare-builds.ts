@@ -1,7 +1,9 @@
 import {
   BASE_BUILD,
   type CappyConfig,
+  type CappyError,
   type CommandResult,
+  type ComparisonGates,
   type LoadedConfig,
   type Result,
   cappyError,
@@ -11,8 +13,9 @@ import {
   selectBuild,
 } from "@uppercut-labs/cappy-internal-core";
 import type { CommandContext, CommandFlags } from "../context.js";
+import { interruptible } from "../interrupts.js";
 import { loadProjectConfig, requestedBuild } from "../project.js";
-import { type CompareReport, type ParsedGates, compare, parseGates } from "./compare.js";
+import { type CompareReport, compare, parseGates } from "./compare.js";
 import { type ReplayReport, replay } from "./replay.js";
 import { type RunReport, run } from "./run.js";
 
@@ -46,6 +49,54 @@ function captureIdOf(report: StepReport): string | undefined {
   return "captureId" in report ? report.captureId : undefined;
 }
 
+/** Both builds were captured. */
+type BuildsCaptured = {
+  readonly kind: "captured";
+  readonly a: StepReport;
+  readonly b: StepReport;
+  readonly warnings: readonly string[];
+};
+/** A capture failed or was cancelled, and with it the command. */
+type BuildsRefused = { readonly kind: "refused"; readonly result: CommandResult<CompareBuildsReport> };
+type BuildCaptures = BuildsCaptured | BuildsRefused;
+
+/** Capture the source with one build after the other. A cancel between or during the two ends both. */
+async function captureBoth(context: CommandContext, source: string, builds: BuildNames): Promise<BuildCaptures> {
+  const { correlationId }: CommandContext = context;
+  const isReplay: boolean = SESSION_ID.test(source);
+  // Gates belong to the comparison, not to the captures.
+  const captureFlags: CommandFlags = Object.fromEntries(
+    Object.entries(context.flags).filter(([name]: [string, CommandFlags[string]]): boolean => !GATE_FLAGS.includes(name)),
+  );
+  const captureWith = async (build: string): Promise<CommandResult<StepReport>> => {
+    const step: CommandContext = {
+      ...context,
+      correlationId: newCorrelationId(),
+      positionals: [source],
+      flags: { ...captureFlags, build: build === BASE_BUILD ? undefined : build },
+    };
+    context.progress(`Capturing ${isReplay ? `a replay of ${source}` : `scenario ${source}`} with build ${build}.\n`);
+    return isReplay ? replay(step) : run(step);
+  };
+
+  const refuse = (error: CappyError, warnings: readonly string[], captures: Pick<CompareBuildsReport, "a" | "b">): BuildsRefused => ({
+    kind: "refused",
+    result: commandFailure(COMMAND, error, { correlationId, warnings, data: { builds, ...captures } }),
+  });
+  const a: CommandResult<StepReport> = await captureWith(builds.a);
+  if (a.kind === "failed") {
+    return refuse(a.error, a.warnings, a.data === undefined ? {} : { a: a.data });
+  }
+  const b: CommandResult<StepReport> = await captureWith(builds.b);
+  const warnings: readonly string[] = [...a.warnings, ...b.warnings];
+  if (b.kind === "failed") {
+    return refuse(b.error, warnings, { a: a.data, ...(b.data === undefined ? {} : { b: b.data }) });
+  }
+  return context.signal?.aborted === true
+    ? refuse(cappyError("OPERATION_CANCELLED", "cancelled before the comparison", COMMAND), warnings, { a: a.data, b: b.data })
+    : { kind: "captured", a: a.data, b: b.data, warnings };
+}
+
 /**
  * Capture one session (as replays) or scenario (as runs) with two named
  * builds, then compare the captures (SPEC 11.9). Each step is the standalone
@@ -67,62 +118,39 @@ export async function compareBuilds(context: CommandContext): Promise<CommandRes
   if (context.flags["no-capture"] === true) {
     return usage("compare-builds compares captures, so --no-capture does not apply", correlationId);
   }
-  const gates: ParsedGates = parseGates(context.flags);
-  if (!gates.ok) {
+  const gates: Result<ComparisonGates, string> = parseGates(context.flags);
+  if (gates.kind === "failed") {
     return usage(gates.error, correlationId);
   }
   const builds: BuildNames = { a: buildA, b: buildB };
 
   // Both builds must exist before anything launches.
   const loaded: Result<LoadedConfig> = await loadProjectConfig(context);
-  if (!loaded.ok) {
+  if (loaded.kind === "failed") {
     return commandFailure(COMMAND, loaded.error, { correlationId, data: { builds } });
   }
   for (const name of [buildA, buildB]) {
     const selected: Result<CappyConfig> = selectBuild(loaded.value.config, name);
-    if (!selected.ok) {
+    if (selected.kind === "failed") {
       return commandFailure(COMMAND, selected.error, { correlationId, data: { builds } });
     }
   }
 
-  const isReplay: boolean = SESSION_ID.test(source);
-  // Gates belong to the comparison, not to the captures.
-  const captureFlags: CommandFlags = Object.fromEntries(
-    Object.entries(context.flags).filter(([name]: [string, CommandFlags[string]]): boolean => !GATE_FLAGS.includes(name)),
+  const captured: BuildCaptures = await interruptible(
+    context,
+    (listening: CommandContext): Promise<BuildCaptures> => captureBoth(listening, source, builds),
+    { stopOnEnter: false },
   );
-  const captureWith = async (build: string): Promise<CommandResult<StepReport>> => {
-    const step: CommandContext = {
-      ...context,
-      correlationId: newCorrelationId(),
-      positionals: [source],
-      flags: { ...captureFlags, build: build === BASE_BUILD ? undefined : build },
-    };
-    context.progress(`Capturing ${isReplay ? `a replay of ${source}` : `scenario ${source}`} with build ${build}.\n`);
-    return isReplay ? replay(step) : run(step);
-  };
-
-  const a: CommandResult<StepReport> = await captureWith(buildA);
-  if (!a.ok) {
-    return commandFailure(COMMAND, a.error, {
-      correlationId,
-      warnings: a.warnings,
-      data: { builds, ...(a.data === undefined ? {} : { a: a.data }) },
-    });
+  if (captured.kind === "refused") {
+    return captured.result;
   }
-  const b: CommandResult<StepReport> = await captureWith(buildB);
-  if (!b.ok) {
-    return commandFailure(COMMAND, b.error, {
-      correlationId,
-      warnings: [...a.warnings, ...b.warnings],
-      data: { builds, a: a.data, ...(b.data === undefined ? {} : { b: b.data }) },
-    });
-  }
-  const idA: string | undefined = captureIdOf(a.data);
-  const idB: string | undefined = captureIdOf(b.data);
+  const { a, b }: BuildsCaptured = captured;
+  const idA: string | undefined = captureIdOf(a);
+  const idB: string | undefined = captureIdOf(b);
   if (idA === undefined || idB === undefined) {
     return commandFailure(COMMAND, cappyError("INTERNAL_ERROR", "a build capture produced no capture ID", COMMAND), {
       correlationId,
-      data: { builds, a: a.data, b: b.data },
+      data: { builds, a, b },
     });
   }
 
@@ -132,9 +160,9 @@ export async function compareBuilds(context: CommandContext): Promise<CommandRes
     positionals: [idA, idB],
     flags: Object.fromEntries(GATE_FLAGS.map((gate: string): [string, CommandFlags[string]] => [gate, context.flags[gate]])),
   });
-  const data: CompareBuildsReport = { builds, a: a.data, b: b.data, ...(compared.data === undefined ? {} : { comparison: compared.data }) };
-  const warnings: string[] = [...a.warnings, ...b.warnings, ...compared.warnings];
-  return compared.ok
+  const data: CompareBuildsReport = { builds, a, b, ...(compared.data === undefined ? {} : { comparison: compared.data }) };
+  const warnings: string[] = [...captured.warnings, ...compared.warnings];
+  return compared.kind === "succeeded"
     ? commandSuccess(COMMAND, data, { correlationId, warnings })
     : commandFailure(COMMAND, compared.error, { correlationId, warnings, data });
 }

@@ -173,7 +173,7 @@ describe("cappy compare", { timeout: 30_000 }, () => {
     const gated = await compare([first["captureId"], second["captureId"], "-ms", "0.99"]);
     expect(gated.code).toBe(1);
     expect(gated.result).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "COMPARISON_REGRESSED", details: { failedGates: ["minSsim"] } },
       data: { status: "regressed" },
     });
@@ -346,7 +346,7 @@ describe("cappy compare", { timeout: 30_000 }, () => {
     const second = await capture();
     const { code, result } = await compare([first["captureId"], second["captureId"]]);
     expect(code).toBe(1);
-    expect(result).toMatchObject({ ok: false, error: { code: "COMPARISON_FAILED" }, data: { status: "failed", artifacts: [] } });
+    expect(result).toMatchObject({ kind: "failed", error: { code: "COMPARISON_FAILED" }, data: { status: "failed", artifacts: [] } });
     const directory = path.join(root(), "comparisons", result["data"]["comparisonId"]);
     expect(await readdir(directory)).toEqual(["manifest.json"]);
     expect(await manifestAt(result["data"]["manifest"])).toMatchObject({
@@ -385,7 +385,7 @@ describe("cappy compare", { timeout: 30_000 }, () => {
     // A comparison written before gates existed (version 1) is still a cleanup item.
     const legacy = `cmp_${"3".repeat(8)}-0000-0000-0000-000000000000`;
     const ws = await (await import("@uppercut-labs/cappy-internal-workspace")).ManagedWorkspace.open({ projectDir: harness.project });
-    if (!ws.ok) throw new Error(ws.error.message);
+    if (ws.kind === "failed") throw new Error(ws.error.message);
     await ws.value.writeManaged(
       `comparisons/${legacy}/manifest.json`,
       JSON.stringify({ comparisonVersion: 1, status: "failed", createdAt: new Date().toISOString() }),
@@ -463,7 +463,9 @@ describe.runIf(process.env["CAPPY_REAL_TOOLS"] === "1")("real FFmpeg comparison"
   async function realCaptures(writers: ((outputPath: string) => void)[]): Promise<Record<string, any>[]> {
     await harness.obs.close();
     let next = 0;
-    await configure(harness, { writeMaster: (outputPath) => writers[next++]?.(outputPath) }, { tools: {} });
+    // These masters hold no sound.
+    const quiet = { presets: { quiet: { scene: "Capture", check: { sound: false } } }, defaultPreset: "quiet" };
+    await configure(harness, { writeMaster: (outputPath) => writers[next++]?.(outputPath) }, { tools: {}, ...quiet });
     return [await capture(["run", "boss_intro"], "1.0.0", 1), await capture(["run", "boss_intro"], "1.1.0", 1)];
   }
 
@@ -476,7 +478,11 @@ describe.runIf(process.env["CAPPY_REAL_TOOLS"] === "1")("real FFmpeg comparison"
     expect(code, JSON.stringify(result["error"])).toBe(0);
     expect(result["data"]["scores"]["ssim"]["mean"]).toBeGreaterThanOrEqual(0.999);
     const triptych = await probeMedia("ffprobe", path.join(root(), result["data"]["artifacts"][0]["path"]), { timeoutMs: 30_000 });
-    expect(triptych.ok && [triptych.value.width, triptych.value.height, triptych.value.videoCodec]).toEqual([960, 240, "h264"]);
+    expect(triptych.kind === "succeeded" && [triptych.value.width, triptych.value.height, triptych.value.videoCodec]).toEqual([
+      960,
+      240,
+      "h264",
+    ]);
   });
 
   it("scores a changed, differently sized master lower, with the worst frame in the changed span", async () => {
@@ -495,7 +501,11 @@ describe.runIf(process.env["CAPPY_REAL_TOOLS"] === "1")("real FFmpeg comparison"
     expect(worst).toMatchObject({ rank: 1, tMs: scores["ssim"]["minAtMs"], ssim: scores["ssim"]["min"] });
     for (const still of [worst.a, worst.b, worst.diff]) {
       const probed = await probeMedia("ffprobe", path.join(root(), still), { timeoutMs: 30_000 });
-      expect(probed.ok && [probed.value.width, probed.value.height, probed.value.videoCodec], still).toEqual([320, 240, "png"]);
+      expect(probed.kind === "succeeded" && [probed.value.width, probed.value.height, probed.value.videoCodec], still).toEqual([
+        320,
+        240,
+        "png",
+      ]);
     }
   });
 });

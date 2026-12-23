@@ -1,21 +1,24 @@
 import { randomUUID } from "node:crypto";
 import { type CappyError, type ErrorCategory, categoryOf } from "./errors.js";
 
+type Success<T> = { readonly kind: "succeeded"; readonly value: T };
+type Failure<E> = { readonly kind: "failed"; readonly error: E };
+
 /** A plain success/failure value for internal operations. */
-export type Result<T, E = CappyError> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: E };
+export type Result<T, E = CappyError> = Success<T> | Failure<E>;
 
 export function ok<T>(value: T): Result<T, never> {
-  return { ok: true, value };
+  return { kind: "succeeded", value };
 }
 
 export function err<E>(error: E): Result<never, E> {
-  return { ok: false, error };
+  return { kind: "failed", error };
 }
 
 /** Cappy controller version, reported by the CLI and recorded in manifests. */
-export const CAPPY_VERSION = "1.3.1" as const;
+export const CAPPY_VERSION = "2.0.0" as const;
 
-export const RESULT_SCHEMA_VERSION = 1 as const;
+export const RESULT_SCHEMA_VERSION = 2 as const;
 
 type CommandResultBase = {
   readonly schemaVersion: typeof RESULT_SCHEMA_VERSION;
@@ -24,15 +27,17 @@ type CommandResultBase = {
   readonly warnings: readonly string[];
 };
 
+type CommandSucceeded<T> = CommandResultBase & { readonly kind: "succeeded"; readonly data: T };
+
+type CommandFailed<T> = CommandResultBase & {
+  readonly kind: "failed";
+  readonly error: CappyError;
+  /** Partial results gathered before the failure, such as doctor checks. */
+  readonly data?: T;
+};
+
 /** The envelope every CLI command returns, rendered for humans or as JSON. */
-export type CommandResult<T> =
-  | (CommandResultBase & { readonly ok: true; readonly data: T })
-  | (CommandResultBase & {
-      readonly ok: false;
-      readonly error: CappyError;
-      /** Partial results gathered before the failure, such as doctor checks. */
-      readonly data?: T;
-    });
+export type CommandResult<T> = CommandSucceeded<T> | CommandFailed<T>;
 
 type CommandSuccessOptions = {
   readonly correlationId?: string;
@@ -50,7 +55,7 @@ export function commandSuccess<T>(command: string, data: T, options: CommandSucc
     schemaVersion: RESULT_SCHEMA_VERSION,
     command,
     correlationId: options.correlationId ?? newCorrelationId(),
-    ok: true,
+    kind: "succeeded",
     data,
     warnings: options.warnings ?? [],
   };
@@ -61,7 +66,7 @@ export function commandFailure<T = never>(command: string, error: CappyError, op
     schemaVersion: RESULT_SCHEMA_VERSION,
     command,
     correlationId: options.correlationId ?? newCorrelationId(),
-    ok: false,
+    kind: "failed",
     error,
     warnings: options.warnings ?? [],
     ...(options.data === undefined ? {} : { data: options.data }),
@@ -80,7 +85,7 @@ export const EXIT_CODES = {
 } as const satisfies Record<ErrorCategory | "success", number>;
 
 export function exitCodeFor(result: CommandResult<unknown>): number {
-  return result.ok ? EXIT_CODES.success : EXIT_CODES[categoryOf(result.error.code)];
+  return result.kind === "succeeded" ? EXIT_CODES.success : EXIT_CODES[categoryOf(result.error.code)];
 }
 
 // Matches CSI and OSC escape sequences.

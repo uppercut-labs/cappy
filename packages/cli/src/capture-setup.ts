@@ -50,7 +50,7 @@ export class JobState {
 
 export type CaptureTools = {
   readonly ffprobe: ToolInfo;
-  /** Absent only when nothing about the capture strictly needs it. */
+  /** Absent only when nothing about the capture needs it. */
   readonly ffmpeg?: ToolInfo;
 };
 
@@ -78,12 +78,6 @@ export type CaptureSetup = {
 /** A command's own check before the recorder is prepared, such as loading the session to replay. */
 export type CapturePrecheck = (config: CappyConfig, workspace: ManagedWorkspace, sessions: SessionStore) => Promise<Result<unknown>>;
 
-type LocatedTools = {
-  readonly tools: CaptureTools;
-  /** Why FFmpeg is missing, when the capture can go on without it. */
-  readonly missingFfmpeg?: string;
-};
-
 type ReadyRecorder = {
   readonly recorder: CaptureRecorder;
   readonly secrets: readonly string[];
@@ -95,19 +89,18 @@ async function locateCaptureTools(
   preset: CapturePreset,
   projectDir: string,
   env: NodeJS.ProcessEnv,
-): Promise<Result<LocatedTools>> {
-  // The movie recorder encodes the master itself, and a written `check` decodes it.
-  const needsFfmpeg: boolean =
-    preset.derivatives.length > 0 || recorderOf(preset).kind === "movie" || (preset.check !== undefined && isVideoCheckOn(preset.check));
+): Promise<Result<CaptureTools>> {
+  // The movie recorder encodes the master itself, and the finished-video check decodes it.
+  const needsFfmpeg: boolean = preset.derivatives.length > 0 || recorderOf(preset).kind === "movie" || isVideoCheckOn(preset.check);
   const ffprobe: Result<ToolInfo> = await locateTool("ffprobe", config.tools, { projectDir, env });
-  if (!ffprobe.ok) {
+  if (ffprobe.kind === "failed") {
     return ffprobe;
   }
   const ffmpeg: Result<ToolInfo> = await locateTool("ffmpeg", config.tools, { projectDir, env });
-  if (ffmpeg.ok) {
-    return ok({ tools: { ffprobe: ffprobe.value, ffmpeg: ffmpeg.value } });
+  if (ffmpeg.kind === "succeeded") {
+    return ok({ ffprobe: ffprobe.value, ffmpeg: ffmpeg.value });
   }
-  return needsFfmpeg ? ffmpeg : ok({ tools: { ffprobe: ffprobe.value }, missingFfmpeg: ffmpeg.error.message });
+  return needsFfmpeg ? ffmpeg : ok({ ffprobe: ffprobe.value });
 }
 
 /** Ready the preset's recorder: connect to OBS, or check that the window recorder can record here. */
@@ -115,8 +108,8 @@ async function readyRecorder(context: CommandContext, config: CappyConfig, prese
   const recorder: RecorderConfig = recorderOf(preset);
   switch (recorder.kind) {
     case "obs": {
-      const prepared: Result<PreparedRecorder> = await prepareRecorder(config, preset, context.env);
-      if (!prepared.ok) {
+      const prepared: Result<PreparedRecorder> = await prepareRecorder(config, preset, context.env, context.signal);
+      if (prepared.kind === "failed") {
         return prepared;
       }
       const { recorder: obs, scene, secrets }: PreparedRecorder = prepared.value;
@@ -126,7 +119,9 @@ async function readyRecorder(context: CommandContext, config: CappyConfig, prese
       return ok({ recorder: { kind: "movie", config: recorder }, secrets: [] });
     case "window": {
       const helper: Result<HelperCommand> = await prepareWindowHelper(context.windowHelper);
-      return helper.ok ? ok({ recorder: { kind: "window", config: recorder, helper: helper.value }, secrets: [] }) : helper;
+      return helper.kind === "succeeded"
+        ? ok({ recorder: { kind: "window", config: recorder, helper: helper.value }, secrets: [] })
+        : helper;
     }
     default:
       return assertNever(recorder);
@@ -137,7 +132,7 @@ async function readyRecorder(context: CommandContext, config: CappyConfig, prese
  * Everything a capture needs that can fail before the game launches:
  * configuration, preset and derivative options, media tools, workspace,
  * crash reconciliation, and the recorder (OBS, or the movie recorder's
- * launch arguments).
+ * launch arguments). A failed or cancelled preflight leaves nothing running.
  */
 export async function preflightCapture(
   context: CommandContext,
@@ -146,12 +141,12 @@ export async function preflightCapture(
   before?: CapturePrecheck,
 ): Promise<Result<CaptureSetup>> {
   const loaded: Result<LoadedConfig> = await loadCommandConfig(context);
-  if (!loaded.ok) {
+  if (loaded.kind === "failed") {
     return loaded;
   }
   const { config, projectDir }: LoadedConfig = loaded.value;
   const selected: Result<SelectedPreset> = selectPreset(config, textFlag(context, "preset"));
-  if (!selected.ok) {
+  if (selected.kind === "failed") {
     return selected;
   }
   const { name: presetName, preset }: SelectedPreset = selected.value;
@@ -160,21 +155,21 @@ export async function preflightCapture(
   job.to("preflighting");
   if (recorderConfig.kind === "movie") {
     const launch: Result<void> = checkMovieLaunch(config.game, recorderConfig);
-    if (!launch.ok) {
+    if (launch.kind === "failed") {
       return launch;
     }
   }
   const derivativeOptions: Result<true> = validateDerivatives(preset.derivatives);
-  if (!derivativeOptions.ok) {
+  if (derivativeOptions.kind === "failed") {
     return derivativeOptions;
   }
-  const located: Result<LocatedTools> = await locateCaptureTools(config, preset, projectDir, context.env);
-  if (!located.ok) {
+  const located: Result<CaptureTools> = await locateCaptureTools(config, preset, projectDir, context.env);
+  if (located.kind === "failed") {
     return located;
   }
-  const { tools, missingFfmpeg }: LocatedTools = located.value;
+  const tools: CaptureTools = located.value;
   const opened: Result<ManagedWorkspace> = await ManagedWorkspace.open({ projectDir, config });
-  if (!opened.ok) {
+  if (opened.kind === "failed") {
     return opened;
   }
   const workspace: ManagedWorkspace = opened.value;
@@ -183,9 +178,6 @@ export async function preflightCapture(
   log.record("command.started", { command, preset: presetName });
 
   const warnings: string[] = [];
-  if (missingFfmpeg !== undefined && isVideoCheckOn(preset.check)) {
-    warnings.push(`the finished video will not be checked: ${missingFfmpeg}`);
-  }
   const reconciled: readonly string[] = await reconcileOrphanedSessions(sessions, workspace, await liveCorrelationIds(workspace));
   if (reconciled.length > 0) {
     warnings.push(reconciledWarning(reconciled));
@@ -193,17 +185,22 @@ export async function preflightCapture(
   }
   if (before !== undefined) {
     const checked: Result<unknown> = await before(config, workspace, sessions);
-    if (!checked.ok) {
+    if (checked.kind === "failed") {
       return checked;
     }
   }
 
-  const ready: Result<ReadyRecorder> = await readyRecorder(context, config, preset);
-  if (!ready.ok) {
+  // The recorder comes last: nothing after it can fail and leave a portable OBS running.
+  const release: () => Promise<void> = await acquireRunLock(workspace, context.correlationId);
+  const ready: Result<ReadyRecorder> = await readyRecorder(context, config, preset).catch(async (cause: unknown): Promise<never> => {
+    await release();
+    throw cause;
+  });
+  if (ready.kind === "failed") {
+    await release();
     return ready;
   }
   const { recorder }: ReadyRecorder = ready.value;
-  const release: () => Promise<void> = await acquireRunLock(workspace, context.correlationId);
   log.record("preflight.passed", {
     recorder: recorder.kind,
     ...(recorder.kind === "obs" ? { obs: recorder.obs.obsVersion } : { fps: recorder.config.fps }),

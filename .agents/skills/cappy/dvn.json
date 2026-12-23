@@ -1,31 +1,31 @@
 {
   "schemaVersion": 1,
   "skillName": "cappy",
-  "skillBlobSha": "ae042b506c68180c573326f2ac5132da9a4dcb2d",
+  "skillBlobSha": "c57900147f7cb55cb02272c333cc24cdf0044dd6",
   "auditComplete": true,
   "resources": [
     {
       "key": "reference-0",
       "path": "references/configuration.md",
-      "gitBlobSha": "0c09164cf881b490b3ff70c59f2376ac37b61926",
+      "gitBlobSha": "44f49694234d8574069b9b772b9bbb832e7c2f97",
       "required": "optional"
     },
     {
       "key": "reference-1",
       "path": "references/godot-adapter.md",
-      "gitBlobSha": "35e1186fe9fb26fbf9ba454061c1ed3d1f9d2ea9",
+      "gitBlobSha": "f8a870820cebd93fb11cdf8deeb5714fcad78d46",
       "required": "optional"
     },
     {
       "key": "reference-2",
       "path": "references/node-adapter.md",
-      "gitBlobSha": "6f4d46c3dac1fe4c733235b24fedd1c6e2c2b9b8",
+      "gitBlobSha": "20c2215be95bdea1762d3b9d01fc8c840108405c",
       "required": "optional"
     },
     {
       "key": "reference-3",
       "path": "references/troubleshooting.md",
-      "gitBlobSha": "e49ef7d95057e3d7bc9c46d45676a451cc4d2160",
+      "gitBlobSha": "ace58fcda3d3153c570a6e4c798357c90503ccd3",
       "required": "optional"
     }
   ],

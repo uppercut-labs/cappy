@@ -13,7 +13,7 @@ import {
 describe("command result envelope", () => {
   it("wraps successful data with a correlation ID and exit code 0", () => {
     const result = commandSuccess("doctor", { checks: [] }, { warnings: ["obs not configured"] });
-    expect(result).toMatchObject({ schemaVersion: 1, command: "doctor", ok: true, warnings: ["obs not configured"] });
+    expect(result).toMatchObject({ schemaVersion: 2, command: "doctor", kind: "succeeded", warnings: ["obs not configured"] });
     expect(result.correlationId).toMatch(/^op_[0-9a-f-]{36}$/);
     expect(exitCodeFor(result)).toBe(0);
   });
@@ -43,7 +43,7 @@ describe("command result envelope", () => {
     // JSON.stringify would escape a surviving ESC as the text \u001b.
     expect(json).not.toContain("\\u001b");
     expect(JSON.parse(json)).toMatchObject({
-      ok: false,
+      kind: "failed",
       command: "doctor",
       correlationId: "op_fixed",
       error: { code: "CONFIG_INVALID", message: "red failure", operation: "config.load", details: { hint: "link" } },

@@ -50,7 +50,7 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
     const { code, result } = await runCli(harness, ["scenarios"]);
     expect(code).toBe(0);
     expect(result["data"]["adapter"]).toMatchObject({
-      adapter: { name: "cappy-godot", version: "1.3.1" },
+      adapter: { name: "cappy-godot", version: "2.0.0" },
       game: { id: "cappy-godot-demo", name: "Cappy Godot Demo" },
       build: "0.1.0",
       capabilities: ["alternate_cameras", "deterministic_replay", "freeform_recording", "replay", "scenarios", "time_scale"],
@@ -81,7 +81,7 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
     const discovery: Awaited<ReturnType<typeof runCli>> = await runCli(harness, ["scenarios"]);
     expect(discovery.code).toBe(0);
     expect(discovery.result).toMatchObject({
-      ok: true,
+      kind: "succeeded",
       data: { adapter: { adapter: { name: "cappy-godot", version: "0.1.0" } }, scenarios: [expect.objectContaining({ id: "orb_launch" })] },
       warnings: [expect.stringContaining("0.1.0 is older than Cappy " + CAPPY_VERSION)],
     });
@@ -105,7 +105,7 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
   it("applies the game's parameter validation hook", async () => {
     const { result } = await runCli(harness, ["run", "orb_launch", "--param", "power=5", "--param", "gravity=3"]);
     expect(result).toMatchObject({
-      ok: false,
+      kind: "failed",
       error: { code: "ADAPTER_OPERATION_FAILED", details: { adapterCode: "INVALID_PARAMETERS" } },
     });
   });
@@ -114,7 +114,7 @@ describe.runIf(godot !== undefined)("Godot adapter and demo", { timeout: 120_000
     const recorded = await runCli(harness, ["record", "--duration", "1.5"]);
     expect(recorded.code).toBe(0);
     const session = recorded.result["data"]["session"];
-    expect(session).toMatchObject({ status: "completed", replay: { format: "cappy-godot-demo-runner-v1" } });
+    expect(session).toMatchObject({ state: { kind: "completed", replay: { format: "cappy-godot-demo-runner-v1" } } });
     const stored = JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", session.id, "timeline.json"), "utf8")) as {
       type: string;
       t: number;
@@ -248,7 +248,7 @@ describe.runIf(godot !== undefined && process.env["CAPPY_GODOT_MOVIE"] === "1")(
       filter: (source: string): boolean => !source.split(path.sep).includes(".godot"),
     });
     const install: Awaited<ReturnType<typeof runCli>> = await runCli(holder, ["addon", "install", "demo"]);
-    expect(install.result).toMatchObject({ ok: true, data: { version: CAPPY_VERSION, lock: "addons/cappy.lock.json" } });
+    expect(install.result).toMatchObject({ kind: "succeeded", data: { version: CAPPY_VERSION, lock: "addons/cappy.lock.json" } });
   });
 
   afterAll(async () => {
@@ -268,6 +268,8 @@ describe.runIf(godot !== undefined && process.env["CAPPY_GODOT_MOVIE"] === "1")(
         presets: {
           movie: {
             recorder: { kind: "movie", fps: 30, lossless: true, launchArgs: ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"] },
+            // The demo makes no sound.
+            check: { sound: false },
             derivatives: [{ kind: "still", role: "settled", options: { at: { event: "SETTLED" } } }],
           },
         },
@@ -309,31 +311,25 @@ describe.runIf(godot !== undefined && process.env["CAPPY_GODOT_MOVIE"] === "1")(
     for (const event of events) {
       expect(Math.abs(event.t - (event.frame ?? 0) * (1000 / 30))).toBeLessThan(1000 / 30);
     }
-    // The demo makes no sound, so its movie has a silent track: a warning without a check key.
-    expect(a["result"]["warnings"]).toEqual(["the finished video has no sound: its loudest sample is -91 dBFS"]);
+    expect(a["result"]["warnings"]).toEqual([]);
     expect(a["videoCheck"]).toMatchObject({
       black: { verdict: "passed", blackMs: 0 },
-      frozen: { verdict: "passed" },
-      sound: { verdict: "warning", tracks: 1 },
+      frozen: { verdict: "passed", maxMs: 5_000 },
+      sound: { verdict: "off", tracks: 1 },
     });
   });
 
-  it("passes the finished-video check on the demo's movie once sound is off", async () => {
+  it("fails the demo's movie, which has a silent track, when the preset has no check key", async () => {
     const configPath: string = path.join(harness.project, "cappy.config.json");
     const config: Record<string, any> = JSON.parse(await readFile(configPath, "utf8")) as Record<string, any>;
-    config["presets"]["movie"]["check"] = { sound: false };
+    delete config["presets"]["movie"]["check"];
     await writeFile(configPath, JSON.stringify(config));
     const { code, result } = await runCli(harness, ["run", "orb_launch", "-pa", "power=4", "-p", "movie"]);
-    expect(code, JSON.stringify(result["error"])).toBe(0);
-    const manifest = JSON.parse(await readFile(path.join(harness.project, ".cappy", result["data"]["manifest"]), "utf8")) as Record<
-      string,
-      any
-    >;
-    expect(manifest["videoCheck"]).toMatchObject({
-      black: { verdict: "passed" },
-      frozen: { verdict: "passed", maxMs: 5_000 },
-      sound: { verdict: "off" },
+    expect(code).toBe(1);
+    expect(result["error"]).toMatchObject({
+      code: "VIDEO_SILENT",
+      message: "the finished video has no sound: its loudest sample is -91 dBFS",
+      details: { failed: ["VIDEO_SILENT"] },
     });
-    expect(manifest["result"]["warnings"]).toEqual([]);
   });
 });

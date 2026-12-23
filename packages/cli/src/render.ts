@@ -1,5 +1,13 @@
 import type { ComparisonScores } from "@uppercut-labs/cappy-internal-media";
-import type { Artifact, CappyError, CommandResult, GateName, TimelineDiffEntry } from "@uppercut-labs/cappy-internal-core";
+import {
+  type Artifact,
+  type CappyError,
+  type CommandResult,
+  type GateName,
+  type Session,
+  type TimelineDiffEntry,
+  isRecord,
+} from "@uppercut-labs/cappy-internal-core";
 import type { BatchReport } from "./commands/batch.js";
 import type { CleanReport } from "./commands/clean.js";
 import type { CompareBuildsReport } from "./commands/compare-builds.js";
@@ -13,10 +21,9 @@ import type { ScenariosReport } from "./commands/scenarios.js";
 
 /** Plain-text renderers for human mode. No ANSI styling is ever emitted. */
 
-/** A field of an entry in an error's details. Long lists end with a text entry, which has no fields. */
-function detailField(entry: unknown, name: string): string {
-  const fields: Readonly<Record<string, unknown>> = typeof entry === "object" && entry !== null ? { ...entry } : {};
-  return String(fields[name]);
+/** One configuration problem. A long list ends with a text entry that says how many more there are. */
+function issueLine(entry: unknown): string {
+  return isRecord(entry) ? `${String(entry["path"])}: ${String(entry["message"])}` : String(entry);
 }
 
 export function renderError(error: CappyError): string {
@@ -24,7 +31,7 @@ export function renderError(error: CappyError): string {
   for (const [key, value] of Object.entries(error.details ?? {})) {
     if (key === "issues" && Array.isArray(value)) {
       for (const issue of value) {
-        lines.push(`  ${detailField(issue, "path")}: ${detailField(issue, "message")}`);
+        lines.push(`  ${issueLine(issue)}`);
       }
     } else if (value !== undefined && value !== "") {
       lines.push(`  ${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
@@ -46,7 +53,7 @@ export function renderDoctor(result: CommandResult<DoctorReport>): string {
   for (const entry of report.checks) {
     lines.push(`  ${entry.status.toUpperCase().padEnd(4)}  ${entry.id.padEnd(width)}  ${entry.summary}`);
   }
-  if (result.ok) {
+  if (result.kind === "succeeded") {
     const warnings: number = report.checks.filter((entry: DoctorCheck): boolean => entry.status === "warn").length;
     lines.push(warnings === 0 ? "All checks passed." : `All checks passed with ${warnings} warning(s).`);
   }
@@ -88,12 +95,13 @@ export function renderRecord(result: CommandResult<RecordReport>): string {
     return "";
   }
   const { session }: RecordReport = report;
-  const lines: string[] = [`Session ${session.id}: ${session.status}, ${report.events} event(s)`];
+  const { state }: Session = session;
+  const lines: string[] = [`Session ${session.id}: ${state.kind}, ${report.events} event(s)`];
   if (report.master !== undefined) {
     lines.push(`Master: ${report.master.path} (${report.master.bytes} bytes, sha256 ${report.master.sha256})`);
   }
-  if (session.replay !== undefined) {
-    lines.push(`Replay payload: ${session.replay.path} (${session.replay.bytes} bytes, sha256 ${session.replay.sha256})`);
+  if (state.kind === "completed" && state.replay !== undefined) {
+    lines.push(`Replay payload: ${state.replay.path} (${state.replay.bytes} bytes, sha256 ${state.replay.sha256})`);
     lines.push(`Replay it with: cappy replay ${session.id} --no-capture`);
   }
   return `${lines.join("\n")}\n`;

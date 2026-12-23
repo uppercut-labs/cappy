@@ -364,7 +364,7 @@ npm provenance. The trusted publisher must name `publish.yml` with no environmen
 
 ## ADR-034 - Every master is checked for black, stillness, and sound
 
-**Status:** Accepted (2026-12-22, 1.2.0).
+**Status:** Accepted (2026-12-22, 1.2.0). Amended by ADR-041.
 
 **Decision:** Cappy decodes each capture's master once and checks that it is not black throughout, does not stand still, and has sound. A preset without a `check` key fails only on black and warns on the other two; a preset with one fails on every check it leaves on. The manifest records the measured values with the verdicts.
 
@@ -401,3 +401,53 @@ npm provenance. The trusted publisher must name `publish.yml` with no environmen
 **Rationale:** An emulator or game capture on a Mac needed OBS running, a scene made by hand, and two permissions, only to record one window. Committing the program lets a release be packed, and CI check a package, without a Mac; the embedded hash keeps an old program from shipping with new sources. A ScreenCaptureKit stream of a single window drops to about one frame a second when other windows cover it, as they often do for a game started from a terminal or over ssh; the display stream kept 60 in the same test. Writing the file with AVAssetWriter instead of ScreenCaptureKit's own recording output gives a constant frame rate and the exact time of the first frame, which the timeline needs. The `mac-window-tools` package in the public game-kit finds windows and takes stills, but its documentation leaves video recording out and it is not published as something a Swift build can depend on by version, so only its matching rules (ordinary windows, the largest first, the oldest on a tie) are followed here.
 
 **Consequences:** Changing the Swift sources needs a Mac to rebuild the program, and `npm test` fails until that is done. The package grows by about 250 kB on every platform. The picture includes the window's title bar. macOS attributes sound by the application that started a program, so programs started from one terminal session are recorded together. Intel Macs, other platforms, and `record --capture` stay on OBS.
+
+## ADR-038 - The Godot addon has typed methods and two global classes
+
+**Status:** Accepted (2026-12-22, 2.0.0). Breaking for game code.
+
+**Decision:** The adapter script declares `class_name CappyAdapter` and the operation script `class_name CappyOperation`. Scenario parameter specs, registration options, and an operation's `parameters` and `presentation` are `Dictionary[String, Variant]`, and declared capabilities are `Array[String]`. A result stays a plain `Dictionary`. The addon's own scripts and the demo keep using `preload`.
+
+**Rationale:** The names follow the file names. The autoload is `Cappy`, and Godot refuses a class with an autoload's name. The `Cappy` prefix keeps them apart from a game's classes, and games already gave these names to their preload constants. Parameter specs stay `Variant` values so a bad spec still reaches the addon's check and is reported by scenario and parameter name. A typed result would be refused by Godot before `complete` runs, and Cappy would wait on an operation that never ends, while a refused registration shows at once. Global class names resolve only after Godot has imported the project, which the addon cannot assume of its own scripts.
+
+**Consequences:** Game code passes typed dictionaries and arrays where it built plain ones, or passed literals through `call()` or an untyped variable. A project that treats `shadowed_global_identifier` as an error removes its preload constants. A game that names the classes without preloading them needs an import after the addon is installed.
+
+## ADR-039 - Results name their variant with `kind`
+
+**Status:** Accepted (2026-12-22, 2.0.0). Breaking for readers of results.
+
+**Decision:** The envelope of every `--json` command and MCP tool says `kind: "succeeded"` or `kind: "failed"` where it said `ok`, and its `schemaVersion` is 2. No `ok` key is kept beside it. A cancelled command stays a failure with the code `OPERATION_CANCELLED` and exit code 130. The record of an MCP inventory item says `kind: "none"`, `"unreadable"` or `"read"` where it said `state`. Cappy's internal results use `kind` as well. The adapter protocol, the config schema and the manifests keep their formats.
+
+**Rationale:** The manifests already say `succeeded` and `failed`, so a result now uses the same two words, and every union Cappy owns has the same discriminator. The schema version lets a script tell the two shapes apart. Keeping `ok` as well would leave two answers to one question in a format that is meant to have one.
+
+**Consequences:** `!result.ok` is true for every 2.0 result, so a script that is not updated treats a success as a failure. Exit codes and error codes did not change, and a script that reads only those needs no edit. `docs/migrating-to-2.md` shows both forms.
+
+## ADR-040 - A session's origin and state are named variants
+
+**Status:** Accepted (2026-12-22, 2.0.0). Breaking for readers of `session.json` and of `data.session` in the result of `cappy record`.
+
+**Decision:** `session.json` is schema version 2. `origin` is `{ kind: "scenario", id, parameters }` or `{ kind: "freeform" }`. `state` is `active`, `completed`, `failed` or `cancelled` by `kind`; the end time is inside the three finished states, and the stored replay inside `completed`. Cappy reads version 1 files, converts them in memory, and writes only version 2. Reading never rewrites a file. A file with a higher version is refused with `SESSION_INVALID` and a message that says a newer Cappy wrote it. The error details, the text output, `run --no-capture` and the MCP inventory keep `status` and `origin` as strings.
+
+**Rationale:** Version 1 kept the scenario, the end time and the replay beside the fields that decide whether they apply, so a session could contradict itself, and Cappy had to check for that whenever it read one. Now the types and the schema can't hold those combinations. Recorded sessions are a developer's own material and often can't be made again, so all of them must still replay. Converting on read leaves the originals, and the hashes the ownership registry holds for them, untouched.
+
+**Consequences:** Cappy 1.x refuses a version 2 session with `SESSION_INVALID`. A project can go back to 1.x and still replay what 1.x recorded, but not what 2.0 recorded. The version 1 schema stays in the source, in a file of its own. Workspaces recorded by the released packages are test fixtures.
+
+## ADR-041 - The finished-video check is on by default
+
+**Status:** Accepted (2026-12-22, 2.0.0). Breaking for captures of silent or still games. Amends ADR-034.
+
+**Decision:** A preset without a `check` key behaves exactly as one with `"check": {}`: a black, a frozen, or a silent master fails the capture. So such a capture needs FFmpeg before the game launches, and a check that cannot run fails it with `VIDEO_CHECK_FAILED`. The default lives in the check's rules and in the preflight, not in the config schema. Cappy no longer writes the verdict `warning`.
+
+**Rationale:** 1.2.0 warned about still and silent masters because failing them would have broken working captures in a minor release. A warning in a result that says `succeeded` is easy to miss, and a capture without the game's sound has usually gone wrong. One rule for both forms of a preset is also easier to explain than two kinds of "on". A default in the schema would change the parsed preset, and with it the preset fingerprint of every manifest.
+
+**Consequences:** A preset for a silent game says `"check": { "sound": false }`. A preset that wants the 1.x result says `"check": { "black": true, "frozen": false, "sound": false }`. The manifest schema keeps reading `warning`, because 1.x manifests hold it.
+
+## ADR-042 - A command can be cancelled from its start, and leaves nothing running
+
+**Status:** Accepted (2026-12-22, 2.0.0).
+
+**Decision:** Every command that can start OBS or a game listens for Ctrl+C and SIGTERM before it does. One abort signal per command carries the interrupt, and an MCP client's cancel, to every step: the start of the portable OBS, the game launch, everything asked of the adapter, and the recorders. A partial recording in the portable OBS is kept as the capture's master. A failure that the game could have caused waits up to 500 ms for the interrupt behind it.
+
+**Rationale:** Cappy listened only after the game had connected. An earlier Ctrl+C killed it at once, printed no result, and left the portable OBS running until the next capture. On Windows a terminal's Ctrl+C reaches the game as well, and the game often answered first, so a cancelled capture was reported as failed. A cancelled recording stayed in a folder nobody looks in. The window recorder already kept what it had, and now the portable OBS does the same. The user's own OBS writes into the user's own folder, so Cappy leaves those files alone.
+
+**Consequences:** A game that fails or quits is reported up to half a second later. Commands that run others, `batch` and `compare-builds`, listen across their steps, and each step still listens for its own Enter. FFmpeg runs in its own process group on macOS and Linux, so a timeout ends whatever it started, and Cappy ends it when Cappy itself is ended.

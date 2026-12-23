@@ -72,12 +72,14 @@ const pages = [
   ["storage", "Storage & cleanup", "docs/storage.md"],
   ["troubleshooting", "Troubleshooting", ".agents/skills/cappy/references/troubleshooting.md"],
   ["protocol", "Adapter protocol", "docs/protocol.md"],
+  ["migrating-to-2", "Migrating to 2.0", "docs/migrating-to-2.md"],
   ["acceptance", "Host acceptance", "docs/acceptance.md"],
 ];
 const nav = `<aside class="docs-nav"><nav aria-label="Documentation">${pages.map(([slug, label]) => `<a href="/cappy/${slug}/">${label}</a>`).join("")}</nav><a href="https://github.com/uppercut-labs/cappy">View source</a></aside>`;
 const linkMap = {
   "../../docs/protocol.md": "/cappy/protocol.md",
   "../adapters/godot/README.md": "/cappy/godot.md",
+  "../adapters/godot/README.md#upgrading-game-code-from-the-1x-addon": "/cappy/godot.md#upgrading-game-code-from-the-1x-addon",
   "../adapters/node/README.md": "/cappy/node-adapter.md",
   "../../docs/presets.md#movie-offline-and-frame-exact": "/cappy/presets.md#movie-offline-and-frame-exact",
   "example/cappy/adapter.mjs": "https://github.com/uppercut-labs/cappy/blob/main/adapters/node/example/cappy/adapter.mjs",
@@ -90,8 +92,9 @@ function publicMarkdown(text) {
       if (linkMap[href]) return `](${linkMap[href]})`;
       if (href.startsWith("https:") || href.startsWith("#") || href.startsWith("/cappy/")) return all;
       if (href === "skill/SKILL.md") return "](/cappy/skill/SKILL.md)";
-      const matching = pages.find(([slug]) => href === `${slug}.md`);
-      if (matching) return `](/cappy/${matching[0]}.md)`;
+      const [file, anchor] = href.split("#");
+      const matching = pages.find(([slug]) => file === `${slug}.md`);
+      if (matching) return `](/cappy/${matching[0]}.md${anchor === undefined ? "" : `#${anchor}`})`;
       return `](https://github.com/uppercut-labs/cappy/blob/main/${href.replace(/^(\.\.\/)+/, "")})`;
     })
     .replace("The tag has not been published yet; with the current checkout, copy", "For a source checkout, copy");

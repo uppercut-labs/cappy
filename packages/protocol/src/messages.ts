@@ -138,22 +138,24 @@ export const controllerMessageSchema = z.discriminatedUnion("type", [
 ]);
 export type ControllerMessage = z.output<typeof controllerMessageSchema>;
 
-export type ParseResult<T> = { ok: true; message: T } | { ok: false; reason: string };
+type ParsedMessage<T> = { readonly kind: "parsed"; readonly message: T };
+type InvalidMessage = { readonly kind: "invalid"; readonly reason: string };
+export type ParseResult<T> = ParsedMessage<T> | InvalidMessage;
 
 function parseWith<T>(schema: z.ZodType<T>, text: string): ParseResult<T> {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch {
-    return { ok: false, reason: "message is not valid JSON" };
+    return { kind: "invalid", reason: "message is not valid JSON" };
   }
   const parsed: z.ZodSafeParseResult<T> = schema.safeParse(raw);
   if (parsed.success) {
-    return { ok: true, message: parsed.data };
+    return { kind: "parsed", message: parsed.data };
   }
   const issue: z.core.$ZodIssue | undefined = parsed.error.issues[0];
   const where: string = issue === undefined || issue.path.length === 0 ? "" : ` at ${issue.path.join(".")}`;
-  return { ok: false, reason: `schema violation${where}: ${issue?.message ?? "invalid message"}` };
+  return { kind: "invalid", reason: `schema violation${where}: ${issue?.message ?? "invalid message"}` };
 }
 
 export function parseAdapterMessage(text: string): ParseResult<AdapterMessage> {

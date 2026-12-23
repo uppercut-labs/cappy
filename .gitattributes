@@ -2,3 +2,5 @@
 # one packed on Linux byte for byte.
 * text=auto eol=lf
 packages/window/prebuilt/* binary
+# Recorded by released versions. Their registries hold each file's SHA-256, so git must not touch a byte.
+fixtures/old-sessions/** -text

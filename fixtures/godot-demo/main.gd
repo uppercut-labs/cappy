@@ -18,7 +18,9 @@ extends Node2D
 ## build: it reports build "<version>+b" and draws a larger green orb, so two
 ## named builds can be captured and compared.
 
-const CappyOperation := preload("res://addons/cappy/cappy_operation.gd")
+# The addon's class is CappyOperation. The preload lets this demo run before Godot has imported
+# the project, which is when the global class name starts to resolve.
+const Operation := preload("res://addons/cappy/cappy_operation.gd")
 
 const TICK_MSEC := 1000.0 / 60.0
 const GROUND_Y := 420.0
@@ -26,14 +28,14 @@ const REPLAY_FORMAT := "cappy-godot-demo-runner-v1"
 const COIN_SPACING := 120
 const MAX_ORB_TICKS := 900
 
-var _orb: CappyOperation = null
+var _orb: Operation = null
 var _orb_tick := 0
 var _orb_gravity := 1.0
 var _orb_position := Vector2.ZERO
 var _orb_velocity := Vector2.ZERO
 var _orb_bounces := 0
 
-var _runner: CappyOperation = null
+var _runner: Operation = null
 var _runner_replaying := false
 var _runner_tick := 0
 var _runner_height := 0.0
@@ -85,7 +87,7 @@ func _physics_process(_delta: float) -> void:
 
 
 ## Apply an operation's presentation. Fails the operation for an unknown camera.
-func _present(operation: CappyOperation) -> bool:
+func _present(operation: Operation) -> bool:
 	var camera := str(operation.presentation.get("camera", "default"))
 	if camera != "default" and camera != "close":
 		operation.fail("UNKNOWN_CAMERA", "the demo has cameras default and close, not %s" % camera)
@@ -116,7 +118,7 @@ func _validate_orb(parameters: Dictionary) -> String:
 	return ""
 
 
-func _prepare_orb(operation: CappyOperation) -> void:
+func _prepare_orb(operation: Operation) -> void:
 	if not _present(operation):
 		return
 	_orb = null
@@ -133,7 +135,7 @@ func _prepare_orb(operation: CappyOperation) -> void:
 	_orb.set_meta("waiting", true)
 
 
-func _start_orb(operation: CappyOperation) -> void:
+func _start_orb(operation: Operation) -> void:
 	operation.set_meta("waiting", false)
 	_status = "Orb launched"
 	var launch := {"power": operation.parameters["power"]}
@@ -174,7 +176,7 @@ func _reset_runner() -> void:
 	_runner_coins = 0
 
 
-func _start_recording(operation: CappyOperation) -> void:
+func _start_recording(operation: Operation) -> void:
 	_reset_runner()
 	_runner_replaying = false
 	_recorded_jumps = []
@@ -186,7 +188,7 @@ func _start_recording(operation: CappyOperation) -> void:
 	operation.event("RUN_START", 0.0)
 
 
-func _stop_recording(operation: CappyOperation) -> void:
+func _stop_recording(operation: Operation) -> void:
 	operation.event("RUN_END", _runner_tick * TICK_MSEC, {"coins": _runner_coins})
 	var payload := JSON.stringify({"format": REPLAY_FORMAT, "ticks": _runner_tick, "jumps": _recorded_jumps}).to_utf8_buffer()
 	_status = "Recorded %d ticks" % _runner_tick
@@ -194,7 +196,7 @@ func _stop_recording(operation: CappyOperation) -> void:
 	operation.complete({"ticks": _runner_tick, "jumps": _recorded_jumps.size()}, payload, REPLAY_FORMAT)
 
 
-func _prepare_replay(operation: CappyOperation) -> void:
+func _prepare_replay(operation: Operation) -> void:
 	var decoded: Variant = JSON.parse_string(operation.replay_payload.get_string_from_utf8())
 	if typeof(decoded) != TYPE_DICTIONARY or decoded.get("format", "") != REPLAY_FORMAT:
 		operation.fail("REPLAY_UNSUPPORTED", "not a %s replay" % REPLAY_FORMAT)
@@ -209,7 +211,7 @@ func _prepare_replay(operation: CappyOperation) -> void:
 	operation.mark_ready()
 
 
-func _start_replay(operation: CappyOperation) -> void:
+func _start_replay(operation: Operation) -> void:
 	_reset_runner()
 	_runner_replaying = true
 	_status = "Replaying"

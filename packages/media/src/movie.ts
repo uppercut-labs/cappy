@@ -194,7 +194,7 @@ export async function checkFramesNotBlank(ffmpeg: string, range: FrameRange, tim
       path.join(range.directory, `.blank-${index}.gray`),
       timeoutMs,
     );
-    if (!deviation.ok) {
+    if (deviation.kind === "failed") {
       return deviation;
     }
     if (deviation.value < BLANK_DEVIATION) {

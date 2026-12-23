@@ -13,7 +13,7 @@ describe("run locks", () => {
   beforeEach(async (): Promise<void> => {
     project = await mkdtemp(path.join(tmpdir(), "cappy-locks-"));
     const opened = await ManagedWorkspace.open({ projectDir: project });
-    if (!opened.ok) {
+    if (opened.kind === "failed") {
       throw new Error(opened.error.message);
     }
     workspace = opened.value;

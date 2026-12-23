@@ -44,6 +44,10 @@ The exact configuration file and launch environment depend on your MCP client. P
 
 Start with diagnostics and scenario discovery. A real capture requires a visible game, a running OBS instance, a prepared scene, and FFmpeg/ffprobe. The agent should ask you to confirm the scene before its first recording. Cleanup is a preview by default; confirm deletion separately. Local MCP access grants the agent tools that can launch the configured game and write capture artifacts inside the selected project.
 
+## Tool results
+
+Every local tool returns the envelope that the CLI prints with `--json`, as text and as structured content. Its `kind` is `succeeded` or `failed`; a failed result has `error.code` and sets `isError`. Results said `ok` instead of `kind` before Cappy 2.0. [Migrating to Cappy 2.0](migrating-to-2.md) shows both forms.
+
 ## Verify
 
 Connect the server and inspect its tool list. Run diagnostics, inspect any failures, and list the game's registered scenarios. Capture one scenario only after confirming the OBS scene. Check the final result and manifest. A hosted tool response or a successful stdio connection alone does not verify local capture.

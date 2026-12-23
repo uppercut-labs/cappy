@@ -91,5 +91,5 @@ export async function writeManifest(
     return err(cappyError("MANIFEST_INVALID", "refusing to write a manifest that contains a secret value", "manifest"));
   }
   const written: Result<ManagedFile> = await workspace.writeManaged(`${directory}/manifest.json`, text, { role: "manifest" });
-  return written.ok ? ok(parsed.data) : written;
+  return written.kind === "succeeded" ? ok(parsed.data) : written;
 }

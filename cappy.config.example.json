@@ -49,6 +49,7 @@
         "lossless": true,
         "launchArgs": ["--write-movie", "{movieFile}", "--fixed-fps", "{fps}"]
       },
+      "check": { "sound": false },
       "derivatives": [
         { "kind": "still", "role": "poster", "options": { "at": { "event": "SCENARIO_STARTED", "offset": 1 } } }
       ]

@@ -258,7 +258,7 @@ async function countAudioTracks(ffprobe: string, file: string, timeoutMs: number
 /** Decode a video once and measure its picture and every sound track. */
 export async function measureVideo(tools: VideoTools, file: string, timeoutMs: number): Promise<Result<VideoMeasurement>> {
   const counted: Result<number> = await countAudioTracks(tools.ffprobe, file, timeoutMs);
-  if (!counted.ok) {
+  if (counted.kind === "failed") {
     return counted;
   }
   const tracks: readonly number[] = Array.from({ length: counted.value }, (_: unknown, track: number): number => track);
@@ -304,37 +304,19 @@ export async function measureVideo(tools: VideoTools, file: string, timeoutMs: n
   return parseVideoLog(run.stderr, counted.value);
 }
 
-type CheckMode = "fail" | "warn" | "off";
+type CheckRules = NonNullable<CapturePreset["check"]>;
 
-type CheckRules = {
-  readonly black: "fail" | "off";
-  readonly frozen: CheckMode;
-  readonly frozenMaxMs: number;
-  readonly sound: CheckMode;
-};
-
-/** A preset without `check` fails only a black master; with it, every check left on fails the capture. */
-function rulesFor(check: CapturePreset["check"]): CheckRules {
-  if (check === undefined) {
-    return { black: "fail", frozen: "warn", frozenMaxMs: DEFAULT_FROZEN_MAX_MS, sound: "warn" };
-  }
-  return {
-    black: check.black ? "fail" : "off",
-    frozen: check.frozen === false ? "off" : "fail",
-    frozenMaxMs: check.frozen === false ? DEFAULT_FROZEN_MAX_MS : check.frozen.maxMs,
-    sound: check.sound ? "fail" : "off",
-  };
-}
+/** A preset without `check` is judged as one with an empty `check`: every check is on. */
+const DEFAULT_RULES: CheckRules = { black: true, frozen: { maxMs: DEFAULT_FROZEN_MAX_MS }, sound: true };
 
 /** Whether a preset leaves any check on, and so needs FFmpeg for its master. */
 export function isVideoCheckOn(check: CapturePreset["check"]): boolean {
-  const rules: CheckRules = rulesFor(check);
-  return rules.black !== "off" || rules.frozen !== "off" || rules.sound !== "off";
+  const { black, frozen, sound }: CheckRules = check ?? DEFAULT_RULES;
+  return black || frozen !== false || sound;
 }
 
 type Problem = {
   readonly name: "black" | "frozen" | "sound";
-  readonly mode: "fail" | "warn";
   readonly code: ErrorCode;
   readonly message: string;
 };
@@ -344,7 +326,6 @@ export type VideoJudgement = {
   readonly report: VideoCheck;
   /** Manifest verification checks for the checks that passed or failed. */
   readonly checks: readonly { readonly name: string; readonly passed: boolean; readonly detail?: string }[];
-  readonly warnings: readonly string[];
   /** Set when the capture must fail. */
   readonly failure?: CappyError;
 };
@@ -355,51 +336,48 @@ function seconds(ms: number): string {
 
 /** Judge measurements against a preset's `check`. */
 export function judgeVideo(measured: VideoMeasurement, check: CapturePreset["check"]): VideoJudgement {
-  const rules: CheckRules = rulesFor(check);
+  const { black, frozen, sound }: CheckRules = check ?? DEFAULT_RULES;
   const problems: Problem[] = [];
 
-  const isBlack: boolean = rules.black !== "off" && measured.isAllBlack;
+  const isBlack: boolean = black && measured.isAllBlack;
   if (isBlack) {
-    problems.push({ name: "black", mode: "fail", code: "VIDEO_BLACK", message: "the finished video is black from start to end" });
+    problems.push({ name: "black", code: "VIDEO_BLACK", message: "the finished video is black from start to end" });
   }
   // A black picture that does not change is reported as black only.
-  if (rules.frozen !== "off" && !isBlack && measured.longestStillMs > rules.frozenMaxMs) {
+  if (frozen !== false && !isBlack && measured.longestStillMs > frozen.maxMs) {
     problems.push({
       name: "frozen",
-      mode: rules.frozen,
       code: "VIDEO_FROZEN",
-      message: `the picture stood still for ${seconds(measured.longestStillMs)}; the limit is ${seconds(rules.frozenMaxMs)}`,
+      message: `the picture stood still for ${seconds(measured.longestStillMs)}; the limit is ${seconds(frozen.maxMs)}`,
     });
   }
   const isSilent: boolean = measured.loudest === undefined || measured.loudest.peakDb <= SILENT_PEAK_DB;
-  if (rules.sound !== "off" && isSilent) {
+  if (sound && isSilent) {
     const heard: string =
       measured.audioTracks === 0
         ? "it has no audio stream"
         : measured.loudest === undefined
           ? "its audio holds no samples"
           : `its loudest sample is ${measured.loudest.peakDb} dBFS`;
-    problems.push({ name: "sound", mode: rules.sound, code: "VIDEO_SILENT", message: `the finished video has no sound: ${heard}` });
+    problems.push({ name: "sound", code: "VIDEO_SILENT", message: `the finished video has no sound: ${heard}` });
   }
 
   const problemFor = (name: Problem["name"]): Problem | undefined => problems.find((problem: Problem): boolean => problem.name === name);
-  const verdict = (name: Problem["name"], mode: CheckMode): "passed" | "failed" | "warning" | "off" => {
-    const problem: Problem | undefined = problemFor(name);
-    if (mode === "off") {
+  const verdict = (name: Problem["name"], isOn: boolean): "passed" | "failed" | "off" => {
+    if (!isOn) {
       return "off";
     }
-    return problem === undefined ? "passed" : problem.mode === "fail" ? "failed" : "warning";
+    return problemFor(name) === undefined ? "passed" : "failed";
   };
-  const blackVerdict: "passed" | "failed" | "off" = rules.black === "off" ? "off" : isBlack ? "failed" : "passed";
   const report: VideoCheck = {
-    black: { verdict: blackVerdict, blackMs: measured.blackMs, durationMs: measured.durationMs },
+    black: { verdict: verdict("black", black), blackMs: measured.blackMs, durationMs: measured.durationMs },
     frozen: {
-      verdict: rules.frozen !== "off" && isBlack ? "skipped" : verdict("frozen", rules.frozen),
+      verdict: frozen !== false && isBlack ? "skipped" : verdict("frozen", frozen !== false),
       longestMs: measured.longestStillMs,
-      ...(rules.frozen === "off" ? {} : { maxMs: rules.frozenMaxMs }),
+      ...(frozen === false ? {} : { maxMs: frozen.maxMs }),
     },
     sound: {
-      verdict: verdict("sound", rules.sound),
+      verdict: verdict("sound", sound),
       tracks: measured.audioTracks,
       ...(measured.loudest === undefined ? {} : { peakDb: measured.loudest.peakDb, meanDb: measured.loudest.meanDb }),
       silentAtDb: SILENT_PEAK_DB,
@@ -416,20 +394,15 @@ export function judgeVideo(measured: VideoMeasurement, check: CapturePreset["che
       return outcome === "failed" && problem !== undefined ? [{ name: `video.${name}`, passed: false, detail: problem.message }] : [];
     },
   );
-  const warnings: readonly string[] = problems
-    .filter((problem: Problem): boolean => problem.mode === "warn")
-    .map((problem: Problem): string => problem.message);
-  const failed: readonly Problem[] = problems.filter((problem: Problem): boolean => problem.mode === "fail");
-  const first: Problem | undefined = failed[0];
+  const first: Problem | undefined = problems[0];
   return {
     report,
     checks,
-    warnings,
     ...(first === undefined
       ? {}
       : {
-          failure: cappyError(first.code, failed.map((problem: Problem): string => problem.message).join("; "), OPERATION, {
-            details: { failed: failed.map((problem: Problem): ErrorCode => problem.code), measured: report },
+          failure: cappyError(first.code, problems.map((problem: Problem): string => problem.message).join("; "), OPERATION, {
+            details: { failed: problems.map((problem: Problem): ErrorCode => problem.code), measured: report },
             retryable: false,
           }),
         }),
@@ -447,5 +420,5 @@ export async function checkVideo(
     return ok(undefined);
   }
   const measured: Result<VideoMeasurement> = await measureVideo(tools, file, timeoutMs);
-  return measured.ok ? ok(judgeVideo(measured.value, check)) : measured;
+  return measured.kind === "succeeded" ? ok(judgeVideo(measured.value, check)) : measured;
 }
