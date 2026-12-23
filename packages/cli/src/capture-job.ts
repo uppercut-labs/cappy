@@ -3,10 +3,10 @@ import {
   type ArtifactManifest,
   type CappyError,
   type CaptureSource,
-  type ChildExit,
   type CommandResult,
   type MovieLaunch,
   type Result,
+  type StoppedProcess,
   cappyError,
   commandFailure,
   commandSuccess,
@@ -228,8 +228,8 @@ export async function executeCapture(
   const closeGame = async (): Promise<void> => {
     if (game !== undefined && !isGameClosed) {
       isGameClosed = true;
-      const exit: ChildExit = await game.close(recording.exitGraceMs);
-      log.record("game.closed", { exitCode: exit.exitCode, signal: exit.signal });
+      const { exitCode, signal, cleanupError }: StoppedProcess = await game.close(recording.exitGraceMs);
+      log.record("game.closed", { exitCode, signal, ...(cleanupError === undefined ? {} : { cleanupError }) });
     }
   };
 
