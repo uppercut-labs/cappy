@@ -9,14 +9,7 @@ export type StorageArea = (typeof STORAGE_AREAS)[number];
 export const REGISTRY_FILENAME = "cappy-workspace.json";
 
 /** Why a managed path was refused. */
-export type PathRejection =
-  | "empty"
-  | "absolute"
-  | "invalid_characters"
-  | "escapes_root"
-  | "reserved"
-  | "symlink"
-  | "not_a_file";
+export type PathRejection = "empty" | "absolute" | "invalid_characters" | "escapes_root" | "reserved" | "symlink" | "not_a_file";
 
 export class PathRejectedError extends Error {
   constructor(

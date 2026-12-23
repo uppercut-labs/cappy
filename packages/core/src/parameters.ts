@@ -61,7 +61,10 @@ export function resolveScenarioParameters(scenario: Scenario, assignments: reado
       problems.push(`parameter "${name}" must be one of ${spec.enum.join(", ")}`);
       continue;
     }
-    if (typeof value === "number" && ((spec.minimum !== undefined && value < spec.minimum) || (spec.maximum !== undefined && value > spec.maximum))) {
+    if (
+      typeof value === "number" &&
+      ((spec.minimum !== undefined && value < spec.minimum) || (spec.maximum !== undefined && value > spec.maximum))
+    ) {
       problems.push(`parameter "${name}" must be within ${spec.minimum ?? "-∞"}..${spec.maximum ?? "∞"}`);
       continue;
     }

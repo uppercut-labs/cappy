@@ -13,7 +13,13 @@ import {
   resolveExecutable,
 } from "@uppercut-labs/cappy-internal-core";
 import { staleAddonWarning } from "./addon.js";
-import { type AdapterConnection, AdapterServer, DEFAULT_HEARTBEAT, FRAME_RATE_ENV, type HeartbeatOptions } from "@uppercut-labs/cappy-internal-protocol";
+import {
+  type AdapterConnection,
+  AdapterServer,
+  DEFAULT_HEARTBEAT,
+  FRAME_RATE_ENV,
+  type HeartbeatOptions,
+} from "@uppercut-labs/cappy-internal-protocol";
 
 /** A launched game with a negotiated adapter connection. */
 export interface GameSession {
@@ -83,7 +89,10 @@ export async function launchGame(options: LaunchOptions): Promise<Result<GameSes
     port: config.adapter.port,
     requiredCapabilities: config.adapter.requiredCapabilities,
     ...(config.adapter.expectedAdapter === undefined ? {} : { expectedAdapter: config.adapter.expectedAdapter }),
-    heartbeat: options.heartbeat ?? { intervalMs: DEFAULT_HEARTBEAT.intervalMs, timeoutMs: livenessTimeout(config, options.movie === undefined ? "obs" : "movie") },
+    heartbeat: options.heartbeat ?? {
+      intervalMs: DEFAULT_HEARTBEAT.intervalMs,
+      timeoutMs: livenessTimeout(config, options.movie === undefined ? "obs" : "movie"),
+    },
   });
   if (!listening.ok) {
     return listening;
@@ -96,7 +105,10 @@ export async function launchGame(options: LaunchOptions): Promise<Result<GameSes
 
   let game: ManagedProcess;
   try {
-    const launch = { ...server.launchEnvironment(), ...(options.movie === undefined ? {} : { [FRAME_RATE_ENV]: String(options.movie.fps) }) };
+    const launch = {
+      ...server.launchEnvironment(),
+      ...(options.movie === undefined ? {} : { [FRAME_RATE_ENV]: String(options.movie.fps) }),
+    };
     game = ManagedProcess.start(executable, args.value, { cwd, env: gameEnvironment(config, env, launch) });
   } catch (cause) {
     await server.close();

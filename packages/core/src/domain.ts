@@ -43,7 +43,10 @@ export const scenarioParameterSchema = z.strictObject({
   description: z.string().optional(),
   required: z.boolean().default(false),
   default: z.union([z.string(), z.number(), z.boolean()]).optional(),
-  enum: z.array(z.union([z.string(), z.number()])).min(1).optional(),
+  enum: z
+    .array(z.union([z.string(), z.number()]))
+    .min(1)
+    .optional(),
   minimum: z.number().optional(),
   maximum: z.number().optional(),
 });
@@ -165,13 +168,7 @@ export const TERMINAL_JOB_STATES: readonly CaptureJobState[] = ["succeeded", "fa
  * `processing`) the job runs to success or failure so a verified master is
  * never abandoned half-processed.
  */
-export const CANCELLABLE_JOB_STATES: readonly CaptureJobState[] = [
-  "created",
-  "preflighting",
-  "preparing_game",
-  "ready",
-  "recording",
-];
+export const CANCELLABLE_JOB_STATES: readonly CaptureJobState[] = ["created", "preflighting", "preparing_game", "ready", "recording"];
 
 export function isTerminalJobState(state: CaptureJobState): boolean {
   return TERMINAL_JOB_STATES.includes(state);
@@ -518,8 +515,17 @@ export const comparisonManifestSchema = z
     if (manifest.result.error !== undefined) {
       ctx.addIssue({ code: "custom", path: ["result", "error"], message: "completed comparisons cannot carry an error" });
     }
-    if (manifest.scores === undefined || manifest.normalization === undefined || manifest.worstFrames === undefined || manifest.timelineDiff === undefined) {
-      ctx.addIssue({ code: "custom", path: ["scores"], message: "completed comparisons require scores, normalization, worst frames, and a timeline diff" });
+    if (
+      manifest.scores === undefined ||
+      manifest.normalization === undefined ||
+      manifest.worstFrames === undefined ||
+      manifest.timelineDiff === undefined
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["scores"],
+        message: "completed comparisons require scores, normalization, worst frames, and a timeline diff",
+      });
       return;
     }
     if (manifest.result.checks.length === 0 || manifest.result.checks.some((check) => !check.passed)) {
@@ -528,9 +534,13 @@ export const comparisonManifestSchema = z
     // The verdict must follow from the recorded gates, scores, and timeline diff.
     const failed = evaluateGates(manifest.gates, manifest.scores, manifest.timelineDiff);
     if (JSON.stringify(failed) !== JSON.stringify(manifest.failedGates ?? [])) {
-      ctx.addIssue({ code: "custom", path: ["failedGates"], message: `the failed gates must be exactly those the recorded results fail (${failed.join(", ") || "none"})` });
+      ctx.addIssue({
+        code: "custom",
+        path: ["failedGates"],
+        message: `the failed gates must be exactly those the recorded results fail (${failed.join(", ") || "none"})`,
+      });
     }
-    if ((failed.length > 0) !== (manifest.status === "regressed")) {
+    if (failed.length > 0 !== (manifest.status === "regressed")) {
       ctx.addIssue({ code: "custom", path: ["status"], message: "a comparison is regressed exactly when it fails a gate" });
     }
   });

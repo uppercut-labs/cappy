@@ -4,7 +4,13 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type FakeObsOptions, FakeObsServer } from "@uppercut-labs/cappy-fixture-fake-obs";
 import type { CappyError, ObsRecorderConfig } from "@uppercut-labs/cappy-internal-core";
-import { ALLOWED_OBS_REQUESTS, MANAGED_OBS_REQUESTS, ObsRecorder, PICTURE_OBS_REQUESTS, WINDOW_OBS_REQUESTS } from "@uppercut-labs/cappy-internal-obs";
+import {
+  ALLOWED_OBS_REQUESTS,
+  MANAGED_OBS_REQUESTS,
+  ObsRecorder,
+  PICTURE_OBS_REQUESTS,
+  WINDOW_OBS_REQUESTS,
+} from "@uppercut-labs/cappy-internal-obs";
 
 const GAME: string = "Demo Game (DEBUG):Engine:demo.exe";
 const OTHER: string = "Editor:Editor:editor.exe";
@@ -159,7 +165,11 @@ describe("a black picture", () => {
   });
 
   it("warns instead of failing when OBS gives no screenshots", async () => {
-    await start({ inputs: [windowCapture], windows: [GAME], failRequests: { GetSourceScreenshot: { code: 702, comment: "Failed to render screenshot." } } });
+    await start({
+      inputs: [windowCapture],
+      windows: [GAME],
+      failRequests: { GetSourceScreenshot: { code: 702, comment: "Failed to render screenshot." } },
+    });
     await prepare(followed);
     await recorder.start(TIMEOUT_MS);
     expect(await failure(2_000)).toBeUndefined();
@@ -177,7 +187,13 @@ describe("a managed scene", () => {
       ["Cappy Window", "window_capture"],
       ["Cappy Game Audio", "wasapi_process_output_capture"],
     ]);
-    expect(obs.sceneItems.get("Cappy")?.[0]?.transform).toMatchObject({ positionX: 0, positionY: 0, boundsType: "OBS_BOUNDS_SCALE_INNER", boundsWidth: 1920, boundsHeight: 1080 });
+    expect(obs.sceneItems.get("Cappy")?.[0]?.transform).toMatchObject({
+      positionX: 0,
+      positionY: 0,
+      boundsType: "OBS_BOUNDS_SCALE_INNER",
+      boundsWidth: 1920,
+      boundsHeight: 1080,
+    });
 
     obs.openWindow(GAME);
     await recorder.start(TIMEOUT_MS);
@@ -222,7 +238,10 @@ describe("a managed scene", () => {
   });
 
   it("waits for an input that OBS is still removing instead of recording an empty scene", async () => {
-    await start({ inputs: [{ name: "Cappy Window", kind: "window_capture", scene: "Capture", settings: { window: GAME } }], windows: [GAME] });
+    await start({
+      inputs: [{ name: "Cappy Window", kind: "window_capture", scene: "Capture", settings: { window: GAME } }],
+      windows: [GAME],
+    });
     // RemoveInput has answered, but the name is still taken.
     obs.removeInput("Cappy Window", 400);
     expect(await prepare(managed)).toBeUndefined();
@@ -235,10 +254,15 @@ describe("a managed scene", () => {
     await start({ inputs: [{ name: "Cappy Window", kind: "window_capture", scene: "Capture" }], windows: [GAME] });
     obs.removeInput("Cappy Window", 300);
     obs.handle("GetInputList", () => ({
-      inputs: [...obs.inputs].filter(([, input]) => !input.removing).map(([inputName, input]) => ({ inputName, unversionedInputKind: input.kind })),
+      inputs: [...obs.inputs]
+        .filter(([, input]) => !input.removing)
+        .map(([inputName, input]) => ({ inputName, unversionedInputKind: input.kind })),
     }));
     expect(await prepare(managed)).toBeUndefined();
-    expect(obs.requests.filter((request) => request.requestType === "CreateInput" && request.requestData?.["inputName"] === "Cappy Window").length).toBeGreaterThan(1);
+    expect(
+      obs.requests.filter((request) => request.requestType === "CreateInput" && request.requestData?.["inputName"] === "Cappy Window")
+        .length,
+    ).toBeGreaterThan(1);
     expect(obs.sceneItems.get("Capture")?.map((item) => item.source)).toEqual(["Cappy Window", "Cappy Game Audio"]);
   });
 
@@ -267,7 +291,11 @@ describe("a managed scene", () => {
     await recorder.start(TIMEOUT_MS);
     expect(obs.audibleAtStart).toEqual(["Cappy Game Audio"]);
     await recorder.stop(TIMEOUT_MS);
-    expect([...obs.inputs].filter(([, input]) => input.muted === false).map(([name]) => name)).toEqual(["Desktop Audio", "Mic/Aux", "Cappy Game Audio"]);
+    expect([...obs.inputs].filter(([, input]) => input.muted === false).map(([name]) => name)).toEqual([
+      "Desktop Audio",
+      "Mic/Aux",
+      "Cappy Game Audio",
+    ]);
   });
 
   it("records no sound at all with audio none", async () => {

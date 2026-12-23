@@ -68,11 +68,15 @@ export async function inspectFrames(range: FrameRange): Promise<Result<{ width: 
       frame = await pngSize(file);
     } catch {
       return err(
-        movieError("MOVIE_FRAMES_MISSING", `movie frame ${index} is missing; the operation needs frames ${range.start} to ${range.start + range.count - 1}`, {
-          missing: movieFrameName(index),
-          start: range.start,
-          count: range.count,
-        }),
+        movieError(
+          "MOVIE_FRAMES_MISSING",
+          `movie frame ${index} is missing; the operation needs frames ${range.start} to ${range.start + range.count - 1}`,
+          {
+            missing: movieFrameName(index),
+            start: range.start,
+            count: range.count,
+          },
+        ),
       );
     }
     if (frame === undefined) {
@@ -82,18 +86,26 @@ export async function inspectFrames(range: FrameRange): Promise<Result<{ width: 
       size = frame;
     } else if (frame.width !== size.width || frame.height !== size.height) {
       return err(
-        movieError("MOVIE_FRAMES_INVALID", `movie frame ${index} is ${frame.width}x${frame.height}; earlier frames are ${size.width}x${size.height}`, {
-          frame: movieFrameName(index),
-        }),
+        movieError(
+          "MOVIE_FRAMES_INVALID",
+          `movie frame ${index} is ${frame.width}x${frame.height}; earlier frames are ${size.width}x${size.height}`,
+          {
+            frame: movieFrameName(index),
+          },
+        ),
       );
     }
   }
   if (size === undefined || size.width % 2 !== 0 || size.height % 2 !== 0) {
     return err(
-      movieError("MOVIE_FRAMES_INVALID", `movie frames are ${size?.width ?? 0}x${size?.height ?? 0}; the master needs an even width and height`, {
-        width: size?.width,
-        height: size?.height,
-      }),
+      movieError(
+        "MOVIE_FRAMES_INVALID",
+        `movie frames are ${size?.width ?? 0}x${size?.height ?? 0}; the master needs an even width and height`,
+        {
+          width: size?.width,
+          height: size?.height,
+        },
+      ),
     );
   }
   return ok(size);
@@ -109,13 +121,31 @@ export const BLANK_SAMPLES = 5 as const;
 async function frameDeviation(ffmpeg: string, file: string, scratchFile: string, timeoutMs: number): Promise<Result<number>> {
   const run = await runProcess(
     ffmpeg,
-    ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", file, "-vf", `scale=${BLANK_SIZE.width}:${BLANK_SIZE.height}:flags=area,format=gray`, "-f", "rawvideo", scratchFile],
+    [
+      "-nostdin",
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
+      "-i",
+      file,
+      "-vf",
+      `scale=${BLANK_SIZE.width}:${BLANK_SIZE.height}:flags=area,format=gray`,
+      "-f",
+      "rawvideo",
+      scratchFile,
+    ],
     { timeoutMs },
   );
   try {
     const pixels: NonSharedBuffer | undefined = run.exitCode === 0 ? await readFile(scratchFile).catch(() => undefined) : undefined;
     if (pixels === undefined || pixels.length !== BLANK_SIZE.width * BLANK_SIZE.height) {
-      return err(movieError("MOVIE_ENCODE_FAILED", `FFmpeg could not read ${path.basename(file)}`, { stderr: run.stderr.slice(-500), timedOut: run.timedOut }));
+      return err(
+        movieError("MOVIE_ENCODE_FAILED", `FFmpeg could not read ${path.basename(file)}`, {
+          stderr: run.stderr.slice(-500),
+          timedOut: run.timedOut,
+        }),
+      );
     }
     const mean: number = pixels.reduce((sum: number, value: number) => sum + value, 0) / pixels.length;
     const variance: number = pixels.reduce((sum: number, value: number) => sum + (value - mean) ** 2, 0) / pixels.length;
@@ -130,7 +160,10 @@ export function sampleFrames(start: number, count: number, samples: number = BLA
   if (count <= 1) {
     return [start];
   }
-  const picks: number[] = Array.from({ length: Math.min(samples, count) }, (_, index: number) => start + Math.round((index * (count - 1)) / (Math.min(samples, count) - 1)));
+  const picks: number[] = Array.from(
+    { length: Math.min(samples, count) },
+    (_, index: number) => start + Math.round((index * (count - 1)) / (Math.min(samples, count) - 1)),
+  );
   return [...new Set(picks)];
 }
 
@@ -143,7 +176,12 @@ export async function checkFramesNotBlank(ffmpeg: string, range: FrameRange, tim
   const blank: number[] = [];
   const sampled: number[] = sampleFrames(range.start, range.count);
   for (const index of sampled) {
-    const deviation: Result<number> = await frameDeviation(ffmpeg, path.join(range.directory, movieFrameName(index)), path.join(range.directory, `.blank-${index}.gray`), timeoutMs);
+    const deviation: Result<number> = await frameDeviation(
+      ffmpeg,
+      path.join(range.directory, movieFrameName(index)),
+      path.join(range.directory, `.blank-${index}.gray`),
+      timeoutMs,
+    );
     if (!deviation.ok) {
       return deviation;
     }
@@ -152,7 +190,11 @@ export async function checkFramesNotBlank(ffmpeg: string, range: FrameRange, tim
     }
   }
   if (blank.length === sampled.length) {
-    return err(movieError("MOVIE_FRAMES_BLANK", `every sampled movie frame (${sampled.join(", ")}) is blank; the game may not have rendered`, { sampled }));
+    return err(
+      movieError("MOVIE_FRAMES_BLANK", `every sampled movie frame (${sampled.join(", ")}) is blank; the game may not have rendered`, {
+        sampled,
+      }),
+    );
   }
   return ok({ blank });
 }
@@ -168,8 +210,14 @@ export type VideoFrames = {
  * FFmpeg's framehash muxer. Independent of PNG compression, so a lossless
  * copy of the frames hashes the same. The hashes go to `scratchFile`.
  */
-export async function hashFrames(ffmpeg: string, range: FrameRange | VideoFrames, scratchFile: string, timeoutMs: number): Promise<Result<string[]>> {
-  const input: string[] = "video" in range ? ["-i", range.video] : ["-start_number", String(range.start), "-i", framePattern(range.directory)];
+export async function hashFrames(
+  ffmpeg: string,
+  range: FrameRange | VideoFrames,
+  scratchFile: string,
+  timeoutMs: number,
+): Promise<Result<string[]>> {
+  const input: string[] =
+    "video" in range ? ["-i", range.video] : ["-start_number", String(range.start), "-i", framePattern(range.directory)];
   const run = await runProcess(
     ffmpeg,
     [
@@ -195,7 +243,11 @@ export async function hashFrames(ffmpeg: string, range: FrameRange | VideoFrames
   );
   try {
     if (run.exitCode !== 0) {
-      return err(movieError("MOVIE_ENCODE_FAILED", run.timedOut ? "FFmpeg timed out hashing the frames" : "FFmpeg could not hash the frames", { stderr: run.stderr.slice(-800) }));
+      return err(
+        movieError("MOVIE_ENCODE_FAILED", run.timedOut ? "FFmpeg timed out hashing the frames" : "FFmpeg could not hash the frames", {
+          stderr: run.stderr.slice(-800),
+        }),
+      );
     }
     const text: string = await readFile(scratchFile, "utf8").catch(() => "");
     const hashes: string[] = text
@@ -203,7 +255,12 @@ export async function hashFrames(ffmpeg: string, range: FrameRange | VideoFrames
       .filter((line: string) => line.trim() !== "" && !line.startsWith("#"))
       .map((line: string) => (line.split(",").at(-1) ?? "").trim().toLowerCase());
     if (hashes.length !== range.count || hashes.some((hash: string) => !/^[a-f0-9]{64}$/.test(hash))) {
-      return err(movieError("MOVIE_ENCODE_FAILED", `FFmpeg hashed ${hashes.length} frame(s); expected ${range.count}`, { hashed: hashes.length, expected: range.count }));
+      return err(
+        movieError("MOVIE_ENCODE_FAILED", `FFmpeg hashed ${hashes.length} frame(s); expected ${range.count}`, {
+          hashed: hashes.length,
+          expected: range.count,
+        }),
+      );
     }
     return ok(hashes);
   } finally {
@@ -224,7 +281,9 @@ export async function findMovieAudio(ffprobe: string, directory: string, timeout
   if (stats === undefined || !stats.isFile()) {
     return ok(undefined);
   }
-  const run = await runProcess(ffprobe, ["-v", "error", "-print_format", "json", "-show_streams", "-select_streams", "a:0", file], { timeoutMs });
+  const run = await runProcess(ffprobe, ["-v", "error", "-print_format", "json", "-show_streams", "-select_streams", "a:0", file], {
+    timeoutMs,
+  });
   let sampleRate: number | undefined;
   try {
     const parsed = JSON.parse(run.stdout) as { streams?: { sample_rate?: string }[] };
@@ -240,16 +299,7 @@ export async function findMovieAudio(ffprobe: string, directory: string, timeout
 
 // scale converts to bt709 YUV, and setparams tags the frames bt709, so the PNGs' sRGB transfer is not carried into the stream.
 const BT709_FILTER = "scale=out_color_matrix=bt709:out_range=tv,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv";
-const BT709_TAGS: string[] = [
-  "-colorspace",
-  "bt709",
-  "-color_primaries",
-  "bt709",
-  "-color_trc",
-  "bt709",
-  "-color_range",
-  "tv",
-];
+const BT709_TAGS: string[] = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"];
 
 export type MasterEncoding = {
   readonly fps: number;
@@ -357,10 +407,16 @@ export async function encodeFrames(ffmpeg: string, args: readonly string[], outp
   if (run.exitCode !== 0) {
     await unlink(output).catch(() => undefined);
     return err(
-      movieError("MOVIE_ENCODE_FAILED", run.timedOut ? `FFmpeg timed out after ${timeoutMs} ms encoding the frames (raise timeouts.processMs)` : `FFmpeg exited with ${String(run.exitCode)} encoding the frames`, {
-        stderr: run.stderr.slice(-800),
-        timedOut: run.timedOut,
-      }),
+      movieError(
+        "MOVIE_ENCODE_FAILED",
+        run.timedOut
+          ? `FFmpeg timed out after ${timeoutMs} ms encoding the frames (raise timeouts.processMs)`
+          : `FFmpeg exited with ${String(run.exitCode)} encoding the frames`,
+        {
+          stderr: run.stderr.slice(-800),
+          timedOut: run.timedOut,
+        },
+      ),
     );
   }
   const produced = await stat(output).catch(() => undefined);
@@ -387,7 +443,9 @@ export type EncodedVideo = {
 
 /** Probe an encoded master, counting its decodable frames. */
 export async function probeEncodedVideo(ffprobe: string, file: string, timeoutMs: number): Promise<Result<EncodedVideo>> {
-  const run = await runProcess(ffprobe, ["-v", "error", "-count_frames", "-print_format", "json", "-show_format", "-show_streams", file], { timeoutMs });
+  const run = await runProcess(ffprobe, ["-v", "error", "-count_frames", "-print_format", "json", "-show_format", "-show_streams", file], {
+    timeoutMs,
+  });
   type Stream = {
     codec_type?: string;
     codec_name?: string;

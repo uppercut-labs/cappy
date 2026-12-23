@@ -63,12 +63,38 @@ export function comparisonArguments(
     "[acol][b3][dcol]hstack=inputs=3[out]",
   ].join(";");
   return [
-    "-nostdin", "-hide_banner", "-loglevel", "error", "-n",
-    "-ss", seconds(a.startMs), "-t", seconds(spanMs), "-i", a.path,
-    "-ss", seconds(b.startMs), "-t", seconds(spanMs), "-i", b.path,
-    "-filter_complex", graph,
-    "-map", "[out]", "-an",
-    "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+    "-nostdin",
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-n",
+    "-ss",
+    seconds(a.startMs),
+    "-t",
+    seconds(spanMs),
+    "-i",
+    a.path,
+    "-ss",
+    seconds(b.startMs),
+    "-t",
+    seconds(spanMs),
+    "-i",
+    b.path,
+    "-filter_complex",
+    graph,
+    "-map",
+    "[out]",
+    "-an",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "medium",
+    "-crf",
+    "20",
+    "-pix_fmt",
+    "yuv420p",
+    "-movflags",
+    "+faststart",
     files.triptych,
   ];
 }
@@ -154,13 +180,34 @@ export function worstFrameArguments(
     `[ag][bg]blend=all_mode=difference,lutyuv=y='min(val*${DIFFERENCE_GAIN},255)',format=gray[d]`,
   ].join(";");
   return [
-    "-nostdin", "-hide_banner", "-loglevel", "error", "-n",
-    ...frameAtOrBefore(a.startMs + tMs), "-i", a.path,
-    ...frameAtOrBefore(b.startMs + tMs), "-i", b.path,
-    "-filter_complex", graph,
-    "-map", "[a0]", "-update", "1", files.a,
-    "-map", "[b0]", "-update", "1", files.b,
-    "-map", "[d]", "-update", "1", files.diff,
+    "-nostdin",
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-n",
+    ...frameAtOrBefore(a.startMs + tMs),
+    "-i",
+    a.path,
+    ...frameAtOrBefore(b.startMs + tMs),
+    "-i",
+    b.path,
+    "-filter_complex",
+    graph,
+    "-map",
+    "[a0]",
+    "-update",
+    "1",
+    files.a,
+    "-map",
+    "[b0]",
+    "-update",
+    "1",
+    files.b,
+    "-map",
+    "[d]",
+    "-update",
+    "1",
+    files.diff,
   ];
 }
 
@@ -251,7 +298,11 @@ export async function produceComparison(
       timeoutMs: options.timeoutMs,
     });
     if (run.exitCode !== 0) {
-      return err(comparisonError(run.timedOut ? "FFmpeg timed out" : `FFmpeg exited with ${String(run.exitCode)}`, { stderr: run.stderr.slice(-800) }));
+      return err(
+        comparisonError(run.timedOut ? "FFmpeg timed out" : `FFmpeg exited with ${String(run.exitCode)}`, {
+          stderr: run.stderr.slice(-800),
+        }),
+      );
     }
     const triptychPath = path.join(hostDir, files.triptych);
     const media = await validate(files.triptych, "triptych");
@@ -270,9 +321,16 @@ export async function produceComparison(
     const worst = selectWorstFrames(frames);
     const staged: { frame: WorstFrame; files: { a: string; b: string; diff: string } }[] = [];
     for (const frame of worst) {
-      const stills = { a: `.worst-${frame.rank}-a.${id}.partial.png`, b: `.worst-${frame.rank}-b.${id}.partial.png`, diff: `.worst-${frame.rank}-diff.${id}.partial.png` };
+      const stills = {
+        a: `.worst-${frame.rank}-a.${id}.partial.png`,
+        b: `.worst-${frame.rank}-b.${id}.partial.png`,
+        diff: `.worst-${frame.rank}-diff.${id}.partial.png`,
+      };
       partials.push(...Object.values(stills).map((name) => path.join(hostDir, name)));
-      const extracted = await runProcess(options.ffmpeg.path, worstFrameArguments(a, b, frame.tMs, normalization, stills), { cwd: hostDir, timeoutMs: options.timeoutMs });
+      const extracted = await runProcess(options.ffmpeg.path, worstFrameArguments(a, b, frame.tMs, normalization, stills), {
+        cwd: hostDir,
+        timeoutMs: options.timeoutMs,
+      });
       if (extracted.exitCode !== 0) {
         return err(comparisonError(`FFmpeg could not extract worst frame ${frame.rank}`, { stderr: extracted.stderr.slice(-800) }));
       }
@@ -289,7 +347,9 @@ export async function produceComparison(
     if (!published.ok) {
       return published;
     }
-    const framesWritten = await workspace.writeManaged(`${directory}/frames.json`, `${JSON.stringify(frames, null, 2)}\n`, { role: "frames" });
+    const framesWritten = await workspace.writeManaged(`${directory}/frames.json`, `${JSON.stringify(frames, null, 2)}\n`, {
+      role: "frames",
+    });
     if (!framesWritten.ok) {
       return framesWritten;
     }

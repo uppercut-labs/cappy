@@ -10,7 +10,11 @@ import { type ObsWindow, findWindow, matchesWindow, openWindows, parseWindowSpec
  */
 
 /** Send a request and validate its reply. */
-export type ObsRequester = <T>(requestType: string, data: Readonly<Record<string, unknown>> | undefined, schema: z.ZodType<T>) => Promise<Result<T>>;
+export type ObsRequester = <T>(
+  requestType: string,
+  data: Readonly<Record<string, unknown>> | undefined,
+  schema: z.ZodType<T>,
+) => Promise<Result<T>>;
 
 /** An input whose `window` setting names the window it records. */
 export type WindowInput = {
@@ -40,7 +44,13 @@ const PRIORITY_EXECUTABLE: number = 2;
 const MANAGED_WINDOW: ManagedInput = {
   name: "Cappy Window",
   kind: "window_capture",
-  settings: { method: METHOD_WINDOWS_GRAPHICS_CAPTURE, priority: PRIORITY_EXECUTABLE, client_area: true, cursor: false, capture_audio: false },
+  settings: {
+    method: METHOD_WINDOWS_GRAPHICS_CAPTURE,
+    priority: PRIORITY_EXECUTABLE,
+    client_area: true,
+    cursor: false,
+    capture_audio: false,
+  },
 };
 const MANAGED_AUDIO: ManagedInput = {
   name: "Cappy Game Audio",
@@ -90,24 +100,40 @@ export async function findWindowSource(request: ObsRequester, scene: string): Pr
   });
   const [source]: readonly (WindowInput | undefined)[] = sources;
   if (source === undefined || sources.length > 1) {
-    const found: string = source === undefined ? "no visible Window Capture or Game Capture source" : "more than one visible Window Capture or Game Capture source";
+    const found: string =
+      source === undefined
+        ? "no visible Window Capture or Game Capture source"
+        : "more than one visible Window Capture or Game Capture source";
     return err(
-      sceneError(`OBS scene "${scene}" has ${found}, so recorder.window has nothing to point at the game; keep exactly one, or set recorder.managed`, {
-        scene,
-        sources: sources.map((entry: WindowInput): string => entry.name),
-      }),
+      sceneError(
+        `OBS scene "${scene}" has ${found}, so recorder.window has nothing to point at the game; keep exactly one, or set recorder.managed`,
+        {
+          scene,
+          sources: sources.map((entry: WindowInput): string => entry.name),
+        },
+      ),
     );
   }
   return ok(source);
 }
 
 /** Apply the settings that differ from the input's current ones. */
-async function updateSettings(request: ObsRequester, input: WindowInput, current: Readonly<Record<string, unknown>>): Promise<Result<void>> {
-  const changed: readonly (readonly [string, unknown])[] = Object.entries(input.settings).filter(([key, value]): boolean => current[key] !== value);
+async function updateSettings(
+  request: ObsRequester,
+  input: WindowInput,
+  current: Readonly<Record<string, unknown>>,
+): Promise<Result<void>> {
+  const changed: readonly (readonly [string, unknown])[] = Object.entries(input.settings).filter(
+    ([key, value]): boolean => current[key] !== value,
+  );
   if (changed.length === 0) {
     return ok(undefined);
   }
-  const updated = await request("SetInputSettings", { inputName: input.name, inputSettings: Object.fromEntries(changed), overlay: true }, emptySchema);
+  const updated = await request(
+    "SetInputSettings",
+    { inputName: input.name, inputSettings: Object.fromEntries(changed), overlay: true },
+    emptySchema,
+  );
   return updated.ok ? ok(undefined) : updated;
 }
 
@@ -118,7 +144,11 @@ export type WindowSearch = {
 };
 
 /** Look for the target among the open windows and point the inputs at it. */
-export async function pointAtWindow(request: ObsRequester, inputs: readonly WindowInput[], target: WindowTarget): Promise<Result<WindowSearch>> {
+export async function pointAtWindow(
+  request: ObsRequester,
+  inputs: readonly WindowInput[],
+  target: WindowTarget,
+): Promise<Result<WindowSearch>> {
   const [lister]: readonly (WindowInput | undefined)[] = inputs;
   if (lister === undefined) {
     return ok({ open: [] });
@@ -137,7 +167,11 @@ export async function pointAtWindow(request: ObsRequester, inputs: readonly Wind
     if (!current.ok) {
       return current;
     }
-    const pointed: Result<void> = await updateSettings(request, { name: input.name, settings: { ...input.settings, window: found.spec } }, current.value.inputSettings);
+    const pointed: Result<void> = await updateSettings(
+      request,
+      { name: input.name, settings: { ...input.settings, window: found.spec } },
+      current.value.inputSettings,
+    );
     if (!pointed.ok) {
       return pointed;
     }
@@ -174,7 +208,11 @@ async function reuseInput(request: ObsRequester, scene: string, input: ManagedIn
     return added.ok ? ok(undefined) : added;
   }
   if (!item.value.sceneItemEnabled) {
-    const shown = await request("SetSceneItemEnabled", { sceneName: scene, sceneItemId: item.value.sceneItemId, sceneItemEnabled: true }, emptySchema);
+    const shown = await request(
+      "SetSceneItemEnabled",
+      { sceneName: scene, sceneItemId: item.value.sceneItemId, sceneItemEnabled: true },
+      emptySchema,
+    );
     return shown.ok ? ok(undefined) : shown;
   }
   return ok(undefined);
@@ -186,7 +224,13 @@ async function reuseInput(request: ObsRequester, scene: string, input: ManagedIn
  * name can be neither created nor added to a scene, so those answers are
  * retried until the deadline.
  */
-async function ensureInput(request: ObsRequester, scene: string, input: ManagedInput, target: WindowTarget, deadline: number): Promise<Result<void>> {
+async function ensureInput(
+  request: ObsRequester,
+  scene: string,
+  input: ManagedInput,
+  target: WindowTarget,
+  deadline: number,
+): Promise<Result<void>> {
   for (;;) {
     const listed = await request("GetInputList", undefined, inputListSchema);
     if (!listed.ok) {
@@ -195,17 +239,24 @@ async function ensureInput(request: ObsRequester, scene: string, input: ManagedI
     const existing = listed.value.inputs.find((entry): boolean => entry.inputName === input.name);
     if (existing !== undefined && existing.unversionedInputKind !== input.kind) {
       return err(
-        sceneError(`OBS already has an input named "${input.name}" of kind ${existing.unversionedInputKind}; rename it so Cappy can create its own`, {
-          input: input.name,
-          kind: existing.unversionedInputKind,
-          expected: input.kind,
-        }),
+        sceneError(
+          `OBS already has an input named "${input.name}" of kind ${existing.unversionedInputKind}; rename it so Cappy can create its own`,
+          {
+            input: input.name,
+            kind: existing.unversionedInputKind,
+            expected: input.kind,
+          },
+        ),
       );
     }
     let ensured: Result<unknown>;
     if (existing === undefined) {
       const inputSettings: Readonly<Record<string, unknown>> = { ...input.settings, window: "" };
-      ensured = await request("CreateInput", { sceneName: scene, inputName: input.name, inputKind: input.kind, inputSettings, sceneItemEnabled: true }, emptySchema);
+      ensured = await request(
+        "CreateInput",
+        { sceneName: scene, inputName: input.name, inputKind: input.kind, inputSettings, sceneItemEnabled: true },
+        emptySchema,
+      );
     } else {
       ensured = await reuseInput(request, scene, input, target);
     }
@@ -247,7 +298,11 @@ async function fitToCanvas(request: ObsRequester, scene: string, source: string)
   if (Object.entries(fitted).every(([key, value]): boolean => current[key] === value)) {
     return ok(undefined);
   }
-  const placed = await request("SetSceneItemTransform", { sceneName: scene, sceneItemId: item.value.sceneItemId, sceneItemTransform: fitted }, emptySchema);
+  const placed = await request(
+    "SetSceneItemTransform",
+    { sceneName: scene, sceneItemId: item.value.sceneItemId, sceneItemTransform: fitted },
+    emptySchema,
+  );
   return placed.ok ? ok(undefined) : placed;
 }
 
@@ -301,7 +356,11 @@ async function readMuted(request: ObsRequester, inputName: string): Promise<Resu
  * with each input it mutes, so they can be turned back on afterwards even
  * when a later request fails.
  */
-export async function isolateGameAudio(request: ObsRequester, inputs: readonly WindowInput[], muted: (inputName: string) => void): Promise<Result<void>> {
+export async function isolateGameAudio(
+  request: ObsRequester,
+  inputs: readonly WindowInput[],
+  muted: (inputName: string) => void,
+): Promise<Result<void>> {
   const listed = await request("GetInputList", undefined, inputListSchema);
   if (!listed.ok) {
     return listed;

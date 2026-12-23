@@ -32,6 +32,16 @@ export function renderAddon(result: CommandResult<AddonReport>): string {
   if (result.data.changed.length === 0) {
     return "The Cappy " + result.data.version + " Godot addon is up to date.\n";
   }
-  return "Installed the Cappy " + result.data.version + " Godot addon in " + result.data.projectDir + ".\n"
-    + "Verified " + result.data.files.length + " files; wrote " + result.data.lock + ".\n";
+  return (
+    "Installed the Cappy " +
+    result.data.version +
+    " Godot addon in " +
+    result.data.projectDir +
+    ".\n" +
+    "Verified " +
+    result.data.files.length +
+    " files; wrote " +
+    result.data.lock +
+    ".\n"
+  );
 }

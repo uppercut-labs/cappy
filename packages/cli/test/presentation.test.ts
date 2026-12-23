@@ -5,21 +5,27 @@ import { type Harness, configure, createHarness, disposeHarness, runCli } from "
 
 let harness: Harness;
 /** Simulator capabilities that include presentation. */
-const PRESENTING = { capabilities: ["scenarios", "freeform_recording", "replay", "deterministic_replay", "time_scale", "alternate_cameras"] };
+const PRESENTING = {
+  capabilities: ["scenarios", "freeform_recording", "replay", "deterministic_replay", "time_scale", "alternate_cameras"],
+};
 
 beforeEach(async () => {
   harness = await createHarness("cappy-presentation-");
-  await configure(harness, {}, {
-    presets: {
-      trailer: { scene: "Capture" },
-      slowmo: {
-        scene: "Capture",
-        presentation: { timeScale: 0.5, camera: "close" },
-        derivatives: [{ kind: "still", role: "jump", options: { at: { event: "JUMP" } } }],
+  await configure(
+    harness,
+    {},
+    {
+      presets: {
+        trailer: { scene: "Capture" },
+        slowmo: {
+          scene: "Capture",
+          presentation: { timeScale: 0.5, camera: "close" },
+          derivatives: [{ kind: "still", role: "jump", options: { at: { event: "JUMP" } } }],
+        },
+        drone: { scene: "Capture", presentation: { camera: "drone" } },
       },
-      drone: { scene: "Capture", presentation: { camera: "drone" } },
     },
-  });
+  );
 });
 
 afterEach(async () => {
@@ -60,13 +66,20 @@ describe("presentation for replays", () => {
 
   it("replays in slow motion with presented event times, records the presentation, and anchors to it", async () => {
     const sessionId = await recordSession();
-    const stored = JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", sessionId, "timeline.json"), "utf8")) as { type: string; t: number }[];
+    const stored = JSON.parse(await readFile(path.join(harness.project, ".cappy/sessions", sessionId, "timeline.json"), "utf8")) as {
+      type: string;
+      t: number;
+    }[];
     const { code, result } = await runCli(harness, ["replay", sessionId, "-p", "slowmo"], { sim: PRESENTING });
     expect(code, JSON.stringify(result["error"])).toBe(0);
     const manifest = await manifestOf(result["data"]);
     expect(manifest["identity"]["presentation"]).toEqual({ timeScale: 0.5, camera: "close" });
     const offset = manifest["timing"]["sync"]["adapterOffsetMs"] as number;
-    const game = manifest["timing"]["timeline"].filter((event: { source: string }) => event.source === "adapter") as { type: string; t: number; payload: { simT: number } }[];
+    const game = manifest["timing"]["timeline"].filter((event: { source: string }) => event.source === "adapter") as {
+      type: string;
+      t: number;
+      payload: { simT: number };
+    }[];
     expect(game.map((event) => event.type)).toEqual(stored.map((event) => event.type));
     game.forEach((event, index) => {
       expect(event.payload.simT).toBe(stored[index]?.t);

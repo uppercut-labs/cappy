@@ -2,7 +2,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type Result, type VideoCheck, parseConfig, resolveExecutable, runProcess, videoCheckSchema } from "@uppercut-labs/cappy-internal-core";
+import {
+  type Result,
+  type VideoCheck,
+  parseConfig,
+  resolveExecutable,
+  runProcess,
+  videoCheckSchema,
+} from "@uppercut-labs/cappy-internal-core";
 import {
   type VideoJudgement,
   type VideoMeasurement,
@@ -32,7 +39,11 @@ function presetCheck(check: unknown) {
 const quiet: VideoMeasurement = { durationMs: 10_000, blackMs: 0, isAllBlack: false, longestStillMs: 400, audioTracks: 0 };
 const good: VideoMeasurement = { ...quiet, audioTracks: 1, loudest: { peakDb: -6, meanDb: -20 } };
 
-const verdicts = (judged: VideoJudgement): string[] => [judged.report.black.verdict, judged.report.frozen.verdict, judged.report.sound.verdict];
+const verdicts = (judged: VideoJudgement): string[] => [
+  judged.report.black.verdict,
+  judged.report.frozen.verdict,
+  judged.report.sound.verdict,
+];
 
 describe("judging a measured master", () => {
   it("passes a master with a moving picture and sound, with or without a check key", () => {
@@ -54,7 +65,10 @@ describe("judging a measured master", () => {
     const judged: VideoJudgement = judgeVideo({ ...good, longestStillMs: 7_200, loudest: { peakDb: -91, meanDb: -91 } }, undefined);
     expect(verdicts(judged)).toEqual(["passed", "warning", "warning"]);
     expect(judged.failure).toBeUndefined();
-    expect(judged.warnings).toEqual(["the picture stood still for 7.2 s; the limit is 5 s", "the finished video has no sound: its loudest sample is -91 dBFS"]);
+    expect(judged.warnings).toEqual([
+      "the picture stood still for 7.2 s; the limit is 5 s",
+      "the finished video has no sound: its loudest sample is -91 dBFS",
+    ]);
     expect(judged.report.frozen).toEqual({ verdict: "warning", longestMs: 7_200, maxMs: 5_000 });
     expect(judged.checks.map((entry) => entry.name)).toEqual(["video.black"]);
   });
@@ -97,7 +111,11 @@ describe("judging a measured master", () => {
 });
 
 /** Lines as the check's FFmpeg run logs them. */
-function log(parts: { edges?: readonly (readonly ["start" | "end", number])[]; still?: readonly (readonly [number, number])[]; peaks?: readonly number[] }): string {
+function log(parts: {
+  edges?: readonly (readonly ["start" | "end", number])[];
+  still?: readonly (readonly [number, number])[];
+  peaks?: readonly number[];
+}): string {
   const edges = parts.edges ?? [["start", 61]];
   return [
     "Input #0, matroska,webm, from 'master.mkv':",
@@ -130,7 +148,21 @@ function measured(result: Result<VideoMeasurement>): VideoMeasurement {
 describe("reading the check's FFmpeg log", () => {
   it("measures duration, black time, the longest still stretch, and the loudest track", () => {
     const value = measured(
-      parseVideoLog(log({ edges: [["start", 0], ["end", 15], ["start", 61]], still: [[0, 0.5], [1, 1.75]], peaks: [-91, -12.5] }), 2),
+      parseVideoLog(
+        log({
+          edges: [
+            ["start", 0],
+            ["end", 15],
+            ["start", 61],
+          ],
+          still: [
+            [0, 0.5],
+            [1, 1.75],
+          ],
+          peaks: [-91, -12.5],
+        }),
+        2,
+      ),
     );
     expect(value).toEqual({
       durationMs: 2_000,
@@ -143,11 +175,50 @@ describe("reading the check's FFmpeg log", () => {
   });
 
   it("calls a master black only when its one black stretch runs from the first frame to the last", () => {
-    expect(measured(parseVideoLog(log({ edges: [["start", 0], ["end", 60], ["start", 61]] }), 0)).isAllBlack).toBe(true);
+    expect(
+      measured(
+        parseVideoLog(
+          log({
+            edges: [
+              ["start", 0],
+              ["end", 60],
+              ["start", 61],
+            ],
+          }),
+          0,
+        ),
+      ).isAllBlack,
+    ).toBe(true);
     // The last frame has a picture.
-    expect(measured(parseVideoLog(log({ edges: [["start", 0], ["end", 59], ["start", 61]] }), 0)).isAllBlack).toBe(false);
+    expect(
+      measured(
+        parseVideoLog(
+          log({
+            edges: [
+              ["start", 0],
+              ["end", 59],
+              ["start", 61],
+            ],
+          }),
+          0,
+        ),
+      ).isAllBlack,
+    ).toBe(false);
     // The first frame has one.
-    expect(measured(parseVideoLog(log({ edges: [["start", 1], ["end", 60], ["start", 61]] }), 0)).isAllBlack).toBe(false);
+    expect(
+      measured(
+        parseVideoLog(
+          log({
+            edges: [
+              ["start", 1],
+              ["end", 60],
+              ["start", 61],
+            ],
+          }),
+          0,
+        ),
+      ).isAllBlack,
+    ).toBe(false);
   });
 
   it("ignores the two appended frames in a still stretch", () => {
@@ -168,8 +239,23 @@ describe("reading the check's FFmpeg log", () => {
   it.each([
     ["an empty log", "", 0, "blackdetect"],
     ["no appended black frame", log({ edges: [] }), 0, "blackdetect"],
-    ["a black stretch that never ends", log({ edges: [["start", 0], ["start", 61]] }), 0, "blackdetect"],
-    ["a frame time that is not a number", "[Parsed_metadata_5 @ 0x1] frame:61 pts:2 pts_time:NOPTS\n[Parsed_metadata_5 @ 0x1] lavfi.black_start=x", 0, "blackdetect"],
+    [
+      "a black stretch that never ends",
+      log({
+        edges: [
+          ["start", 0],
+          ["start", 61],
+        ],
+      }),
+      0,
+      "blackdetect",
+    ],
+    [
+      "a frame time that is not a number",
+      "[Parsed_metadata_5 @ 0x1] frame:61 pts:2 pts_time:NOPTS\n[Parsed_metadata_5 @ 0x1] lavfi.black_start=x",
+      0,
+      "blackdetect",
+    ],
     ["a still stretch without an end", `${log({})}\n[Parsed_freezedetect_7 @ 0x2] lavfi.freezedetect.freeze_start: 1`, 0, "freezedetect"],
     ["a still stretch at no time", `${log({})}\n[Parsed_freezedetect_7 @ 0x2] lavfi.freezedetect.freeze_start: nan`, 0, "freezedetect"],
     ["a missing sound track", log({ peaks: [-6] }), 2, "volumedetect"],
@@ -196,7 +282,9 @@ describe.runIf(ffmpeg !== undefined && ffprobe !== undefined)("checking generate
 
   async function generate(name: string, args: readonly string[]): Promise<string> {
     const file: string = path.join(directory, name);
-    const run = await runProcess(tools.ffmpeg, ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", ...args, file], { timeoutMs: 60_000 });
+    const run = await runProcess(tools.ffmpeg, ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", ...args, file], {
+      timeoutMs: 60_000,
+    });
     expect(run.exitCode, run.stderr).toBe(0);
     return file;
   }
@@ -233,7 +321,19 @@ describe.runIf(ffmpeg !== undefined && ffprobe !== undefined)("checking generate
     ["limited range", "tv", "yuv420p"],
     ["full range", "pc", "yuvj420p"],
   ])("fails a clip that is black throughout (%s), as black only", async (_name, range, pixels) => {
-    const file: string = await generate(`black-${range}.mkv`, [...black(6), ...tone, "-vf", `scale=out_range=${range},format=${pixels}`, "-c:v", "libx264", "-color_range", range, "-c:a", "aac", "-shortest"]);
+    const file: string = await generate(`black-${range}.mkv`, [
+      ...black(6),
+      ...tone,
+      "-vf",
+      `scale=out_range=${range},format=${pixels}`,
+      "-c:v",
+      "libx264",
+      "-color_range",
+      range,
+      "-c:a",
+      "aac",
+      "-shortest",
+    ]);
     const value = await measure(file);
     expect(value.isAllBlack).toBe(true);
     expect(value.blackMs).toBe(value.durationMs);
@@ -243,12 +343,31 @@ describe.runIf(ffmpeg !== undefined && ffprobe !== undefined)("checking generate
   });
 
   it("fails a short black clip without sound, like a recording of an empty scene", async () => {
-    const file: string = await generate("empty-scene.mkv", [...lavfi("color=c=black:size=1280x720:rate=60"), "-frames:v", "143", "-c:v", "libx264", "-pix_fmt", "yuv420p"]);
+    const file: string = await generate("empty-scene.mkv", [
+      ...lavfi("color=c=black:size=1280x720:rate=60"),
+      "-frames:v",
+      "143",
+      "-c:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+    ]);
     expect((await judge(file, undefined)).failure?.code).toBe("VIDEO_BLACK");
   });
 
   it("passes a clip that starts black and then shows a picture, and one that ends black", async () => {
-    const concat = (first: string[], second: string[]): string[] => [...first, ...second, ...tone, "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-map", "2:a", ...encode];
+    const concat = (first: string[], second: string[]): string[] => [
+      ...first,
+      ...second,
+      ...tone,
+      "-filter_complex",
+      "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+      "-map",
+      "[v]",
+      "-map",
+      "2:a",
+      ...encode,
+    ];
     const startsBlack = await measure(await generate("starts-black.mkv", concat(black(3), moving(3))));
     expect(startsBlack.isAllBlack).toBe(false);
     expect(Math.abs(startsBlack.blackMs - 3_000)).toBeLessThan(50);
@@ -258,7 +377,15 @@ describe.runIf(ffmpeg !== undefined && ffprobe !== undefined)("checking generate
   });
 
   it("does not call a dark scene with one small light black", async () => {
-    const file: string = await generate("dark.mkv", [...lavfi("color=c=0x080808:size=640x360:rate=30:duration=2"), "-vf", "drawbox=x=300:y=100:w=6:h=6:color=0x808080:t=fill", "-c:v", "libx264", "-pix_fmt", "yuv420p"]);
+    const file: string = await generate("dark.mkv", [
+      ...lavfi("color=c=0x080808:size=640x360:rate=30:duration=2"),
+      "-vf",
+      "drawbox=x=300:y=100:w=6:h=6:color=0x808080:t=fill",
+      "-c:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+    ]);
     expect((await measure(file)).isAllBlack).toBe(false);
   });
 
@@ -274,7 +401,19 @@ describe.runIf(ffmpeg !== undefined && ffprobe !== undefined)("checking generate
 
   it("finds a stretch that freezes in the middle of a moving picture", async () => {
     const picture: string[] = await still(6);
-    const file: string = await generate("frozen-middle.mkv", [...moving(2), ...picture, ...moving(2), "-filter_complex", "[0:v]setsar=1[a];[1:v]setsar=1,format=yuv420p[b];[2:v]setsar=1[c];[a][b][c]concat=n=3:v=1:a=0[v]", "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p"]);
+    const file: string = await generate("frozen-middle.mkv", [
+      ...moving(2),
+      ...picture,
+      ...moving(2),
+      "-filter_complex",
+      "[0:v]setsar=1[a];[1:v]setsar=1,format=yuv420p[b];[2:v]setsar=1[c];[a][b][c]concat=n=3:v=1:a=0[v]",
+      "-map",
+      "[v]",
+      "-c:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+    ]);
     const value = await measure(file);
     expect(Math.abs(value.longestStillMs - 6_000)).toBeLessThan(150);
   });
@@ -294,7 +433,19 @@ describe.runIf(ffmpeg !== undefined && ffprobe !== undefined)("checking generate
   });
 
   it("still finds a freeze through a lossy encoder's keyframes", async () => {
-    const file: string = await generate("frozen-lossy.mkv", [...(await still(8)), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "35", "-g", "60", "-pix_fmt", "yuv420p"]);
+    const file: string = await generate("frozen-lossy.mkv", [
+      ...(await still(8)),
+      "-c:v",
+      "libx264",
+      "-preset",
+      "ultrafast",
+      "-crf",
+      "35",
+      "-g",
+      "60",
+      "-pix_fmt",
+      "yuv420p",
+    ]);
     expect((await measure(file)).longestStillMs).toBeGreaterThan(5_000);
   });
 
@@ -312,7 +463,18 @@ describe.runIf(ffmpeg !== undefined && ffprobe !== undefined)("checking generate
   });
 
   it("passes sound on any of several audio tracks", async () => {
-    const file: string = await generate("two-tracks.mkv", [...moving(3), ...silence, ...tone, "-map", "0:v", "-map", "1:a", "-map", "2:a", ...encode]);
+    const file: string = await generate("two-tracks.mkv", [
+      ...moving(3),
+      ...silence,
+      ...tone,
+      "-map",
+      "0:v",
+      "-map",
+      "1:a",
+      "-map",
+      "2:a",
+      ...encode,
+    ]);
     const judged: VideoJudgement = await judge(file, {});
     expect(judged.report.sound).toMatchObject({ verdict: "passed", tracks: 2 });
   });

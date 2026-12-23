@@ -94,7 +94,11 @@ export function portableObsHome(env: NodeJS.ProcessEnv): string {
   return configured === undefined || configured === "" ? path.join(homedir(), ".cappy-obs") : path.resolve(configured);
 }
 
-export function portableObsHost(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform, arch: string = process.arch): PortableObsHost {
+export function portableObsHost(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): PortableObsHost {
   return { home: portableObsHome(env), platform, arch, release: PORTABLE_OBS_RELEASE };
 }
 
@@ -116,7 +120,9 @@ async function isFile(file: string): Promise<boolean> {
 }
 
 async function missingFiles(directory: string): Promise<readonly string[]> {
-  const present: readonly boolean[] = await Promise.all(REQUIRED_FILES.map((file: string): Promise<boolean> => isFile(path.join(directory, file))));
+  const present: readonly boolean[] = await Promise.all(
+    REQUIRED_FILES.map((file: string): Promise<boolean> => isFile(path.join(directory, file))),
+  );
   return REQUIRED_FILES.filter((_file: string, index: number): boolean => present[index] !== true);
 }
 
@@ -147,7 +153,13 @@ function installFailure(message: string, details?: Record<string, unknown>): Cap
   return cappyError("TOOL_FAILED", message, OPERATION, details === undefined ? {} : { details });
 }
 
-async function writeResponse(body: ReadableStream<Uint8Array>, file: FileHandle, release: ObsRelease, options: InstallOptions, received: () => unknown): Promise<{ bytes: number; sha256: string }> {
+async function writeResponse(
+  body: ReadableStream<Uint8Array>,
+  file: FileHandle,
+  release: ObsRelease,
+  options: InstallOptions,
+  received: () => unknown,
+): Promise<{ bytes: number; sha256: string }> {
   const hash: Hash = createHash("sha256");
   let bytes: number = 0;
   let reported: number = 0;
@@ -220,7 +232,13 @@ async function renameWithRetries(from: string, to: string): Promise<void> {
   }
 }
 
-async function unpackAndPlace(host: PortableObsHost, state: PortableObsState, staging: string, zip: string, unpack: Unpack): Promise<Result<void>> {
+async function unpackAndPlace(
+  host: PortableObsHost,
+  state: PortableObsState,
+  staging: string,
+  zip: string,
+  unpack: Unpack,
+): Promise<Result<void>> {
   const staged: string = path.join(staging, "obs");
   await mkdir(staged);
   const unpacked: RunResult = await unpack(zip, staged);
@@ -237,7 +255,12 @@ async function unpackAndPlace(host: PortableObsHost, state: PortableObsState, st
   if (state.kind === "incomplete") {
     // A repair keeps the profile, which the user may have edited.
     const config: string = path.join(state.directory, "config");
-    if (await stat(config).then((): boolean => true, (): boolean => false)) {
+    if (
+      await stat(config).then(
+        (): boolean => true,
+        (): boolean => false,
+      )
+    ) {
       await renameWithRetries(config, path.join(staged, "config"));
     }
     await rm(state.directory, { recursive: true, force: true, maxRetries: 5 });
@@ -274,7 +297,9 @@ export async function installPortableObs(host: PortableObsHost, options: Install
     const placed: Result<void> = await unpackAndPlace(host, state, staging, zip, options.unpack ?? unpackWithWindowsTar);
     return placed.ok ? ok({ version: release.version, directory: state.directory, changed: true }) : placed;
   } catch (cause) {
-    return err(installFailure(`the portable OBS could not be installed in ${host.home}: ${cause instanceof Error ? cause.message : String(cause)}`));
+    return err(
+      installFailure(`the portable OBS could not be installed in ${host.home}: ${cause instanceof Error ? cause.message : String(cause)}`),
+    );
   } finally {
     if (staging !== undefined) {
       await rm(staging, { recursive: true, force: true, maxRetries: 5 }).catch((): void => undefined);

@@ -15,7 +15,14 @@ import {
 } from "@uppercut-labs/cappy-internal-core";
 import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
 import { z } from "zod";
-import { type DerivativeTime, type EventAnchor, derivativeTimeSchema, describeAnchor, findAnchorEvent, findAnchorEvents } from "./anchors.js";
+import {
+  type DerivativeTime,
+  type EventAnchor,
+  derivativeTimeSchema,
+  describeAnchor,
+  findAnchorEvent,
+  findAnchorEvents,
+} from "./anchors.js";
 import { type MediaInfo, probeMedia } from "./probe.js";
 
 const encode = {
@@ -113,7 +120,10 @@ export function validateDerivatives(derivatives: readonly DerivativeSpec[]): Res
  * or for `occurrence: "every"` one per matching event (`<role>-1`, `<role>-2`,
  * ...), each pinned to its occurrence. At most MAX_EVERY_OUTPUTS are made.
  */
-export function expandDerivative(derivative: DerivativeSpec, context: TimingContext): Result<{ derivatives: DerivativeSpec[]; warnings: string[] }> {
+export function expandDerivative(
+  derivative: DerivativeSpec,
+  context: TimingContext,
+): Result<{ derivatives: DerivativeSpec[]; warnings: string[] }> {
   const key = everyKey(derivative);
   if (key === undefined) {
     return ok({ derivatives: [derivative], warnings: [] });
@@ -127,7 +137,9 @@ export function expandDerivative(derivative: DerivativeSpec, context: TimingCont
   const count = Math.min(matches.length, MAX_EVERY_OUTPUTS);
   const warnings =
     matches.length > MAX_EVERY_OUTPUTS
-      ? [`derivative "${derivative.role}" matched ${matches.length} events; only the first ${MAX_EVERY_OUTPUTS} were produced (${matches.length - MAX_EVERY_OUTPUTS} skipped)`]
+      ? [
+          `derivative "${derivative.role}" matched ${matches.length} events; only the first ${MAX_EVERY_OUTPUTS} were produced (${matches.length - MAX_EVERY_OUTPUTS} skipped)`,
+        ]
       : [];
   const derivatives = Array.from({ length: count }, (_, index) => ({
     ...derivative,
@@ -199,7 +211,9 @@ export function resolveTiming(derivative: DerivativeSpec, context: TimingContext
       return ok({ ms: time * 1000 });
     }
     const event = findAnchorEvent(context.timeline, time, notBeforeMs);
-    return event === undefined ? err(anchorError(derivative, which, time)) : ok({ ms: event.t + time.offset * 1000, eventId: event.id, anchorMs: event.t });
+    return event === undefined
+      ? err(anchorError(derivative, which, time))
+      : ok({ ms: event.t + time.offset * 1000, eventId: event.id, anchorMs: event.t });
   };
   switch (derivative.kind) {
     case "mp4":
@@ -227,15 +241,22 @@ export function resolveTiming(derivative: DerivativeSpec, context: TimingContext
         const clampedStart = Math.max(0, startMs);
         const clampedEnd = context.masterDurationMs === undefined ? endMs : Math.min(context.masterDurationMs, endMs);
         if (clampedStart !== startMs || clampedEnd !== endMs) {
-          warnings.push(`clip "${derivative.role}" window ${startMs}-${endMs} ms was clamped to the master (${clampedStart}-${clampedEnd} ms)`);
+          warnings.push(
+            `clip "${derivative.role}" window ${startMs}-${endMs} ms was clamped to the master (${clampedStart}-${clampedEnd} ms)`,
+          );
         }
         [startMs, endMs] = [clampedStart, clampedEnd];
         if (endMs <= startMs) {
           return err(
-            cappyError("DERIVATIVE_WINDOW_EMPTY", `derivative "${derivative.role}": its window is empty once clamped to the master`, "media.derive", {
-              details: { role: derivative.role, startMs, endMs, masterDurationMs: context.masterDurationMs },
-              retryable: false,
-            }),
+            cappyError(
+              "DERIVATIVE_WINDOW_EMPTY",
+              `derivative "${derivative.role}": its window is empty once clamped to the master`,
+              "media.derive",
+              {
+                details: { role: derivative.role, startMs, endMs, masterDurationMs: context.masterDurationMs },
+                retryable: false,
+              },
+            ),
           );
         }
       }
@@ -304,7 +325,19 @@ export function ffmpegArguments(
     }
     case "thumbnail": {
       const options = OPTION_SCHEMAS.thumbnail.parse(derivative.options);
-      return [...base, ...frameAtOrBefore(timing.at?.ms ?? 0), "-i", input, "-vf", `scale=${options.width}:-2`, "-q:v", "3", "-update", "1", output];
+      return [
+        ...base,
+        ...frameAtOrBefore(timing.at?.ms ?? 0),
+        "-i",
+        input,
+        "-vf",
+        `scale=${options.width}:-2`,
+        "-q:v",
+        "3",
+        "-update",
+        "1",
+        output,
+      ];
     }
     case "still": {
       return [...base, ...frameAtOrBefore(timing.at?.ms ?? 0), "-i", input, "-update", "1", output];
@@ -366,15 +399,24 @@ export async function produceDerivative(
     ...(timing.value.at === undefined ? {} : { at: timing.value.at }),
     ...(timing.value.warnings.length === 0 ? {} : { timingWarnings: timing.value.warnings }),
   };
-  const run = await runProcess(options.ffmpeg.path, ffmpegArguments(derivative, master.hostPath, temp, timing.value), { timeoutMs: options.timeoutMs });
+  const run = await runProcess(options.ffmpeg.path, ffmpegArguments(derivative, master.hostPath, temp, timing.value), {
+    timeoutMs: options.timeoutMs,
+  });
   if (run.exitCode !== 0) {
     await discard();
-    return err(derivativeError(derivative, run.timedOut ? "FFmpeg timed out" : `FFmpeg exited with ${String(run.exitCode)}`, { stderr: run.stderr.slice(-800), ...resolved }));
+    return err(
+      derivativeError(derivative, run.timedOut ? "FFmpeg timed out" : `FFmpeg exited with ${String(run.exitCode)}`, {
+        stderr: run.stderr.slice(-800),
+        ...resolved,
+      }),
+    );
   }
   const produced = await stat(temp).catch(() => undefined);
   if (produced === undefined || produced.size === 0) {
     await discard();
-    return err(derivativeError(derivative, produced === undefined ? "FFmpeg produced no output" : "FFmpeg produced an empty file", resolved));
+    return err(
+      derivativeError(derivative, produced === undefined ? "FFmpeg produced no output" : "FFmpeg produced an empty file", resolved),
+    );
   }
   const media = await probeMedia(options.ffprobe, temp, { timeoutMs: options.timeoutMs });
   if (!media.ok) {

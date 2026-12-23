@@ -11,9 +11,7 @@ export const DEFAULT_WORKSPACE_DIR = ".cappy";
 
 const LOOPBACK_HOSTS = ["127.0.0.1", "::1", "localhost"] as const;
 
-const idSchema = z
-  .string()
-  .regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, "use 1-64 lowercase letters, digits, '-' or '_'");
+const idSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, "use 1-64 lowercase letters, digits, '-' or '_'");
 
 const nonEmpty = z.string().trim().min(1);
 
@@ -81,9 +79,7 @@ const obsSchema = z.strictObject({
     .string()
     .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "use an environment variable name")
     .optional(),
-  password: z
-    .never({ error: "do not store the OBS password in config; set obs.passwordEnv to an environment variable name" })
-    .optional(),
+  password: z.never({ error: "do not store the OBS password in config; set obs.passwordEnv to an environment variable name" }).optional(),
   scene: nonEmpty.optional(),
   /** Switch OBS to `scene` before recording. Off unless explicitly enabled. */
   switchScene: z.boolean().default(false),
@@ -242,7 +238,11 @@ const presetSchema = z
       ctx.addIssue({ code: "custom", path: ["presentation", "camera"], message: "use an adapter-defined camera name" });
     }
     if ((preset.recorder?.kind === "movie" || preset.recorder?.kind === "window") && preset.scene !== undefined) {
-      ctx.addIssue({ code: "custom", path: ["scene"], message: `scene is an OBS setting; a preset with the ${preset.recorder.kind} recorder does not use OBS` });
+      ctx.addIssue({
+        code: "custom",
+        path: ["scene"],
+        message: `scene is an OBS setting; a preset with the ${preset.recorder.kind} recorder does not use OBS`,
+      });
     }
     const seen = new Set<string>();
     preset.derivatives.forEach((derivative, index) => {
@@ -294,7 +294,11 @@ export const configSchema = z
       ctx.addIssue({ code: "custom", path: ["defaultPreset"], message: `preset "${config.defaultPreset}" is not defined` });
     }
     if (BASE_BUILD in config.builds) {
-      ctx.addIssue({ code: "custom", path: ["builds", BASE_BUILD], message: `"${BASE_BUILD}" is reserved for the base game and cannot name a build` });
+      ctx.addIssue({
+        code: "custom",
+        path: ["builds", BASE_BUILD],
+        message: `"${BASE_BUILD}" is reserved for the base game and cannot name a build`,
+      });
     }
   });
 
@@ -397,17 +401,26 @@ export function gameArguments(game: CappyConfig["game"], movie?: MovieLaunch): R
   }
   const separator: number = game.args.indexOf("--");
   const template: string[] =
-    separator === -1 ? [...game.args, ...movie.launchArgs] : [...game.args.slice(0, separator), ...movie.launchArgs, ...game.args.slice(separator)];
+    separator === -1
+      ? [...game.args, ...movie.launchArgs]
+      : [...game.args.slice(0, separator), ...movie.launchArgs, ...game.args.slice(separator)];
   if (!template.some((arg: string) => arg.includes("{movieFile}") || arg.includes("{movieDir}"))) {
     return err(
-      cappyError("CONFIG_INVALID", "the movie recorder needs the game to write its frames: name {movieFile} or {movieDir} in recorder.launchArgs or game.args", "config.game", {
-        details: { tokens: [...MOVIE_TOKENS] },
-        retryable: false,
-      }),
+      cappyError(
+        "CONFIG_INVALID",
+        "the movie recorder needs the game to write its frames: name {movieFile} or {movieDir} in recorder.launchArgs or game.args",
+        "config.game",
+        {
+          details: { tokens: [...MOVIE_TOKENS] },
+          retryable: false,
+        },
+      ),
     );
   }
   return ok(
-    template.map((arg: string) => arg.replaceAll("{movieFile}", movie.movieFile).replaceAll("{movieDir}", movie.movieDir).replaceAll("{fps}", String(movie.fps))),
+    template.map((arg: string) =>
+      arg.replaceAll("{movieFile}", movie.movieFile).replaceAll("{movieDir}", movie.movieDir).replaceAll("{fps}", String(movie.fps)),
+    ),
   );
 }
 

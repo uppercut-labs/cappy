@@ -28,10 +28,7 @@ describe("capabilities", () => {
   });
 
   it("reports missing required capabilities", () => {
-    expect(missingCapabilities(["scenarios", "replay"], ["replay", "seek", "alternate_cameras"])).toEqual([
-      "seek",
-      "alternate_cameras",
-    ]);
+    expect(missingCapabilities(["scenarios", "replay"], ["replay", "seek", "alternate_cameras"])).toEqual(["seek", "alternate_cameras"]);
   });
 
   it("rejects malformed capability names", () => {
@@ -216,19 +213,29 @@ describe("manifest", () => {
   it("requires failed and cancelled manifests to record their error", () => {
     const failed = { ...successful, status: "failed", artifacts: [] };
     expect(manifestSchema.safeParse(failed).success).toBe(false);
-    expect(manifestSchema.safeParse({ ...failed, result: { ...failed.result, error: { code: "OBS_START_FAILED", message: "no" } } }).success).toBe(
-      true,
-    );
+    expect(
+      manifestSchema.safeParse({ ...failed, result: { ...failed.result, error: { code: "OBS_START_FAILED", message: "no" } } }).success,
+    ).toBe(true);
   });
 });
 
 describe("comparison manifest", () => {
   const sha = "a".repeat(64);
-  const side = (captureId: string) => ({ captureId, take: 1, master: { path: `captures/${captureId}/master.mkv`, sha256: sha }, alignedStartMs: 12 });
+  const side = (captureId: string) => ({
+    captureId,
+    take: 1,
+    master: { path: `captures/${captureId}/master.mkv`, sha256: sha },
+    alignedStartMs: 12,
+  });
   const completed = {
     comparisonVersion: 2,
     status: "succeeded",
-    identity: { comparisonId: "cmp_1", project: { id: "p", name: "P" }, source: { kind: "replay", sessionId: "ses_1" }, correlationId: "op_1" },
+    identity: {
+      comparisonId: "cmp_1",
+      project: { id: "p", name: "P" },
+      source: { kind: "replay", sessionId: "ses_1" },
+      correlationId: "op_1",
+    },
     createdAt: "2026-09-25T20:00:00.000Z",
     a: side("cap_a"),
     b: side("cap_b"),
@@ -251,7 +258,9 @@ describe("comparison manifest", () => {
     expect(valid({ ...completed, gates: { minSsim: 0.97 } })).toBe(false);
     expect(valid({ ...completed, status: "regressed", gates: { minSsim: 0.97 }, failedGates: ["minSsim"] })).toBe(true);
     expect(valid({ ...completed, status: "regressed", gates: { minSsim: 0.97, minFrameSsim: 0.9 }, failedGates: ["minSsim"] })).toBe(false);
-    expect(valid({ ...completed, status: "regressed", gates: { minSsim: 0.97, minFrameSsim: 0.9 }, failedGates: ["minSsim", "minFrameSsim"] })).toBe(true);
+    expect(
+      valid({ ...completed, status: "regressed", gates: { minSsim: 0.97, minFrameSsim: 0.9 }, failedGates: ["minSsim", "minFrameSsim"] }),
+    ).toBe(true);
     expect(valid({ ...completed, status: "regressed" })).toBe(false);
     expect(valid({ ...completed, comparisonVersion: 1 })).toBe(false);
   });
@@ -274,6 +283,9 @@ describe("comparison manifest", () => {
     expect(comparisonManifestSchema.safeParse(withoutStills).success).toBe(false);
     const failed = { ...withoutStills, status: "failed", scores: undefined, normalization: undefined };
     expect(comparisonManifestSchema.safeParse(failed).success).toBe(false);
-    expect(comparisonManifestSchema.safeParse({ ...failed, result: { ...failed.result, error: { code: "COMPARISON_FAILED", message: "no" } } }).success).toBe(true);
+    expect(
+      comparisonManifestSchema.safeParse({ ...failed, result: { ...failed.result, error: { code: "COMPARISON_FAILED", message: "no" } } })
+        .success,
+    ).toBe(true);
   });
 });

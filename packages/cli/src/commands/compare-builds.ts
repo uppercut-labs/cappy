@@ -1,4 +1,13 @@
-import { BASE_BUILD, type CommandResult, cappyError, commandFailure, commandSuccess, loadConfig, newCorrelationId, selectBuild } from "@uppercut-labs/cappy-internal-core";
+import {
+  BASE_BUILD,
+  type CommandResult,
+  cappyError,
+  commandFailure,
+  commandSuccess,
+  loadConfig,
+  newCorrelationId,
+  selectBuild,
+} from "@uppercut-labs/cappy-internal-core";
 import type { CommandContext } from "../context.js";
 import { type CompareReport, compare, parseGates } from "./compare.js";
 import { type ReplayReport, replay } from "./replay.js";
@@ -54,7 +63,10 @@ export async function compareBuilds(context: CommandContext): Promise<CommandRes
   const builds = { a: buildA, b: buildB };
 
   // Both builds must exist before anything launches.
-  const loaded = await loadConfig({ projectDir: context.projectDir, ...(context.configPath === undefined ? {} : { configPath: context.configPath }) });
+  const loaded = await loadConfig({
+    projectDir: context.projectDir,
+    ...(context.configPath === undefined ? {} : { configPath: context.configPath }),
+  });
   if (!loaded.ok) {
     return commandFailure(COMMAND, loaded.error, { correlationId, data: { builds } });
   }
@@ -67,7 +79,9 @@ export async function compareBuilds(context: CommandContext): Promise<CommandRes
 
   const replaying = SESSION_ID.test(source);
   // Gates belong to the comparison, not to the captures.
-  const captureFlags = Object.fromEntries(Object.entries(context.flags).filter(([name]) => !(GATE_FLAGS as readonly string[]).includes(name)));
+  const captureFlags = Object.fromEntries(
+    Object.entries(context.flags).filter(([name]) => !(GATE_FLAGS as readonly string[]).includes(name)),
+  );
   const captureWith = async (build: string): Promise<CommandResult<RunReport | ReplayReport>> => {
     const step: CommandContext = {
       ...context,
@@ -81,7 +95,11 @@ export async function compareBuilds(context: CommandContext): Promise<CommandRes
 
   const a = await captureWith(buildA);
   if (!a.ok) {
-    return commandFailure(COMMAND, a.error, { correlationId, warnings: a.warnings, data: { builds, ...(a.data === undefined ? {} : { a: a.data }) } });
+    return commandFailure(COMMAND, a.error, {
+      correlationId,
+      warnings: a.warnings,
+      data: { builds, ...(a.data === undefined ? {} : { a: a.data }) },
+    });
   }
   const b = await captureWith(buildB);
   if (!b.ok) {
@@ -95,7 +113,10 @@ export async function compareBuilds(context: CommandContext): Promise<CommandRes
   const idA = captureIdOf(a.data);
   const idB = captureIdOf(b.data);
   if (idA === undefined || idB === undefined) {
-    return commandFailure(COMMAND, cappyError("INTERNAL_ERROR", "a build capture produced no capture ID", COMMAND), { correlationId, data: { builds, a: a.data, b: b.data } });
+    return commandFailure(COMMAND, cappyError("INTERNAL_ERROR", "a build capture produced no capture ID", COMMAND), {
+      correlationId,
+      data: { builds, a: a.data, b: b.data },
+    });
   }
 
   const compared = await compare({
@@ -106,5 +127,7 @@ export async function compareBuilds(context: CommandContext): Promise<CommandRes
   });
   const data: CompareBuildsReport = { builds, a: a.data, b: b.data, ...(compared.data === undefined ? {} : { comparison: compared.data }) };
   const warnings = [...a.warnings, ...b.warnings, ...compared.warnings];
-  return compared.ok ? commandSuccess(COMMAND, data, { correlationId, warnings }) : commandFailure(COMMAND, compared.error, { correlationId, warnings, data });
+  return compared.ok
+    ? commandSuccess(COMMAND, data, { correlationId, warnings })
+    : commandFailure(COMMAND, compared.error, { correlationId, warnings, data });
 }

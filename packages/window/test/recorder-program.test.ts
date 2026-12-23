@@ -14,19 +14,33 @@ const packageDir: string = fileURLToPath(new URL("..", import.meta.url));
 const recorder: string = path.join(packageDir, "prebuilt/cappy-window-recorder");
 
 function notHere(): string | undefined {
-  return process.platform === "darwin" && process.arch === "arm64" ? undefined : `needs Apple silicon macOS, and this is ${process.platform} ${process.arch}`;
+  return process.platform === "darwin" && process.arch === "arm64"
+    ? undefined
+    : `needs Apple silicon macOS, and this is ${process.platform} ${process.arch}`;
 }
 const skipReason: string | undefined = notHere();
 const reasonNote: string = skipReason === undefined ? "" : ` (skipped: ${skipReason})`;
 
-function run(args: readonly string[], input: string = ""): { readonly status: number | null; readonly lines: readonly unknown[]; readonly stderr: string } {
+function run(
+  args: readonly string[],
+  input: string = "",
+): { readonly status: number | null; readonly lines: readonly unknown[]; readonly stderr: string } {
   const result = spawnSync(recorder, args, { encoding: "utf8", input, timeout: 20_000 });
-  return { status: result.status, stderr: result.stderr, lines: result.stdout.split("\n").filter(Boolean).map((line: string): unknown => JSON.parse(line)) };
+  return {
+    status: result.status,
+    stderr: result.stderr,
+    lines: result.stdout
+      .split("\n")
+      .filter(Boolean)
+      .map((line: string): unknown => JSON.parse(line)),
+  };
 }
 
 describe("the committed window recorder", () => {
   it("was built from the sources beside it", async () => {
-    const { recorderProblem } = (await import(path.join(packageDir, "../../scripts/window-recorder.mjs"))) as { recorderProblem: () => string | undefined };
+    const { recorderProblem } = (await import(path.join(packageDir, "../../scripts/window-recorder.mjs"))) as {
+      recorderProblem: () => string | undefined;
+    };
     expect(recorderProblem()).toBeUndefined();
   });
 });
@@ -51,11 +65,21 @@ describe.skipIf(skipReason !== undefined)(`the window recorder program${reasonNo
   });
 
   it("looks up the Screen Recording permission", () => {
-    expect(run(["check"])).toMatchObject({ status: 0, lines: [{ kind: "check", protocolVersion: 1, screenRecording: expect.any(Boolean) }] });
+    expect(run(["check"])).toMatchObject({
+      status: 0,
+      lines: [{ kind: "check", protocolVersion: 1, screenRecording: expect.any(Boolean) }],
+    });
   });
 
   it("explains wrong arguments and records nothing", () => {
-    for (const args of [[], ["film"], ["record"], ["record", "--application", "x"], ["record", "--application", "x", "--output", "relative.mp4"], ["record", "--fps", "0"]]) {
+    for (const args of [
+      [],
+      ["film"],
+      ["record"],
+      ["record", "--application", "x"],
+      ["record", "--application", "x", "--output", "relative.mp4"],
+      ["record", "--fps", "0"],
+    ]) {
       const { status, lines, stderr } = run(args);
       expect([status, lines]).toEqual([2, []]);
       expect(stderr).toContain("Usage: cappy-window-recorder");
@@ -63,7 +87,15 @@ describe.skipIf(skipReason !== undefined)(`the window recorder program${reasonNo
   });
 
   it("ends by itself when standard input is closed before a window appears", () => {
-    const { lines } = run(["record", "--application", "no such application", "--wait-ms", "15000", "--output", path.join(directory, "a.mp4")]);
+    const { lines } = run([
+      "record",
+      "--application",
+      "no such application",
+      "--wait-ms",
+      "15000",
+      "--output",
+      path.join(directory, "a.mp4"),
+    ]);
     // Without the permission it refuses before it waits.
     expect(lines).toEqual([
       lines.length === 1 && (lines[0] as { kind: string }).kind === "error"
@@ -76,7 +108,15 @@ describe.skipIf(skipReason !== undefined)(`the window recorder program${reasonNo
     // A program of several files starts in the one named main.swift.
     await copyFile(path.join(packageDir, "test/window-match.swift"), path.join(directory, "main.swift"));
     const program: string = path.join(directory, "window-match");
-    execFileSync("xcrun", ["swiftc", "-swift-version", "5", "-o", program, path.join(packageDir, "native/WindowMatch.swift"), path.join(directory, "main.swift")]);
+    execFileSync("xcrun", [
+      "swiftc",
+      "-swift-version",
+      "5",
+      "-o",
+      program,
+      path.join(packageDir, "native/WindowMatch.swift"),
+      path.join(directory, "main.swift"),
+    ]);
     const result = spawnSync(program, [], { encoding: "utf8" });
     expect([result.status, result.stdout]).toEqual([0, ""]);
   }, 120_000);

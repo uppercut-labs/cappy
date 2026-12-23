@@ -71,10 +71,15 @@ function checkCompatibility(recorded: Session, connection: AdapterConnection): R
   const current = connection.negotiated;
   if (current.adapter.name !== recorded.adapter.name) {
     return err(
-      cappyError("REPLAY_INCOMPATIBLE", `session was recorded by adapter "${recorded.adapter.name}", not "${current.adapter.name}"`, "replay", {
-        details: { recorded: recorded.adapter, current: current.adapter },
-        retryable: false,
-      }),
+      cappyError(
+        "REPLAY_INCOMPATIBLE",
+        `session was recorded by adapter "${recorded.adapter.name}", not "${current.adapter.name}"`,
+        "replay",
+        {
+          details: { recorded: recorded.adapter, current: current.adapter },
+          retryable: false,
+        },
+      ),
     );
   }
   const missing = missingCapabilities(connection.capabilities, recorded.replay?.requiredCapabilities ?? ["replay"]);
@@ -135,13 +140,21 @@ async function capture(context: CommandContext, sessionId: string): Promise<Comm
     }
     // The preset's own requirements, including those its presentation implies, apply to replays too.
     const { preset } = setup.value;
-    const missing = missingCapabilities(connection.capabilities, [...preset.requiredCapabilities, ...presentationCapabilities(preset.presentation)]);
+    const missing = missingCapabilities(connection.capabilities, [
+      ...preset.requiredCapabilities,
+      ...presentationCapabilities(preset.presentation),
+    ]);
     if (missing.length > 0) {
       return err(
-        cappyError("CAPABILITY_MISSING", `the adapter lacks ${missing.join(", ")}, which preset "${setup.value.presetName}" needs`, "replay", {
-          details: { missing, advertised: connection.capabilities },
-          retryable: false,
-        }),
+        cappyError(
+          "CAPABILITY_MISSING",
+          `the adapter lacks ${missing.join(", ")}, which preset "${setup.value.presetName}" needs`,
+          "replay",
+          {
+            details: { missing, advertised: connection.capabilities },
+            retryable: false,
+          },
+        ),
       );
     }
     setup.value.warnings.push(...compatible.value);
@@ -150,14 +163,22 @@ async function capture(context: CommandContext, sessionId: string): Promise<Comm
       source: { kind: "replay" as const, sessionId },
       sessionId,
       label: "REPLAY" as const,
-      prepare: () => connection.prepareReplay(handoff, { correlationId: context.correlationId, readyTimeoutMs: setup.value.config.timeouts.readyMs, ...presentation }),
+      prepare: () =>
+        connection.prepareReplay(handoff, {
+          correlationId: context.correlationId,
+          readyTimeoutMs: setup.value.config.timeouts.readyMs,
+          ...presentation,
+        }),
     });
   });
   const options = { correlationId: result.correlationId, warnings: result.warnings };
   if (result.ok) {
     return commandSuccess("replay", { ...result.data, captured: true }, options);
   }
-  return commandFailure("replay", result.error, { ...options, ...(result.data === undefined ? {} : { data: { ...result.data, captured: true as const } }) });
+  return commandFailure("replay", result.error, {
+    ...options,
+    ...(result.data === undefined ? {} : { data: { ...result.data, captured: true as const } }),
+  });
 }
 
 async function playback(context: CommandContext, sessionId: string): Promise<CommandResult<ReplayReport>> {
@@ -180,7 +201,10 @@ async function playback(context: CommandContext, sessionId: string): Promise<Com
   log.record("command.started", { command: "replay", sessionId, capture: false });
 
   const game = await launchGame({
-    config, projectDir, env: context.env, signal: context.signal,
+    config,
+    projectDir,
+    env: context.env,
+    signal: context.signal,
     onAddonWarning: (warning: string): void => {
       warnings.push(warning);
       log.record("addon.stale", { warning });
@@ -219,7 +243,10 @@ async function playback(context: CommandContext, sessionId: string): Promise<Com
         return operation.completion;
       }),
     ]);
-    log.record(outcome.ok ? "replay.completed" : "replay.failed", outcome.ok ? { events: outcome.value.events.length } : { code: outcome.error.code });
+    log.record(
+      outcome.ok ? "replay.completed" : "replay.failed",
+      outcome.ok ? { events: outcome.value.events.length } : { code: outcome.error.code },
+    );
     if (!outcome.ok) {
       return commandFailure("replay", outcome.error, { ...options, warnings });
     }

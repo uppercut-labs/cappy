@@ -73,7 +73,10 @@ const sessionMetadata = z.object({
   correlationId: z.string().min(1),
 });
 
-async function readJson<T>(file: ManagedFile | undefined, schema: z.ZodType<T>): Promise<{ state: "none" } | { state: "unreadable" } | ({ state: "ok" } & T)> {
+async function readJson<T>(
+  file: ManagedFile | undefined,
+  schema: z.ZodType<T>,
+): Promise<{ state: "none" } | { state: "unreadable" } | ({ state: "ok" } & T)> {
   if (file === undefined) {
     return { state: "none" };
   }
@@ -134,7 +137,14 @@ export async function readInventory(workspace: ManagedWorkspace): Promise<Worksp
     const files = workspace.listManaged(`${directory}/`);
     const record: CaptureRecord = await readJson(workspace.managed(`${directory}/manifest.json`), captureManifest).then((read) =>
       read.state === "ok"
-        ? { state: "ok", status: read.status, source: read.identity.source, take: read.identity.take, sessionId: read.identity.sessionId, startedAt: read.timing.startedAt }
+        ? {
+            state: "ok",
+            status: read.status,
+            source: read.identity.source,
+            take: read.identity.take,
+            sessionId: read.identity.sessionId,
+            startedAt: read.timing.startedAt,
+          }
         : read,
     );
     const createdAt = record.state === "ok" ? new Date(record.startedAt) : await fallbackCreatedAt(workspace, files, directory);
@@ -157,7 +167,12 @@ export async function readInventory(workspace: ManagedWorkspace): Promise<Worksp
   for (const file of workspace.listManaged("logs/")) {
     const name = file.path.slice("logs/".length);
     if (name.endsWith(".jsonl") && !name.includes("/")) {
-      items.push({ id: name.slice(0, -".jsonl".length), kind: "log", files: [file], createdAt: await fallbackCreatedAt(workspace, [file]) });
+      items.push({
+        id: name.slice(0, -".jsonl".length),
+        kind: "log",
+        files: [file],
+        createdAt: await fallbackCreatedAt(workspace, [file]),
+      });
     }
   }
   return items;

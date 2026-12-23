@@ -5,7 +5,15 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Result } from "@uppercut-labs/cappy-internal-core";
-import { type HelperCommand, type HostPlatform, WindowRecorder, type WindowRecordingOptions, ownCopy, prepareWindowHelper, unsupportedReason } from "@uppercut-labs/cappy-internal-window";
+import {
+  type HelperCommand,
+  type HostPlatform,
+  WindowRecorder,
+  type WindowRecordingOptions,
+  ownCopy,
+  prepareWindowHelper,
+  unsupportedReason,
+} from "@uppercut-labs/cappy-internal-window";
 
 /*
  * The client of the macOS helper program, driven by a stand-in that speaks
@@ -66,7 +74,10 @@ describe("prepareWindowHelper", () => {
 
   it("refuses a helper that speaks another protocol version, or cannot be started", async () => {
     expect(await prepareWindowHelper(fakeHelper({ protocolVersion: 2 }))).toMatchObject({ ok: false, error: { code: "TOOL_FAILED" } });
-    expect(await prepareWindowHelper({ command: path.join(directory, "missing"), args: [] })).toMatchObject({ ok: false, error: { code: "TOOL_FAILED" } });
+    expect(await prepareWindowHelper({ command: path.join(directory, "missing"), args: [] })).toMatchObject({
+      ok: false,
+      error: { code: "TOOL_FAILED" },
+    });
   });
 });
 
@@ -80,7 +91,10 @@ describe("ownCopy", () => {
       expect((await stat(path.join(directory, "cappy-window-recorder"))).mode & 0o111).toBe(0o111);
     }
     expect(await ownCopy(fakeHelper(), directory)).toEqual({ ok: true, value: fakeHelper() });
-    expect(await ownCopy({ ...helper, command: path.join(directory, "missing") }, directory)).toMatchObject({ ok: false, error: { code: "TOOL_FAILED" } });
+    expect(await ownCopy({ ...helper, command: path.join(directory, "missing") }, directory)).toMatchObject({
+      ok: false,
+      error: { code: "TOOL_FAILED" },
+    });
   });
 });
 
@@ -106,7 +120,13 @@ describe("WindowRecorder", () => {
     const before: number = performance.now();
     const recorder: WindowRecorder = await started();
     const after: number = performance.now();
-    expect(recorder.window).toEqual({ application: "PPSSPP", bundleIdentifier: "com.example.game", title: "Example", width: 1280, height: 720 });
+    expect(recorder.window).toEqual({
+      application: "PPSSPP",
+      bundleIdentifier: "com.example.game",
+      title: "Example",
+      width: 1280,
+      height: 720,
+    });
     expect(recorder.firstFrameAt).toBeGreaterThan(before);
     expect(recorder.firstFrameAt).toBeLessThan(after);
     // One frame at 60 fps, and half the quickest answer.
@@ -121,8 +141,14 @@ describe("WindowRecorder", () => {
       ok: false,
       error: { code: "WINDOW_NOT_FOUND", details: { application: "PPSSPP", applications: ["Finder"] } },
     });
-    expect(await WindowRecorder.start(fakeHelper({ refuse: "screen-recording-denied" }), options)).toMatchObject({ ok: false, error: { code: "SCREEN_RECORDING_DENIED" } });
-    expect(await WindowRecorder.start(fakeHelper({ refuse: "failed" }), options)).toMatchObject({ ok: false, error: { code: "TOOL_FAILED" } });
+    expect(await WindowRecorder.start(fakeHelper({ refuse: "screen-recording-denied" }), options)).toMatchObject({
+      ok: false,
+      error: { code: "SCREEN_RECORDING_DENIED" },
+    });
+    expect(await WindowRecorder.start(fakeHelper({ refuse: "failed" }), options)).toMatchObject({
+      ok: false,
+      error: { code: "TOOL_FAILED" },
+    });
   });
 
   it("starts when the file begins at a sound that is still ahead of the clock", async () => {
@@ -140,13 +166,19 @@ describe("WindowRecorder", () => {
   });
 
   it("stops waiting for the window when it is cancelled", async () => {
-    const result: Result<WindowRecorder> = await WindowRecorder.start(fakeHelper({ neverStarts: true }), { ...options, cancel: Promise.resolve() });
+    const result: Result<WindowRecorder> = await WindowRecorder.start(fakeHelper({ neverStarts: true }), {
+      ...options,
+      cancel: Promise.resolve(),
+    });
     expect(result).toMatchObject({ ok: false, error: { code: "OPERATION_CANCELLED" } });
   });
 
   it("reports a window that closes, and still returns the file recorded until then", async () => {
     const recorder: WindowRecorder = await started({ endsAfterMs: 50, endReason: "window-closed" });
-    expect(await recorder.interrupted).toMatchObject({ code: "WINDOW_NOT_FOUND", message: expect.stringContaining("closed during the recording") });
+    expect(await recorder.interrupted).toMatchObject({
+      code: "WINDOW_NOT_FOUND",
+      message: expect.stringContaining("closed during the recording"),
+    });
     expect(await recorder.stop()).toEqual({ ok: true, value: options.output });
   });
 

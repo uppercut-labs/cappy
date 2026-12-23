@@ -11,13 +11,13 @@ const ADDON: string = "addons/cappy";
 const LOCK: string = "addons/cappy.lock.json";
 const GODOT_ADAPTER: string = "cappy-godot";
 
-const versionPattern: RegExp = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const versionPattern: RegExp =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const lockSchema = z.object({
   version: z.string().regex(versionPattern).optional(),
-  files: z.record(
-    z.string().refine(validRelativeName),
-    z.object({ source: z.string(), sha256: z.string().regex(/^[a-f0-9]{64}$/) }),
-  ).refine((files: Record<string, unknown>): boolean => Object.keys(files).length > 0),
+  files: z
+    .record(z.string().refine(validRelativeName), z.object({ source: z.string(), sha256: z.string().regex(/^[a-f0-9]{64}$/) }))
+    .refine((files: Record<string, unknown>): boolean => Object.keys(files).length > 0),
 });
 
 type LockedFile = { readonly sha256: string; readonly source: string };
@@ -141,7 +141,9 @@ export async function inspectAddon(projectDir: string): Promise<readonly AddonFi
     let version: string | undefined = installed;
     if (lock === undefined) {
       findings.push({
-        id: "addon.files", status: "warn", summary: "Godot addon has no cappy.lock.json; run cappy addon install to track its files.",
+        id: "addon.files",
+        status: "warn",
+        summary: "Godot addon has no cappy.lock.json; run cappy addon install to track its files.",
         details: { projectDir },
       });
     } else {
@@ -161,9 +163,16 @@ export async function inspectAddon(projectDir: string): Promise<readonly AddonFi
         }
       }
       const details: Readonly<Record<string, unknown>> = { projectDir, files: differences.sort() };
-      findings.push(differences.length === 0
-        ? { id: "addon.files", status: "pass", summary: "Godot addon files match cappy.lock.json", details }
-        : { id: "addon.files", status: "warn", summary: "Godot addon files differ from cappy.lock.json: " + differences.join(", "), details });
+      findings.push(
+        differences.length === 0
+          ? { id: "addon.files", status: "pass", summary: "Godot addon files match cappy.lock.json", details }
+          : {
+              id: "addon.files",
+              status: "warn",
+              summary: "Godot addon files differ from cappy.lock.json: " + differences.join(", "),
+              details,
+            },
+      );
     }
 
     const details: Readonly<Record<string, unknown>> = { projectDir, installed: version, cli: CAPPY_VERSION };
@@ -171,13 +180,17 @@ export async function inspectAddon(projectDir: string): Promise<readonly AddonFi
       findings.push({ id: "addon.version", status: "warn", summary: "Godot addon's version could not be verified", details });
     } else {
       const warning: string | undefined = staleAddonWarning(GODOT_ADAPTER, version);
-      findings.push(warning === undefined
-        ? { id: "addon.version", status: "pass", summary: "Godot addon version " + version, details }
-        : { id: "addon.version", status: "warn", summary: warning, details });
+      findings.push(
+        warning === undefined
+          ? { id: "addon.version", status: "pass", summary: "Godot addon version " + version, details }
+          : { id: "addon.version", status: "warn", summary: warning, details },
+      );
     }
   } catch (error: unknown) {
     findings.push({
-      id: "addon.files", status: "warn", summary: "Could not verify the Godot addon: " + (error instanceof Error ? error.message : String(error)),
+      id: "addon.files",
+      status: "warn",
+      summary: "Could not verify the Godot addon: " + (error instanceof Error ? error.message : String(error)),
       details: { projectDir },
     });
   }
@@ -224,7 +237,11 @@ async function collectAddonFiles(root: string, subdir: string, files: Map<string
       await collectAddonFiles(root, name, files);
     } else if (entry.isFile()) {
       const contents: Buffer = await readFile(path.join(root, name));
-      files.set(name, { contents, sha256: fileHash(contents), source: name === "LICENSE" ? "LICENSE" : "adapters/godot/" + ADDON + "/" + name });
+      files.set(name, {
+        contents,
+        sha256: fileHash(contents),
+        source: name === "LICENSE" ? "LICENSE" : "adapters/godot/" + ADDON + "/" + name,
+      });
     } else {
       throw new Error("unexpected file type in the installed addon: " + name);
     }

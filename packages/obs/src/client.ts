@@ -38,7 +38,11 @@ interface Frame {
 
 const OPERATION = "obs";
 
-function obsError(code: "OBS_UNREACHABLE" | "OBS_AUTH_FAILED" | "OBS_REQUEST_FAILED", message: string, details?: Record<string, unknown>): CappyError {
+function obsError(
+  code: "OBS_UNREACHABLE" | "OBS_AUTH_FAILED" | "OBS_REQUEST_FAILED",
+  message: string,
+  details?: Record<string, unknown>,
+): CappyError {
   return cappyError(code, message, OPERATION, {
     ...(details === undefined ? {} : { details }),
     retryable: code !== "OBS_AUTH_FAILED",
@@ -47,8 +51,12 @@ function obsError(code: "OBS_UNREACHABLE" | "OBS_AUTH_FAILED" | "OBS_REQUEST_FAI
 
 /** OBS v5 authentication string: base64(sha256(base64(sha256(password + salt)) + challenge)). */
 export function obsAuthentication(password: string, salt: string, challenge: string): string {
-  const secret = createHash("sha256").update(password + salt).digest("base64");
-  return createHash("sha256").update(secret + challenge).digest("base64");
+  const secret = createHash("sha256")
+    .update(password + salt)
+    .digest("base64");
+  return createHash("sha256")
+    .update(secret + challenge)
+    .digest("base64");
 }
 
 /** The request OBS never answered, when that is what an error reports. */
@@ -132,11 +140,15 @@ export class ObsClient {
 
     const hello = await nextFrame(Op.Hello);
     if (hello === undefined) {
-      return fail(obsError("OBS_UNREACHABLE", `OBS WebSocket is not reachable at ${options.url}`, { url: options.url, timeoutMs: options.timeoutMs }));
+      return fail(
+        obsError("OBS_UNREACHABLE", `OBS WebSocket is not reachable at ${options.url}`, { url: options.url, timeoutMs: options.timeoutMs }),
+      );
     }
     const auth = hello.d["authentication"] as { challenge: string; salt: string } | undefined;
     if (auth !== undefined && (options.password === undefined || options.password === "")) {
-      return fail(obsError("OBS_AUTH_FAILED", "OBS requires a password; set obs.passwordEnv and export that variable", { url: options.url }));
+      return fail(
+        obsError("OBS_AUTH_FAILED", "OBS requires a password; set obs.passwordEnv and export that variable", { url: options.url }),
+      );
     }
     socket.send(
       JSON.stringify({
@@ -198,7 +210,9 @@ export class ObsClient {
     );
     const d = await response;
     if (d === undefined) {
-      return err(obsError("OBS_REQUEST_FAILED", `OBS did not answer ${requestType} within ${timeoutMs} ms`, { requestType, timedOut: true }));
+      return err(
+        obsError("OBS_REQUEST_FAILED", `OBS did not answer ${requestType} within ${timeoutMs} ms`, { requestType, timedOut: true }),
+      );
     }
     const status = d["requestStatus"] as { result: boolean; code: number; comment?: string } | undefined;
     if (status?.result !== true) {

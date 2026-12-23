@@ -1,4 +1,14 @@
-import { type CappyConfig, type CappyError, type CapturePreset, type RecorderConfig, type Result, cappyError, err, ok, recorderOf } from "@uppercut-labs/cappy-internal-core";
+import {
+  type CappyConfig,
+  type CappyError,
+  type CapturePreset,
+  type RecorderConfig,
+  type Result,
+  cappyError,
+  err,
+  ok,
+  recorderOf,
+} from "@uppercut-labs/cappy-internal-core";
 import { ObsClient } from "./client.js";
 
 export interface ObsProbe {
@@ -15,10 +25,7 @@ export type ObsAddress = Pick<NonNullable<CappyConfig["obs"]>, "url" | "password
  * Read the OBS password from the environment variable named in config.
  * The value never leaves this function except to authenticate.
  */
-export function resolveObsPassword(
-  obs: ObsAddress,
-  env: NodeJS.ProcessEnv,
-): Result<string | undefined> {
+export function resolveObsPassword(obs: ObsAddress, env: NodeJS.ProcessEnv): Result<string | undefined> {
   if (obs.passwordEnv === undefined) {
     return ok(undefined);
   }
@@ -35,10 +42,7 @@ export function resolveObsPassword(
 }
 
 /** Connect to OBS, read versions and scenes, and disconnect. Never mutates OBS. */
-export async function probeObs(
-  obs: ObsAddress,
-  options: { env: NodeJS.ProcessEnv; timeoutMs: number },
-): Promise<Result<ObsProbe>> {
+export async function probeObs(obs: ObsAddress, options: { env: NodeJS.ProcessEnv; timeoutMs: number }): Promise<Result<ObsProbe>> {
   const password = resolveObsPassword(obs, options.env);
   if (!password.ok) {
     return password;

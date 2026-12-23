@@ -26,7 +26,15 @@ import {
   toHostPath,
   unsafeRootReason,
 } from "./paths.js";
-import { type ManagedEntry, type ReferenceEntry, type Registry, emptyRegistry, readRegistry, retryTransient, writeRegistry } from "./registry.js";
+import {
+  type ManagedEntry,
+  type ReferenceEntry,
+  type Registry,
+  emptyRegistry,
+  readRegistry,
+  retryTransient,
+  writeRegistry,
+} from "./registry.js";
 
 export interface ManagedFile {
   /** Normalized path relative to the managed root. */
@@ -128,7 +136,10 @@ async function withRegistryLock<T>(root: string, operation: () => Promise<T>): P
 }
 
 /** Resolve where the managed root lives for a project, without touching disk. */
-export function resolveWorkspaceRoot(projectDir: string, config?: Pick<CappyConfig, "workspace">): {
+export function resolveWorkspaceRoot(
+  projectDir: string,
+  config?: Pick<CappyConfig, "workspace">,
+): {
   root: string;
   isDefault: boolean;
 } {
@@ -170,9 +181,7 @@ export class ManagedWorkspace {
     const { root, isDefault } = resolveWorkspaceRoot(options.projectDir, options.config);
     const unsafe = unsafeRootReason(options.projectDir, root);
     if (unsafe !== undefined) {
-      return err(
-        cappyError("WORKSPACE_PATH_REJECTED", unsafe, OPERATION, { details: { root, reason: "unsafe_root" }, retryable: false }),
-      );
+      return err(cappyError("WORKSPACE_PATH_REJECTED", unsafe, OPERATION, { details: { root, reason: "unsafe_root" }, retryable: false }));
     }
     let realRoot: string;
     try {
@@ -219,10 +228,15 @@ export class ManagedWorkspace {
     }
     if (read.kind === "invalid") {
       return err(
-        cappyError("WORKSPACE_REGISTRY_INVALID", `workspace registry in ${realRoot} is unreadable; refusing to guess ownership`, OPERATION, {
-          details: { root: realRoot, reason: read.reason },
-          retryable: false,
-        }),
+        cappyError(
+          "WORKSPACE_REGISTRY_INVALID",
+          `workspace registry in ${realRoot} is unreadable; refusing to guess ownership`,
+          OPERATION,
+          {
+            details: { root: realRoot, reason: read.reason },
+            retryable: false,
+          },
+        ),
       );
     }
     // Only a read-only open can still see no registry; it reads as empty.
@@ -293,7 +307,12 @@ export class ManagedWorkspace {
       const normalized = normalizeManagedPath(relativePath);
       await assertNoLinkedComponents(this.root, normalized);
       const hostPath = toHostPath(this.root, normalized);
-      if (await lstat(hostPath).then(() => true, () => false)) {
+      if (
+        await lstat(hostPath).then(
+          () => true,
+          () => false,
+        )
+      ) {
         await assertRealPathWithin(this.root, hostPath, normalized);
       }
       return undefined;

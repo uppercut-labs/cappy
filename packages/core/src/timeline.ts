@@ -26,7 +26,12 @@ const round = (ms: number): number => Math.round(ms * 1000) / 1000;
  * from each capture's aligned start. Events of a type are paired in order of
  * occurrence. Types are listed in order of first appearance in A, then B.
  */
-export function diffTimelines(a: readonly TimelineEvent[], startA: number, b: readonly TimelineEvent[], startB: number): TimelineDiffEntry[] {
+export function diffTimelines(
+  a: readonly TimelineEvent[],
+  startA: number,
+  b: readonly TimelineEvent[],
+  startB: number,
+): TimelineDiffEntry[] {
   const byType = (events: readonly TimelineEvent[], start: number): Map<string, number[]> => {
     const grouped = new Map<string, number[]>();
     for (const event of [...events].filter((entry) => entry.source === "adapter").sort((x, y) => x.t - y.t || x.seq - y.seq)) {
