@@ -238,13 +238,13 @@ Minimum metadata:
 
 - ID;
 - project;
-- origin: `scenario` or `freeform`;
-- scenario ID/parameters when applicable;
-- start/end timestamps;
+- origin: `scenario`, with the scenario's ID and parameters, or `freeform`;
+- start timestamp;
+- state: `active`, `completed`, `failed`, or `cancelled`. A finished state holds the end timestamp, and only `completed` may hold a replay payload reference;
 - adapter version/build identity;
-- capability snapshot;
-- replay payload reference when produced;
-- completion status.
+- capability snapshot.
+
+`session.json` is schema version 2 (ADR-040): `origin` and `state` are objects whose `kind` names the variant, and each variant holds its own fields. The version 1 files of Cappy 1.x are read as version 2: `scenario` moves into `origin`, and `endedAt` and `replay` move into `state`. An `endedAt` on an active version 1 session, or a `replay` on one that is not completed, reads as absent; the other combinations 1.x refused are still refused. Reading never rewrites a file, and every write is version 2. A file with a higher schema version fails with `SESSION_INVALID`, and the message says that a newer Cappy wrote it. `clean` and the MCP inventory read both versions.
 
 ### Replay
 
@@ -500,7 +500,7 @@ The operation ends when the developer requests stop, the adapter reports complet
 
 A successful replayable session requires a valid replay payload when the adapter advertised replay support for the operation.
 
-Operator controls: Enter stops the recording normally; `--duration <seconds>` stops it automatically; Ctrl+C (or SIGTERM) cancels it. A cancelled session is persisted with status `cancelled` and no replay payload, and the command exits 130. An adapter that advertises `replay` but completes without a payload fails the session with `REPLAY_PAYLOAD_MISSING`. An adapter without `replay` produces a completed, non-replayable session and a warning.
+Operator controls: Enter stops the recording normally; `--duration <seconds>` stops it automatically; Ctrl+C (or SIGTERM) cancels it. A cancelled session is persisted with state `cancelled` and no replay payload, and the command exits 130. An adapter that advertises `replay` but completes without a payload fails the session with `REPLAY_PAYLOAD_MISSING`. An adapter without `replay` produces a completed, non-replayable session and a warning.
 
 Sessions are stored under `sessions/<session-id>/` in the managed workspace: `session.json` (metadata), `replay.bin` (the adapter's payload, byte-for-byte), and `timeline.json` (normalized events). Inline payloads are decoded and verified against their SHA-256. File payloads must be an absolute path to a regular, non-symlink file whose size and SHA-256 match the handoff; Cappy copies them and never moves or deletes the adapter's file.
 
@@ -986,7 +986,7 @@ Ctrl+C or an explicit cancellation request should:
 
 After an unclean controller crash, the next command may detect orphaned in-progress metadata and mark/reconcile it, but must not guess that a capture succeeded.
 
-V1: `record`, `run`, and captured `replay` hold a run lock (`cache/running/<correlation-id>.json`, with PID and host) while they may leave `active` state. `compare` also holds one while it runs, so `clean` treats its unfinished directory as in progress. Each of those commands first marks as `failed` every session still `active` whose command holds no live lock on this host, and reports the reconciled sessions as a warning. A capture interrupted before its manifest was written has no manifest and is therefore never successful. Locks from other hosts are never treated as dead.
+V1: `record`, `run`, and captured `replay` hold a run lock (`cache/running/<correlation-id>.json`, with PID and host) while they may leave `active` state. `compare` also holds one while it runs, so `clean` treats its unfinished directory as in progress. Each of those commands first marks as `failed` every session still `active` whose command holds no live lock on this host, and reports the reconciled sessions as a warning. A version 1 session marked this way is written as version 2. A capture interrupted before its manifest was written has no manifest and is therefore never successful. Locks from other hosts are never treated as dead.
 
 ## 20. Security boundary
 
@@ -1044,7 +1044,8 @@ A deterministic adapter simulator and fake OBS/media backends must prove:
 - cleanup safety;
 - `cappy clean` selection, dry run, in-progress protection, and take retirement;
 - event-anchored derivative resolution and its failures;
-- comparison eligibility, alignment, gating, and failure.
+- comparison eligibility, alignment, gating, and failure;
+- workspaces recorded by the released 1.0.3, 1.1.0, and 1.3.1 packages, under `fixtures/old-sessions/`: replay with and without capture, refusals, reconciliation, comparison, inventory, and cleanup. Their registries hold each file's SHA-256, so formatters and Git line-ending conversion must leave them alone, and a test compares every file with its entry.
 
 ### Real-tool smoke tests
 

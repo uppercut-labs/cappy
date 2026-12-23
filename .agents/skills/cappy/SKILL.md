@@ -109,6 +109,7 @@ npx cappy replay <session-id> -C <project-dir>                # then capture it
 - Takes never overwrite. Run the command again for the next take, or pass `--take <n>`; an existing take fails with `TAKE_EXISTS`.
 - `npx cappy run <scenario> --no-capture` checks a scenario's events without recording anything.
 - `npx cappy batch <file.json>` captures a list of scenario and replay jobs, each with its own params, preset, and build; `--keep-going` runs the rest after a failure.
+- `record --json` returns the session as `data.session`: replay it by `data.session.id`, and read how it ended from `data.session.state.kind` (`completed`, `failed`, or `cancelled`). Up to 1.x that was `data.session.status`. Sessions recorded by Cappy 1.x still replay.
 - Only sessions made by `record` can be replayed. `--headless` in `game.args` is fine for `scenarios`, `record`, and `replay --no-capture`, but OBS needs a visible window to capture.
 - Ctrl+C cancels (exit 130) and stops any recording Cappy started. During `record`, Enter stops and keeps the session.
 

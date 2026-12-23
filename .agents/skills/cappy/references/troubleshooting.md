@@ -47,6 +47,7 @@ Run the failing command again with `--json` and read `error.code`, `error.messag
 | `DERIVATIVE_WINDOW_EMPTY` | An anchored window falls entirely outside the master. | Adjust the offsets. |
 | `TAKE_EXISTS` | `--take <n>` names a take that already succeeded or was retired by `clean`. | Omit `--take` to get the next number. |
 | `SESSION_NOT_FOUND` | The session ID does not exist in this project's workspace. | Use the ID `record` printed, with the same `-C`. |
+| `SESSION_INVALID` | The session's `session.json` cannot be read. | When the message says a newer Cappy wrote it, update Cappy: 1.x cannot read sessions recorded with 2.0. Otherwise the file is damaged; record a new session. |
 | `SESSION_NOT_REPLAYABLE` | The session has no replay payload: it came from `run`, or it was cancelled. | Replay only sessions that `record` finished. |
 | `REPLAY_INCOMPATIBLE` | The session belongs to another project or adapter, or the game no longer advertises `replay` or `deterministic_replay`. | Replay with the same game and adapter; a different game build only warns. |
 | `REPLAY_PAYLOAD_INVALID` | The stored payload no longer matches its hash. | The session was modified on disk; record a new one. |
