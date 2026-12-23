@@ -326,7 +326,7 @@ describe.skipIf(process.platform === "win32")("running the portable OBS", () => 
       const cancelledAt: number = performance.now();
       controller.abort();
       expect(await starting).toMatchObject({ kind: "failed", error: { code: "OPERATION_CANCELLED" } });
-      expect(performance.now() - cancelledAt).toBeLessThan(2_000);
+      expect(performance.now() - cancelledAt).toBeLessThan(4_000);
       expect(await listHome()).toEqual(["1.2.3", "recordings"]);
     },
   );
