@@ -36,16 +36,18 @@ Every command returns the same envelope, printed as JSON with `--json`:
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "command": "run",
   "correlationId": "op_…",
-  "ok": true,
+  "kind": "succeeded",
   "data": { },
   "warnings": []
 }
 ```
 
-On failure, `ok` is `false` and `error` carries `code`, `message`, `operation`, bounded `details`, and `retryable` when known. `data` may still carry partial results, such as doctor checks or the state a capture reached.
+`kind` is `succeeded` or `failed`. On failure, `error` carries `code`, `message`, `operation`, bounded `details`, and `retryable` when known. `data` may still carry partial results, such as doctor checks or the state a capture reached. A cancelled command is `failed` with the code `OPERATION_CANCELLED`. The tools of `cappy mcp` return the same envelope.
+
+Up to 1.x, the envelope said `ok` instead of `kind`. [Migrating to Cappy 2.0](migrating-to-2.md) shows both forms.
 
 | Exit code | Meaning |
 | --- | --- |
