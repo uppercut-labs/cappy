@@ -1,7 +1,9 @@
 import { type TimelineEvent, timelineEventSchema } from "@uppercut-labs/cappy-internal-core";
 import { z } from "zod";
+import { isRecord } from "./guards.js";
 
 const scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+type Scalar = z.output<typeof scalar>;
 
 /**
  * A derivative time given relative to a timeline event (SPEC 13, "Event
@@ -23,22 +25,27 @@ export type EventAnchor = z.output<typeof eventAnchorSchema>;
 export const derivativeTimeSchema = z.union([z.number().nonnegative(), eventAnchorSchema]);
 export type DerivativeTime = z.output<typeof derivativeTimeSchema>;
 
-function valueAt(payload: unknown, dottedPath: string): { found: boolean; value?: unknown } {
+type MissingValue = { readonly kind: "missing" };
+type FoundValue = { readonly kind: "found"; readonly value: unknown };
+type ValueLookup = MissingValue | FoundValue;
+
+function valueAt(payload: unknown, dottedPath: string): ValueLookup {
   let current: unknown = payload;
   for (const key of dottedPath.split(".")) {
-    if (current === null || typeof current !== "object" || Array.isArray(current) || !Object.hasOwn(current, key)) {
-      return { found: false };
+    if (!isRecord(current) || !Object.hasOwn(current, key)) {
+      return { kind: "missing" };
     }
-    current = (current as Record<string, unknown>)[key];
+    current = current[key];
   }
-  return { found: true, value: current };
+  return { kind: "found", value: current };
 }
 
 /** Whether an event's payload satisfies every `where` condition. */
 export function matchesWhere(payload: unknown, where: EventAnchor["where"]): boolean {
-  return Object.entries(where ?? {}).every(([key, expected]) => {
-    const actual = valueAt(payload, key);
-    return actual.found && actual.value === expected;
+  const conditions: Readonly<Record<string, Scalar>> = where ?? {};
+  return Object.entries(conditions).every(([key, expected]: [string, Scalar]): boolean => {
+    const actual: ValueLookup = valueAt(payload, key);
+    return actual.kind === "found" && actual.value === expected;
   });
 }
 
@@ -46,8 +53,12 @@ export function matchesWhere(payload: unknown, where: EventAnchor["where"]): boo
  * The event an anchor names: candidates are events of the anchor's type whose
  * payload matches `where`, at or after `notBeforeMs`, in timeline order.
  */
-export function findAnchorEvent(timeline: readonly TimelineEvent[], anchor: EventAnchor, notBeforeMs = 0): TimelineEvent | undefined {
-  const candidates = findAnchorEvents(timeline, anchor, notBeforeMs);
+export function findAnchorEvent(
+  timeline: readonly TimelineEvent[],
+  anchor: EventAnchor,
+  notBeforeMs: number = 0,
+): TimelineEvent | undefined {
+  const candidates: readonly TimelineEvent[] = findAnchorEvents(timeline, anchor, notBeforeMs);
   if (anchor.occurrence === "every") {
     // "every" names many events; derivatives are expanded to one occurrence each before resolving.
     return undefined;
@@ -56,17 +67,20 @@ export function findAnchorEvent(timeline: readonly TimelineEvent[], anchor: Even
 }
 
 /** Every event an anchor's type and `where` match, at or after `notBeforeMs`, in timeline order. */
-export function findAnchorEvents(timeline: readonly TimelineEvent[], anchor: EventAnchor, notBeforeMs = 0): TimelineEvent[] {
+export function findAnchorEvents(timeline: readonly TimelineEvent[], anchor: EventAnchor, notBeforeMs: number = 0): TimelineEvent[] {
   return timeline
-    .filter((event) => event.type === anchor.event && event.t >= notBeforeMs && matchesWhere(event.payload, anchor.where))
-    .sort((a, b) => a.t - b.t || a.seq - b.seq);
+    .filter(
+      (event: TimelineEvent): boolean => event.type === anchor.event && event.t >= notBeforeMs && matchesWhere(event.payload, anchor.where),
+    )
+    .sort((a: TimelineEvent, b: TimelineEvent): number => a.t - b.t || a.seq - b.seq);
 }
 
 /** A human description of an anchor, for errors and warnings. */
 export function describeAnchor(anchor: EventAnchor): string {
-  const where = Object.entries(anchor.where ?? {})
-    .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
+  const conditions: Readonly<Record<string, Scalar>> = anchor.where ?? {};
+  const where: string = Object.entries(conditions)
+    .map(([key, value]: [string, Scalar]): string => `${key}=${JSON.stringify(value)}`)
     .join(", ");
-  const occurrence = typeof anchor.occurrence === "number" ? `#${anchor.occurrence}` : anchor.occurrence;
+  const occurrence: number | string = typeof anchor.occurrence === "number" ? `#${anchor.occurrence}` : anchor.occurrence;
   return `${anchor.event} ${occurrence}${where === "" ? "" : ` where ${where}`}`;
 }
