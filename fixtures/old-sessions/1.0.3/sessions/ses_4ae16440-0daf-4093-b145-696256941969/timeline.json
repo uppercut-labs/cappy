@@ -1,0 +1,29 @@
+[
+  {
+    "id": "evt_a82f5f1b-f3b5-4518-858b-5d9454cd6869",
+    "source": "adapter",
+    "seq": 0,
+    "t": 0,
+    "type": "PLAYER_SPAWN",
+    "correlationId": "op_b2f8d5b7-98e1-4675-b92e-677dad20e5a7"
+  },
+  {
+    "id": "evt_529304a2-6e24-4ec4-9eda-4a60e6a67ed7",
+    "source": "adapter",
+    "seq": 1,
+    "t": 250,
+    "type": "JUMP",
+    "correlationId": "op_b2f8d5b7-98e1-4675-b92e-677dad20e5a7"
+  },
+  {
+    "id": "evt_b31cbec6-d413-4500-acc9-3ef363b08e25",
+    "source": "adapter",
+    "seq": 2,
+    "t": 400,
+    "type": "COIN",
+    "payload": {
+      "value": 10
+    },
+    "correlationId": "op_b2f8d5b7-98e1-4675-b92e-677dad20e5a7"
+  }
+]

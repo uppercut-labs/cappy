@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "ses_693b778f-559d-4542-af17-e831441eb87b",
+  "projectId": "old-sessions",
+  "origin": "freeform",
+  "startedAt": "2026-12-23T00:50:22.847Z",
+  "endedAt": "2026-12-23T00:50:23.188Z",
+  "adapter": {
+    "name": "cappy-adapter-simulator",
+    "version": "0.1.0"
+  },
+  "gameBuild": "simulator-build-1",
+  "capabilities": [
+    "deterministic_replay",
+    "freeform_recording",
+    "replay",
+    "scenarios"
+  ],
+  "status": "cancelled",
+  "correlationId": "op_b5b4496d-4b30-4b73-8928-016e4e3be444"
+}

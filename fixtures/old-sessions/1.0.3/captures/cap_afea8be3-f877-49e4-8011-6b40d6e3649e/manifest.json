@@ -1,0 +1,164 @@
+{
+  "manifestVersion": 1,
+  "status": "succeeded",
+  "identity": {
+    "captureId": "cap_afea8be3-f877-49e4-8011-6b40d6e3649e",
+    "sessionId": "ses_98b2cffd-652f-4a4b-9b5d-2bfea622197b",
+    "take": 1,
+    "project": {
+      "id": "old-sessions",
+      "name": "Old Sessions"
+    },
+    "source": {
+      "kind": "scenario",
+      "scenarioId": "boss_intro",
+      "parameters": {
+        "difficulty": 2
+      }
+    },
+    "correlationId": "op_6de29923-7fc9-4f8d-9fc0-ecb135c242bd"
+  },
+  "build": {
+    "cappyVersion": "1.0.3",
+    "adapter": {
+      "name": "cappy-adapter-simulator",
+      "version": "0.1.0"
+    },
+    "gameBuild": "simulator-build-1",
+    "protocolVersion": "1",
+    "capabilities": [
+      "deterministic_replay",
+      "freeform_recording",
+      "replay",
+      "scenarios"
+    ]
+  },
+  "timing": {
+    "startedAt": "2026-12-22T23:57:18.467Z",
+    "endedAt": "2026-12-22T23:57:18.807Z",
+    "sync": {
+      "reference": "obs_recording_confirmed",
+      "adapterOffsetMs": 0.517,
+      "uncertaintyMs": 0
+    },
+    "timeline": [
+      {
+        "id": "evt_01387cd0-5355-4731-ae73-460d255fb4b4",
+        "source": "cappy",
+        "seq": 0,
+        "t": 0,
+        "type": "RECORDING_STARTED",
+        "correlationId": "op_6de29923-7fc9-4f8d-9fc0-ecb135c242bd"
+      },
+      {
+        "id": "evt_998a1448-c117-4c32-bb93-0470f0ff1d7e",
+        "source": "cappy",
+        "seq": 1,
+        "t": 0.517,
+        "type": "SCENARIO_STARTED",
+        "correlationId": "op_6de29923-7fc9-4f8d-9fc0-ecb135c242bd"
+      },
+      {
+        "id": "evt_9b31652a-e757-4cac-a0e7-4ecb98a43bc6",
+        "source": "adapter",
+        "seq": 2,
+        "t": 100.517,
+        "type": "BOSS_APPEAR",
+        "correlationId": "op_6de29923-7fc9-4f8d-9fc0-ecb135c242bd"
+      },
+      {
+        "id": "evt_d6e9f026-ffa4-47ef-9a08-1acefd121c18",
+        "source": "adapter",
+        "seq": 3,
+        "t": 350.517,
+        "type": "SPELL_CAST",
+        "payload": {
+          "spell": "fireball"
+        },
+        "correlationId": "op_6de29923-7fc9-4f8d-9fc0-ecb135c242bd"
+      },
+      {
+        "id": "evt_fbce9e59-7890-49e5-a956-57cb50d1d988",
+        "source": "adapter",
+        "seq": 4,
+        "t": 500.517,
+        "type": "IMPACT",
+        "durationMs": 120,
+        "correlationId": "op_6de29923-7fc9-4f8d-9fc0-ecb135c242bd"
+      },
+      {
+        "id": "evt_bcc90405-83f6-4a3d-9780-220d33adf6c1",
+        "source": "cappy",
+        "seq": 5,
+        "t": 0.942,
+        "type": "SCENARIO_COMPLETED",
+        "correlationId": "op_6de29923-7fc9-4f8d-9fc0-ecb135c242bd"
+      },
+      {
+        "id": "evt_b17fa204-07ed-476a-a996-5393329e6ec5",
+        "source": "cappy",
+        "seq": 6,
+        "t": 22.877,
+        "type": "RECORDING_STOPPED",
+        "correlationId": "op_6de29923-7fc9-4f8d-9fc0-ecb135c242bd"
+      }
+    ]
+  },
+  "tooling": {
+    "obs": {
+      "version": "31.0.0",
+      "obsWebSocketVersion": "5.5.0",
+      "scene": "Capture"
+    },
+    "ffprobe": {
+      "version": "9.1"
+    },
+    "preset": {
+      "name": "default",
+      "fingerprint": "9b66b7e650a62588df40d88ef17dc383d2ba4ec298678f39a12f5f84d6d450b9"
+    }
+  },
+  "artifacts": [
+    {
+      "role": "master",
+      "path": "captures/cap_afea8be3-f877-49e4-8011-6b40d6e3649e/master.mkv",
+      "ownership": "managed",
+      "mediaType": "video/x-matroska",
+      "bytes": 15198,
+      "sha256": "0455c7c89003fdf377144441005d729d400c0e27800c0702f39c9498d257cdf3",
+      "source": {
+        "tool": "obs",
+        "version": "31.0.0"
+      },
+      "durationMs": 1006,
+      "width": 64,
+      "height": 64
+    }
+  ],
+  "result": {
+    "warnings": [],
+    "checks": [
+      {
+        "name": "obs.recording.started",
+        "passed": true
+      },
+      {
+        "name": "scenario.completed",
+        "passed": true
+      },
+      {
+        "name": "obs.recording.stopped",
+        "passed": true
+      },
+      {
+        "name": "master.file",
+        "passed": true
+      },
+      {
+        "name": "master.probe",
+        "passed": true,
+        "detail": "matroska,webm, h264"
+      }
+    ]
+  }
+}
