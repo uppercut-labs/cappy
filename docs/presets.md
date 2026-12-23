@@ -175,7 +175,7 @@ Every capture's master is checked before the capture counts as succeeded, whiche
 
 | Check | Fails when | Failure code |
 | --- | --- | --- |
-| `black` | Every frame is black from the first to the last: every pixel at limited-range luma 24 or lower (16 is true black). A fade, a black loading screen, or a dark scene with anything lit does not count. | `VIDEO_BLACK` |
+| `black` | Every frame is black from the first to the last: every pixel at limited-range luma 24 or lower (16 is true black), leaving out a border of 2 % on each side. A fade, a black loading screen, or a dark scene with anything lit does not count. | `VIDEO_BLACK` |
 | `frozen` | The picture stays the same for longer than `maxMs` (default 5000). A small moving object or a changing number counts as a change; an encoder's noise does not. A master shorter than `maxMs` cannot fail. | `VIDEO_FROZEN` |
 | `sound` | There is no audio stream, or no track's loudest sample is above -70 dBFS. | `VIDEO_SILENT` |
 
