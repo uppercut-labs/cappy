@@ -14,7 +14,7 @@ const ReplayPayload = preload("res://addons/cappy/cappy_replay_payload.gd")
 
 const PROTOCOL_VERSION: int = 1
 const ADAPTER_NAME: String = "cappy-godot"
-const ADAPTER_VERSION: String = "1.3.0"
+const ADAPTER_VERSION: String = "1.3.1"
 const PARAMETER_NAME_PATTERN: String = "^[A-Za-z_][A-Za-z0-9_]*$"
 const PARAMETER_TYPES: Array[String] = ["string", "number", "integer", "boolean"]
 const PARAMETER_KEYS: Array[String] = [

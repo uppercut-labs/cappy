@@ -1,21 +1,23 @@
-import { constants } from "node:fs";
+import { type Stats, constants } from "node:fs";
 import path from "node:path";
 import { access, stat } from "node:fs/promises";
 import {
   type CappyError,
   type CappyConfig,
+  type CapturePreset,
   type CommandResult,
   type LoadedConfig,
+  type Result,
   cappyError,
   commandFailure,
   commandSuccess,
-  loadConfig,
   recorderOf,
   resolveExecutable,
   selectBuild,
 } from "@uppercut-labs/cappy-internal-core";
-import { OLDEST_FFMPEG, isFfmpegTooOld, locateTool } from "@uppercut-labs/cappy-internal-media";
+import { OLDEST_FFMPEG, type ToolInfo, isFfmpegTooOld, locateTool } from "@uppercut-labs/cappy-internal-media";
 import {
+  type ObsProbe,
   type PortableObsHost,
   type PortableObsState,
   expectedScenes,
@@ -26,25 +28,26 @@ import {
   probeObs,
   unsupportedHost,
 } from "@uppercut-labs/cappy-internal-obs";
-import { prepareWindowHelper } from "@uppercut-labs/cappy-internal-window";
+import { type HelperCommand, prepareWindowHelper } from "@uppercut-labs/cappy-internal-window";
 import { ManagedWorkspace, checkGitIgnore, resolveWorkspaceRoot, unsafeRootReason } from "@uppercut-labs/cappy-internal-workspace";
 import { type AddonFinding, inspectAddon } from "../addon.js";
 import { gameWorkingDirectory } from "../game.js";
 import type { CommandContext } from "../context.js";
+import { loadProjectConfig } from "../project.js";
 
 export type CheckStatus = "pass" | "warn" | "fail" | "skip";
 
-export interface DoctorCheck {
+export type DoctorCheck = {
   readonly id: string;
   readonly status: CheckStatus;
   readonly summary: string;
   readonly details?: Readonly<Record<string, unknown>>;
-}
+};
 
-export interface DoctorReport {
+export type DoctorReport = {
   readonly project?: { readonly id: string; readonly name: string };
   readonly checks: readonly DoctorCheck[];
-}
+};
 
 function check(id: string, status: CheckStatus, summary: string, details?: Record<string, unknown>): DoctorCheck {
   return { id, status, summary, ...(details === undefined ? {} : { details }) };
@@ -61,10 +64,7 @@ function fromError(id: string, error: CappyError): DoctorCheck {
  */
 export async function doctor(context: CommandContext): Promise<CommandResult<DoctorReport>> {
   const checks: DoctorCheck[] = [];
-  const loaded = await loadConfig({
-    projectDir: context.projectDir,
-    ...(context.configPath === undefined ? {} : { configPath: context.configPath }),
-  });
+  const loaded: Result<LoadedConfig> = await loadProjectConfig(context);
   if (!loaded.ok) {
     checks.push(fromError("config", loaded.error));
     return commandFailure("doctor", loaded.error, { correlationId: context.correlationId, data: { checks } });
@@ -73,14 +73,14 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
   checks.push(check("config", "pass", `${configPath} is valid`, { configPath }));
 
   // Managed workspace.
-  const { root, isDefault } = resolveWorkspaceRoot(projectDir, config);
-  const unsafe = unsafeRootReason(projectDir, root);
+  const { root, isDefault }: ReturnType<typeof resolveWorkspaceRoot> = resolveWorkspaceRoot(projectDir, config);
+  const unsafe: string | undefined = unsafeRootReason(projectDir, root);
   if (unsafe !== undefined) {
     checks.push(check("workspace.root", "fail", unsafe, { root }));
     checks.push(check("workspace", "skip", "skipped because the managed root is unsafe"));
   } else {
     checks.push(check("workspace.root", "pass", `managed root is ${root}`, { root, default: isDefault }));
-    const opened = await ManagedWorkspace.open({ projectDir, config });
+    const opened: Result<ManagedWorkspace> = await ManagedWorkspace.open({ projectDir, config });
     if (!opened.ok) {
       checks.push(fromError("workspace", opened.error));
     } else {
@@ -91,7 +91,7 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
         checks.push(check("workspace", "fail", `${opened.value.root} is not writable`));
       }
       if (isDefault) {
-        const ignored = await checkGitIgnore(projectDir, opened.value.root);
+        const ignored: Awaited<ReturnType<typeof checkGitIgnore>> = await checkGitIgnore(projectDir, opened.value.root);
         checks.push(
           ignored.warning === undefined
             ? check("workspace.gitignore", "pass", `Git ignore status: ${ignored.status.replaceAll("_", " ")}`)
@@ -106,12 +106,12 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
 
   // Game launch command: the base game, then every named build (SPEC 6).
   const gameCheck = async (id: string, launched: CappyConfig): Promise<DoctorCheck> => {
-    const cwd = gameWorkingDirectory(launched, projectDir);
-    const cwdOk = await stat(cwd).then(
-      (stats) => stats.isDirectory(),
-      () => false,
+    const cwd: string = gameWorkingDirectory(launched, projectDir);
+    const cwdOk: boolean = await stat(cwd).then(
+      (stats: Stats): boolean => stats.isDirectory(),
+      (): boolean => false,
     );
-    const executable = cwdOk ? await resolveExecutable(launched.game.command, { cwd, env: context.env }) : undefined;
+    const executable: string | undefined = cwdOk ? await resolveExecutable(launched.game.command, { cwd, env: context.env }) : undefined;
     return !cwdOk
       ? check(id, "fail", `game working directory ${cwd} does not exist`, { cwd })
       : executable === undefined
@@ -120,7 +120,7 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
   };
   checks.push(await gameCheck("game", config));
   for (const name of Object.keys(config.builds)) {
-    const selected = selectBuild(config, name);
+    const selected: Result<CappyConfig> = selectBuild(config, name);
     if (selected.ok) {
       checks.push(await gameCheck(`game.${name}`, selected.value));
       gameRoots.add(godotProjectDir(selected.value, projectDir));
@@ -134,25 +134,25 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
 
   // FFmpeg and ffprobe.
   for (const tool of ["ffmpeg", "ffprobe"] as const) {
-    const located = await locateTool(tool, config.tools, { projectDir, env: context.env });
+    const located: Result<ToolInfo> = await locateTool(tool, config.tools, { projectDir, env: context.env });
     if (!located.ok) {
       checks.push(fromError(tool, located.error));
       continue;
     }
-    const { path: executable, version } = located.value;
+    const { path: executable, version }: ToolInfo = located.value;
     const isTooOld: boolean = isFfmpegTooOld(version);
     const summary: string = isTooOld ? `${tool} ${version} is older than ${OLDEST_FFMPEG}, which Cappy needs` : `${tool} ${version}`;
     checks.push(check(tool, isTooOld ? "warn" : "pass", summary, { path: executable, version }));
   }
 
   // OBS.
-  const scenes = expectedScenes(config);
+  const scenes: string[] = expectedScenes(config);
   if (config.obs === undefined) {
     checks.push(check("obs", "skip", "OBS is not configured"));
   } else if (config.obs.portable) {
     checks.push(...(await portableChecks(portableObsHost(context.env), scenes)));
   } else {
-    const probe = await probeObs(config.obs, { env: context.env, timeoutMs: config.timeouts.obsMs });
+    const probe: Result<ObsProbe> = await probeObs(config.obs, { env: context.env, timeoutMs: config.timeouts.obsMs });
     if (!probe.ok) {
       checks.push(fromError("obs", probe.error));
       if (scenes.length > 0) {
@@ -166,18 +166,18 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
         }),
       );
       if (scenes.length > 0) {
-        const missing = scenes.filter((scene) => !probe.value.scenes.includes(scene));
+        const missing: string[] = scenes.filter((scene: string): boolean => !probe.value.scenes.includes(scene));
         checks.push(
           missing.length === 0
             ? check(
                 "obs.scenes",
                 "pass",
-                `OBS has scene${scenes.length === 1 ? "" : "s"} ${scenes.map((scene) => `"${scene}"`).join(", ")}`,
+                `OBS has scene${scenes.length === 1 ? "" : "s"} ${scenes.map((scene: string): string => `"${scene}"`).join(", ")}`,
               )
             : check(
                 "obs.scenes",
                 "fail",
-                `OBS is missing scene${missing.length === 1 ? "" : "s"} ${missing.map((scene) => `"${scene}"`).join(", ")}`,
+                `OBS is missing scene${missing.length === 1 ? "" : "s"} ${missing.map((scene: string): string => `"${scene}"`).join(", ")}`,
                 {
                   missing,
                   available: probe.value.scenes,
@@ -194,15 +194,17 @@ export async function doctor(context: CommandContext): Promise<CommandResult<Doc
   }
 
   const report: DoctorReport = { project: { id: config.project.id, name: config.project.name }, checks };
-  const failed = checks.filter((entry) => entry.status === "fail");
-  const warnings = checks.filter((entry) => entry.status === "warn").map((entry) => entry.summary);
+  const failed: DoctorCheck[] = checks.filter((entry: DoctorCheck): boolean => entry.status === "fail");
+  const warnings: string[] = checks
+    .filter((entry: DoctorCheck): boolean => entry.status === "warn")
+    .map((entry: DoctorCheck): string => entry.summary);
   if (failed.length > 0) {
-    const error = cappyError(
+    const error: CappyError = cappyError(
       "DOCTOR_CHECKS_FAILED",
-      `${failed.length} check(s) failed: ${failed.map((entry) => entry.id).join(", ")}`,
+      `${failed.length} check(s) failed: ${failed.map((entry: DoctorCheck): string => entry.id).join(", ")}`,
       "doctor",
       {
-        details: { failed: failed.map((entry) => entry.id) },
+        details: { failed: failed.map((entry: DoctorCheck): string => entry.id) },
       },
     );
     return commandFailure("doctor", error, { correlationId: context.correlationId, warnings, data: report });
@@ -216,7 +218,7 @@ async function portableChecks(host: PortableObsHost, scenes: readonly string[]):
   if (unsupported !== undefined) {
     return [fromError("obs", unsupported)];
   }
-  const { version } = host.release;
+  const { version }: PortableObsHost["release"] = host.release;
   const state: PortableObsState = await inspectPortableObs(host);
   if (state.kind !== "installed") {
     return [fromError("obs", portableMissing(state, version))];
@@ -251,17 +253,17 @@ async function portableChecks(host: PortableObsHost, scenes: readonly string[]):
  */
 async function checkWindowRecorder(config: CappyConfig, context: CommandContext): Promise<DoctorCheck | undefined> {
   const id: string = "recorder.window";
-  const presets: string[] = Object.entries(config.presets).flatMap(([name, preset]) =>
+  const presets: string[] = Object.entries(config.presets).flatMap(([name, preset]: [string, CapturePreset]): string[] =>
     recorderOf(preset).kind === "window" ? [name] : [],
   );
   if (presets.length === 0) {
     return undefined;
   }
-  const prepared = await prepareWindowHelper(context.windowHelper);
+  const prepared: Result<HelperCommand> = await prepareWindowHelper(context.windowHelper);
   if (prepared.ok) {
     return check(id, "pass", "the window recorder can record here", { presets });
   }
-  const { code, message, details } = prepared.error;
+  const { code, message, details }: CappyError = prepared.error;
   const isNeeded: boolean =
     code !== "RECORDER_UNSUPPORTED" || (config.defaultPreset !== undefined && presets.includes(config.defaultPreset));
   const hint: unknown = details?.["hint"];

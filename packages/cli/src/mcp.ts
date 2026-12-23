@@ -1,18 +1,21 @@
 import { lstat } from "node:fs/promises";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
+import type { CallToolResult, ServerNotification, ServerRequest, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import {
   CAPPY_VERSION,
   type CommandResult,
+  type LoadedConfig,
+  type Result,
   cappyError,
   commandFailure,
   commandSuccess,
-  loadConfig,
   newCorrelationId,
   serializeCommandResult,
+  errorCode,
 } from "@uppercut-labs/cappy-internal-core";
-import { ManagedWorkspace, resolveWorkspaceRoot } from "@uppercut-labs/cappy-internal-workspace";
+import { type ManagedFile, ManagedWorkspace, resolveWorkspaceRoot } from "@uppercut-labs/cappy-internal-workspace";
 import { z } from "zod";
 import { addon } from "./commands/addon.js";
 import { clean } from "./commands/clean.js";
@@ -24,19 +27,23 @@ import { replay } from "./commands/replay.js";
 import { run } from "./commands/run.js";
 import { scenarios } from "./commands/scenarios.js";
 import { timeline } from "./commands/timeline.js";
-import type { CommandContext, Interrupts } from "./context.js";
-import { readInventory } from "./inventory.js";
+import type { AddonReport } from "./addon.js";
+import { type CommandContext, type CommandFlags, type Interrupts, noInterrupts } from "./context.js";
+import { type WorkspaceItem, readInventory } from "./inventory.js";
+import { loadProjectConfig } from "./project.js";
+import { thrownMessage } from "./thrown.js";
 
-export interface LocalMcpOptions {
+export type LocalMcpOptions = {
   readonly projectDir: string;
   readonly configPath?: string;
   readonly env: NodeJS.ProcessEnv;
   /** Diagnostic output must go to stderr, never the JSON-RPC stdout stream. */
   progress?(text: string): void;
-}
+};
 
 const name = z.string().min(1);
 const captureOptions = { build: name.optional(), preset: name.optional(), take: z.int().positive().optional() };
+const parameterValue = z.union([z.string(), z.number(), z.boolean()]);
 const parameters = z.record(z.string().min(1), z.union([z.string(), z.number().finite(), z.boolean()])).optional();
 const gates = {
   minSsim: z.number().min(0).max(1).optional(),
@@ -44,27 +51,67 @@ const gates = {
   maxDriftMs: z.number().nonnegative().optional(),
   requireSameEvents: z.boolean().optional(),
 };
+const selectors = {
+  ids: z.array(name).optional(),
+  failed: z.boolean().optional(),
+  logs: z.boolean().optional(),
+  all: z.boolean().optional(),
+  olderThan: z
+    .string()
+    .regex(/^[1-9][0-9]*[mhdw]$/)
+    .optional(),
+};
+
+/** What each tool accepts. */
+const doctorInput = z.object({}).strict();
+const addonInput = z.object({ path: name.optional() }).strict();
+const scenariosInput = z.object({ build: name.optional() }).strict();
+const inventoryInput = z.object({ kind: z.enum(["capture", "session", "comparison", "log"]).optional() }).strict();
+const runInput = z.object({ scenario: name, parameters, noCapture: z.boolean().optional(), ...captureOptions }).strict();
+const recordInput = z
+  .object({
+    durationSeconds: z.number().min(0.001).max(3600),
+    capture: z.boolean().optional(),
+    build: name.optional(),
+    preset: name.optional(),
+  })
+  .strict();
+const replayInput = z.object({ sessionId: name, noCapture: z.boolean().optional(), ...captureOptions }).strict();
+const compareInput = z.object({ captureA: name, captureB: name, ...gates }).strict();
+const compareBuildsInput = z.object({ source: name, buildA: name, buildB: name, preset: name.optional(), parameters, ...gates }).strict();
+const timelineInput = z.object({ id: name, format: z.enum(["json", "csv", "vtt"]).optional() }).strict();
+const cleanInput = z.object(selectors).strict();
+const deleteInput = z.object({ ...selectors, confirmDelete: z.literal(true) }).strict();
+
+/** Tool inputs whose flag has another name than the input. */
+const FLAG_NAMES: ReadonlyMap<string, string> = new Map<string, string>([
+  ["noCapture", "no-capture"],
+  ["durationSeconds", "duration"],
+  ["minSsim", "min-ssim"],
+  ["minFrameSsim", "min-frame-ssim"],
+  ["maxDriftMs", "max-drift-ms"],
+  ["requireSameEvents", "require-same-events"],
+  ["olderThan", "older-than"],
+]);
+
+type ToolInput = Readonly<Record<string, unknown>>;
+type ToolExtra = Pick<RequestHandlerExtra<ServerRequest, ServerNotification>, "signal">;
+type ToolCommand = (context: CommandContext) => Promise<CommandResult<unknown>>;
 
 /** Translate the typed tool input into the existing command's flag contract. */
-function flags(input: Record<string, unknown>): CommandContext["flags"] {
-  const names: Record<string, string> = {
-    noCapture: "no-capture",
-    durationSeconds: "duration",
-    minSsim: "min-ssim",
-    minFrameSsim: "min-frame-ssim",
-    maxDriftMs: "max-drift-ms",
-    requireSameEvents: "require-same-events",
-    olderThan: "older-than",
-  };
-  const mapped: Record<string, string | boolean | readonly string[] | undefined> = {};
+function flagsFor(input: ToolInput): CommandFlags {
+  const mapped: Record<string, CommandFlags[string]> = {};
   for (const [key, value] of Object.entries(input)) {
+    const flag: string = FLAG_NAMES.get(key) ?? key;
     if (key === "parameters") {
-      const parsed = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).parse(value);
-      mapped["param"] = Object.entries(parsed).map(([parameter, entry]) => `${parameter}=${entry}`);
+      const parsed: Readonly<Record<string, string | number | boolean>> = z.record(z.string(), parameterValue).parse(value);
+      mapped["param"] = Object.entries(parsed).map(
+        ([parameter, entry]: [string, string | number | boolean]): string => `${parameter}=${entry}`,
+      );
     } else if (typeof value === "string" || typeof value === "boolean") {
-      mapped[names[key] ?? key] = value;
+      mapped[flag] = value;
     } else if (typeof value === "number") {
-      mapped[names[key] ?? key] = String(value);
+      mapped[flag] = String(value);
     }
   }
   return mapped;
@@ -80,44 +127,50 @@ function toolResult(result: CommandResult<unknown>): CallToolResult {
 
 /** Read managed IDs without creating a workspace when none exists. */
 async function inventory(context: CommandContext): Promise<CommandResult<unknown>> {
-  const options = { correlationId: context.correlationId };
-  const loaded = await loadConfig({
-    projectDir: context.projectDir,
-    ...(context.configPath === undefined ? {} : { configPath: context.configPath }),
-  });
+  const options: { readonly correlationId: string } = { correlationId: context.correlationId };
+  const loaded: Result<LoadedConfig> = await loadProjectConfig(context);
   if (!loaded.ok) {
     return commandFailure("inventory", loaded.error, options);
   }
-  const { root } = resolveWorkspaceRoot(loaded.value.projectDir, loaded.value.config);
+  const { config, projectDir }: LoadedConfig = loaded.value;
+  const root: string = resolveWorkspaceRoot(projectDir, config).root;
   try {
     await lstat(root);
   } catch (cause) {
-    if (cause instanceof Error && "code" in cause && cause.code === "ENOENT") {
+    if (errorCode(cause) === "ENOENT") {
       return commandSuccess("inventory", { items: [] }, options);
     }
     throw cause;
   }
-  const opened = await ManagedWorkspace.open({ projectDir: loaded.value.projectDir, config: loaded.value.config, readOnly: true });
+  const opened: Result<ManagedWorkspace> = await ManagedWorkspace.open({ projectDir, config, readOnly: true });
   if (!opened.ok) {
     return commandFailure("inventory", opened.error, options);
   }
-  const items = await readInventory(opened.value);
-  const kind = context.flags["kind"];
-  return commandSuccess(
-    "inventory",
-    {
-      items: items
-        .filter((item) => kind === undefined || item.kind === kind)
-        .map((item) => ({
-          id: item.id,
-          kind: item.kind,
-          createdAt: item.createdAt.toISOString(),
-          ...(item.kind === "log" ? {} : { record: item.record }),
-          files: item.files.map((file) => ({ path: file.path, bytes: file.entry.bytes })),
-        })),
-    },
-    options,
+  const kind: CommandFlags[string] = context.flags["kind"];
+  const items: readonly WorkspaceItem[] = (await readInventory(opened.value)).filter(
+    (item: WorkspaceItem): boolean => kind === undefined || item.kind === kind,
   );
+  return commandSuccess("inventory", { items: items.map(inventoryEntry) }, options);
+}
+
+type InventoryFile = { readonly path: string; readonly bytes: number };
+
+type InventoryEntry = {
+  readonly id: string;
+  readonly kind: WorkspaceItem["kind"];
+  readonly createdAt: string;
+  readonly record?: Exclude<WorkspaceItem, { readonly kind: "log" }>["record"];
+  readonly files: readonly InventoryFile[];
+};
+
+function inventoryEntry(item: WorkspaceItem): InventoryEntry {
+  return {
+    id: item.id,
+    kind: item.kind,
+    createdAt: item.createdAt.toISOString(),
+    ...(item.kind === "log" ? {} : { record: item.record }),
+    files: item.files.map((file: ManagedFile): InventoryFile => ({ path: file.path, bytes: file.entry.bytes })),
+  };
 }
 
 export interface LocalMcp {
@@ -126,69 +179,57 @@ export interface LocalMcp {
   close(): Promise<void>;
 }
 
-/** Build an isolated stdio-compatible server; transport selection stays with the caller. */
-export function createLocalMcp(options: LocalMcpOptions): LocalMcp {
-  const server = new McpServer(
-    { name: "cappy", version: CAPPY_VERSION },
-    {
-      instructions:
-        "Cappy controls this server's configured local project. Run cappy_doctor first, then discover scenarios or inventory IDs. Recording launches the configured game and may use OBS. Hosted guidance cannot capture a visitor's machine. Clean previews by default; deletion requires cappy_delete with confirmDelete=true. Only one tool operation can run at a time. Cancel a request to cancel an active recording and wait for cleanup.",
-    },
-  );
-  let closed = false;
-  let active: { cancel(): void; completion: Promise<void> } | undefined;
+/** The operation a server is running. */
+type ActiveOperation = {
+  cancel(): void;
+  readonly completion: Promise<void>;
+};
 
-  const execute = async (
+/**
+ * Runs commands for one server, one at a time. A second call is refused while
+ * one runs, and closing cancels the running one and waits for its cleanup.
+ */
+class ToolRunner {
+  private isClosed: boolean = false;
+  private active: ActiveOperation | undefined;
+
+  constructor(private readonly options: LocalMcpOptions) {}
+
+  async run(
     command: string,
-    operation: (context: CommandContext) => Promise<CommandResult<unknown>>,
-    input: Record<string, unknown>,
+    operation: ToolCommand,
+    input: ToolInput,
     positionals: readonly string[],
     signal: AbortSignal,
-  ): Promise<CallToolResult> => {
-    const correlationId = newCorrelationId();
-    if (closed || active !== undefined) {
+  ): Promise<CallToolResult> {
+    const correlationId: string = newCorrelationId();
+    if (this.isClosed || this.active !== undefined) {
+      const message: string = this.isClosed
+        ? "the MCP server is shutting down"
+        : "another Cappy tool is running; wait for it to finish or cancel it";
       return toolResult(
-        commandFailure(
-          command,
-          cappyError(
-            "OPERATION_BUSY",
-            closed ? "the MCP server is shutting down" : "another Cappy tool is running; wait for it to finish or cancel it",
-            command,
-            { retryable: !closed },
-          ),
-          { correlationId },
-        ),
+        commandFailure(command, cappyError("OPERATION_BUSY", message, command, { retryable: !this.isClosed }), { correlationId }),
       );
     }
-    const controller = new AbortController();
+    const controller: AbortController = new AbortController();
     const cancel = (): void => controller.abort();
-    const cancelled = new Promise<void>((resolve) => controller.signal.addEventListener("abort", () => resolve(), { once: true }));
-    let complete!: () => void;
-    const completion = new Promise<void>((resolve) => (complete = resolve));
-    active = { cancel, completion };
+    let complete: () => void = (): void => undefined;
+    const completion: Promise<void> = new Promise<void>((resolve: () => void): void => {
+      complete = resolve;
+    });
+    this.active = { cancel, completion };
+    const context: CommandContext = this.contextFor(correlationId, input, positionals, controller.signal);
     signal.addEventListener("abort", cancel, { once: true });
     if (signal.aborted) {
       cancel();
     }
-    const interrupts: Interrupts = { stop: new Promise<void>(() => undefined), cancel: cancelled, dispose: () => undefined };
-    const context: CommandContext = {
-      projectDir: options.projectDir,
-      ...(options.configPath === undefined ? {} : { configPath: options.configPath }),
-      env: options.env,
-      correlationId,
-      positionals,
-      flags: flags(input),
-      signal: controller.signal,
-      progress: (text) => options.progress?.(text),
-      listenForInterrupts: () => interrupts,
-    };
     try {
       if (signal.aborted) {
         return toolResult(
           commandFailure(command, cappyError("OPERATION_CANCELLED", "request cancelled before starting", command), { correlationId }),
         );
       }
-      const result = await operation(context);
+      const result: CommandResult<unknown> = await operation(context);
       if (controller.signal.aborted && result.ok) {
         return toolResult(
           commandFailure(
@@ -201,47 +242,75 @@ export function createLocalMcp(options: LocalMcpOptions): LocalMcp {
       return toolResult(result);
     } catch (cause) {
       return toolResult(
-        commandFailure(
-          command,
-          cappyError("INTERNAL_ERROR", `unexpected failure: ${cause instanceof Error ? cause.message : String(cause)}`, command),
-          { correlationId },
-        ),
+        commandFailure(command, cappyError("INTERNAL_ERROR", `unexpected failure: ${thrownMessage(cause)}`, command), { correlationId }),
       );
     } finally {
       signal.removeEventListener("abort", cancel);
-      active = undefined;
+      this.active = undefined;
       complete();
     }
-  };
+  }
 
-  const annotations = (readOnlyHint = false, destructiveHint = false, openWorldHint = true) => ({
-    readOnlyHint,
-    destructiveHint,
-    idempotentHint: readOnlyHint,
-    openWorldHint,
-  });
+  /** Refuse further commands and cancel the running one. */
+  shutDown(): void {
+    this.isClosed = true;
+    this.active?.cancel();
+  }
+
+  /** Shut down, and wait until the running command has cleaned up. */
+  async close(): Promise<void> {
+    const running: ActiveOperation | undefined = this.active;
+    this.shutDown();
+    await running?.completion;
+  }
+
+  private contextFor(correlationId: string, input: ToolInput, positionals: readonly string[], signal: AbortSignal): CommandContext {
+    const cancelled: Promise<void> = new Promise<void>((resolve: () => void): void => {
+      signal.addEventListener("abort", (): void => resolve(), { once: true });
+    });
+    const interrupts: Interrupts = { ...noInterrupts(), cancel: cancelled };
+    return {
+      projectDir: this.options.projectDir,
+      ...(this.options.configPath === undefined ? {} : { configPath: this.options.configPath }),
+      env: this.options.env,
+      correlationId,
+      positionals,
+      flags: flagsFor(input),
+      signal,
+      progress: (text: string): void => this.options.progress?.(text),
+      listenForInterrupts: (): Interrupts => interrupts,
+    };
+  }
+}
+
+function annotations(readOnlyHint: boolean = false, destructiveHint: boolean = false, openWorldHint: boolean = true): ToolAnnotations {
+  return { readOnlyHint, destructiveHint, idempotentHint: readOnlyHint, openWorldHint };
+}
+
+/** The tools that look at the project, or prepare it, without recording. */
+function registerProjectTools(server: McpServer, runner: ToolRunner): void {
   server.registerTool(
     "cappy_doctor",
     {
       description:
         "Check this project's configuration, game, Godot addon and file hashes, workspace, FFmpeg, and OBS. May initialize the managed workspace; does not launch the game or capture.",
-      inputSchema: z.object({}).strict(),
+      inputSchema: doctorInput,
       annotations: annotations(),
     },
-    (_input, extra) => execute("doctor", doctor, {}, [], extra.signal),
+    (_input: z.output<typeof doctorInput>, extra: ToolExtra): Promise<CallToolResult> => runner.run("doctor", doctor, {}, [], extra.signal),
   );
   server.registerTool(
     "cappy_addon_install",
     {
       description:
         "Install or update the shipped Godot addon and its lock file. Replaces managed addon files. Target defaults to the configured project; an optional path must stay inside it.",
-      inputSchema: z.object({ path: name.optional() }).strict(),
+      inputSchema: addonInput,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    ({ path }, extra) =>
-      execute(
+    ({ path }: z.output<typeof addonInput>, extra: ToolExtra): Promise<CallToolResult> =>
+      runner.run(
         "addon",
-        (context: CommandContext): ReturnType<typeof addon> => addon(context, true),
+        (context: CommandContext): Promise<CommandResult<AddonReport>> => addon(context, true),
         {},
         path === undefined ? ["install"] : ["install", path],
         extra.signal,
@@ -251,130 +320,138 @@ export function createLocalMcp(options: LocalMcpOptions): LocalMcp {
     "cappy_scenarios",
     {
       description: "Launch the configured local game, list its adapter's authored scenarios, then close the game. Records nothing.",
-      inputSchema: z.object({ build: name.optional() }).strict(),
+      inputSchema: scenariosInput,
       annotations: annotations(),
     },
-    (input, extra) => execute("scenarios", scenarios, input, [], extra.signal),
+    (input: z.output<typeof scenariosInput>, extra: ToolExtra): Promise<CallToolResult> =>
+      runner.run("scenarios", scenarios, input, [], extra.signal),
   );
   server.registerTool(
     "cappy_inventory",
     {
       description:
         "List managed capture, session, comparison, and log IDs and their files. An empty workspace returns an empty list without creating files.",
-      inputSchema: z.object({ kind: z.enum(["capture", "session", "comparison", "log"]).optional() }).strict(),
+      inputSchema: inventoryInput,
       annotations: annotations(true, false, false),
     },
-    (input, extra) => execute("inventory", inventory, input, [], extra.signal),
+    (input: z.output<typeof inventoryInput>, extra: ToolExtra): Promise<CallToolResult> =>
+      runner.run("inventory", inventory, input, [], extra.signal),
   );
+}
+
+/** The tools that launch the game. */
+function registerCaptureTools(server: McpServer, runner: ToolRunner): void {
   server.registerTool(
     "cappy_run",
     {
       description:
         "Capture an authored scenario using the configured local game and the preset's recorder (OBS, the offline movie recorder, or the macOS window recorder); create derivatives and a manifest. Set noCapture to run the scenario and store its timeline without video. Use cappy_scenarios to discover scenario IDs.",
-      inputSchema: z.object({ scenario: name, parameters, noCapture: z.boolean().optional(), ...captureOptions }).strict(),
+      inputSchema: runInput,
       annotations: annotations(),
     },
-    ({ scenario, ...input }, extra) => execute("run", run, input, [scenario], extra.signal),
+    ({ scenario, ...input }: z.output<typeof runInput>, extra: ToolExtra): Promise<CallToolResult> =>
+      runner.run("run", run, input, [scenario], extra.signal),
   );
   server.registerTool(
     "cappy_record",
     {
       description:
         "Launch the game and record a replayable freeform session for a bounded duration (0.001 to 3600 seconds). Set capture to also create an OBS master. Cancel the request to abort.",
-      inputSchema: z
-        .object({
-          durationSeconds: z.number().min(0.001).max(3600),
-          capture: z.boolean().optional(),
-          build: name.optional(),
-          preset: name.optional(),
-        })
-        .strict(),
+      inputSchema: recordInput,
       annotations: annotations(),
     },
-    (input, extra) => execute("record", record, input, [], extra.signal),
+    (input: z.output<typeof recordInput>, extra: ToolExtra): Promise<CallToolResult> =>
+      runner.run("record", record, input, [], extra.signal),
   );
   server.registerTool(
     "cappy_replay",
     {
       description:
         "Replay a stored session in the local game and capture it with the preset's recorder (OBS, the offline movie recorder, or the macOS window recorder), or set noCapture to verify playback without video.",
-      inputSchema: z.object({ sessionId: name, noCapture: z.boolean().optional(), ...captureOptions }).strict(),
+      inputSchema: replayInput,
       annotations: annotations(),
     },
-    ({ sessionId, ...input }, extra) => execute("replay", replay, input, [sessionId], extra.signal),
+    ({ sessionId, ...input }: z.output<typeof replayInput>, extra: ToolExtra): Promise<CallToolResult> =>
+      runner.run("replay", replay, input, [sessionId], extra.signal),
   );
+}
+
+/** The tools that work on what was recorded. */
+function registerWorkspaceTools(server: McpServer, runner: ToolRunner): void {
   server.registerTool(
     "cappy_compare",
     {
       description:
         "Compare two compatible captures, write a triptych and SSIM/PSNR report, and evaluate optional regression gates. A regressed comparison returns isError with its report.",
-      inputSchema: z.object({ captureA: name, captureB: name, ...gates }).strict(),
+      inputSchema: compareInput,
       annotations: annotations(false, false, false),
     },
-    ({ captureA, captureB, ...input }, extra) => execute("compare", compare, input, [captureA, captureB], extra.signal),
+    ({ captureA, captureB, ...input }: z.output<typeof compareInput>, extra: ToolExtra): Promise<CallToolResult> =>
+      runner.run("compare", compare, input, [captureA, captureB], extra.signal),
   );
   server.registerTool(
     "cappy_compare_builds",
     {
       description:
         "Capture a scenario or stored session with two configured named builds (base means the default game), then compare the results and optional regression gates.",
-      inputSchema: z.object({ source: name, buildA: name, buildB: name, preset: name.optional(), parameters, ...gates }).strict(),
+      inputSchema: compareBuildsInput,
       annotations: annotations(),
     },
-    ({ source, buildA, buildB, ...input }, extra) =>
-      execute("compare-builds", compareBuilds, input, [source, buildA, buildB], extra.signal),
+    ({ source, buildA, buildB, ...input }: z.output<typeof compareBuildsInput>, extra: ToolExtra): Promise<CallToolResult> =>
+      runner.run("compare-builds", compareBuilds, input, [source, buildA, buildB], extra.signal),
   );
   server.registerTool(
     "cappy_timeline",
     {
       description: "Read a capture or session timeline as JSON, CSV, or WebVTT. Returns the content without writing an export file.",
-      inputSchema: z.object({ id: name, format: z.enum(["json", "csv", "vtt"]).optional() }).strict(),
+      inputSchema: timelineInput,
       annotations: annotations(true, false, false),
     },
-    ({ id, ...input }, extra) => execute("timeline", timeline, input, ["export", id], extra.signal),
+    ({ id, ...input }: z.output<typeof timelineInput>, extra: ToolExtra): Promise<CallToolResult> =>
+      runner.run("timeline", timeline, input, ["export", id], extra.signal),
   );
-  const selectors = {
-    ids: z.array(name).optional(),
-    failed: z.boolean().optional(),
-    logs: z.boolean().optional(),
-    all: z.boolean().optional(),
-    olderThan: z
-      .string()
-      .regex(/^[1-9][0-9]*[mhdw]$/)
-      .optional(),
-  };
   server.registerTool(
     "cappy_clean",
     {
       description:
         "Preview cleanup of selected managed items and report protected or modified files. Always a dry run; use cappy_delete only after reviewing this report.",
-      inputSchema: z.object(selectors).strict(),
+      inputSchema: cleanInput,
       annotations: annotations(true, false, false),
     },
-    ({ ids, ...input }, extra) => execute("clean", clean, { ...input, "dry-run": true }, ids ?? [], extra.signal),
+    ({ ids, ...input }: z.output<typeof cleanInput>, extra: ToolExtra): Promise<CallToolResult> =>
+      runner.run("clean", clean, { ...input, "dry-run": true }, ids ?? [], extra.signal),
   );
   server.registerTool(
     "cappy_delete",
     {
       description:
         "Delete the selected Cappy-managed items immediately. Requires explicit confirmDelete=true; preview the same selection with cappy_clean first. Unmanaged or modified files remain protected.",
-      inputSchema: z.object({ ...selectors, confirmDelete: z.literal(true) }).strict(),
+      inputSchema: deleteInput,
       annotations: annotations(false, true, false),
     },
-    ({ ids, confirmDelete: _confirmed, ...input }, extra) => execute("clean", clean, input, ids ?? [], extra.signal),
+    ({ ids, confirmDelete: _confirmed, ...input }: z.output<typeof deleteInput>, extra: ToolExtra): Promise<CallToolResult> =>
+      runner.run("clean", clean, input, ids ?? [], extra.signal),
   );
+}
 
-  server.server.onclose = () => {
-    closed = true;
-    active?.cancel();
-  };
+/** Build an isolated stdio-compatible server; transport selection stays with the caller. */
+export function createLocalMcp(options: LocalMcpOptions): LocalMcp {
+  const server: McpServer = new McpServer(
+    { name: "cappy", version: CAPPY_VERSION },
+    {
+      instructions:
+        "Cappy controls this server's configured local project. Run cappy_doctor first, then discover scenarios or inventory IDs. Recording launches the configured game and may use OBS. Hosted guidance cannot capture a visitor's machine. Clean previews by default; deletion requires cappy_delete with confirmDelete=true. Only one tool operation can run at a time. Cancel a request to cancel an active recording and wait for cleanup.",
+    },
+  );
+  const runner: ToolRunner = new ToolRunner(options);
+  registerProjectTools(server, runner);
+  registerCaptureTools(server, runner);
+  registerWorkspaceTools(server, runner);
+  server.server.onclose = (): void => runner.shutDown();
   return {
     server,
-    async close() {
-      closed = true;
-      const running = active;
-      running?.cancel();
-      await running?.completion;
+    async close(): Promise<void> {
+      await runner.close();
       await server.close();
     },
   };
@@ -382,25 +459,27 @@ export function createLocalMcp(options: LocalMcpOptions): LocalMcp {
 
 /** Own stdio and process signals without installing a readline consumer on MCP stdin. */
 export async function serveLocalMcp(options: LocalMcpOptions): Promise<number> {
-  const local = createLocalMcp(options);
-  const transport = new StdioServerTransport();
-  let finish!: () => void;
-  const finished = new Promise<void>((resolve) => (finish = resolve));
-  let shuttingDown = false;
-  let exitCode = 0;
+  const local: LocalMcp = createLocalMcp(options);
+  const transport: StdioServerTransport = new StdioServerTransport();
+  let finish: () => void = (): void => undefined;
+  const finished: Promise<void> = new Promise<void>((resolve: () => void): void => {
+    finish = resolve;
+  });
+  let isShuttingDown: boolean = false;
+  let exitCode: number = 0;
   const shutdown = (): void => {
-    if (shuttingDown) {
+    if (isShuttingDown) {
       return;
     }
-    shuttingDown = true;
-    void local.close().then(finish, (cause: unknown) => {
+    isShuttingDown = true;
+    void local.close().then(finish, (cause: unknown): void => {
       options.progress?.(`Cappy MCP shutdown failed: ${String(cause)}\n`);
       exitCode = 70;
       finish();
     });
   };
-  const disconnected = local.server.server.onclose;
-  local.server.server.onclose = () => {
+  const disconnected: McpServer["server"]["onclose"] = local.server.server.onclose;
+  local.server.server.onclose = (): void => {
     disconnected?.();
     shutdown();
   };

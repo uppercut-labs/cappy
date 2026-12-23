@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Stats } from "node:fs";
+import type { Dirent, Stats } from "node:fs";
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,8 +20,13 @@ const lockSchema = z.object({
     .refine((files: Record<string, unknown>): boolean => Object.keys(files).length > 0),
 });
 
+type AddonLock = z.output<typeof lockSchema>;
+
 type LockedFile = { readonly sha256: string; readonly source: string };
 type ShippedFile = LockedFile & { readonly contents: Buffer };
+
+/** Where the shipped addon and the licence that goes with it are. */
+type AddonSource = { readonly root: string; readonly license: string };
 
 export type AddonReport = {
   readonly projectDir: string;
@@ -148,7 +153,7 @@ export async function inspectAddon(projectDir: string): Promise<readonly AddonFi
       });
     } else {
       const raw: unknown = JSON.parse(lock.toString("utf8"));
-      const parsed = lockSchema.parse(raw);
+      const parsed: AddonLock = lockSchema.parse(raw);
       version = installed ?? parsed.version;
       const differences: string[] = [];
       for (const [relative, file] of Object.entries(parsed.files)) {
@@ -213,7 +218,7 @@ export async function addonProject(base: string, relative: string, restrictToBas
   return marker?.isFile() === true ? target : undefined;
 }
 
-async function addonSource(): Promise<{ root: string; license: string }> {
+async function addonSource(): Promise<AddonSource> {
   // esbuild bundles this module into dist/cappy.js. tsc/vitest keep the source
   // tree layout, where the parent package is the internal CLI workspace.
   const installed: string = fileURLToPath(new URL("../addons/cappy", import.meta.url));
@@ -227,7 +232,7 @@ async function addonSource(): Promise<{ root: string; license: string }> {
 }
 
 async function collectAddonFiles(root: string, subdir: string, files: Map<string, ShippedFile>): Promise<void> {
-  const entries = await readdir(path.join(root, subdir), { withFileTypes: true });
+  const entries: Dirent[] = await readdir(path.join(root, subdir), { withFileTypes: true });
   for (const entry of entries) {
     const name: string = subdir === "" ? entry.name : subdir + "/" + entry.name;
     if (!validRelativeName(name)) {
@@ -262,7 +267,7 @@ async function replaceFile(file: string, contents: Buffer): Promise<void> {
 }
 
 export async function installGodotAddon(projectDir: string): Promise<AddonReport> {
-  const location: Awaited<ReturnType<typeof addonSource>> = await addonSource();
+  const location: AddonSource = await addonSource();
   const shipped: Map<string, ShippedFile> = new Map();
   await collectAddonFiles(location.root, "", shipped);
   if (addonVersion(shipped.get("plugin.cfg")?.contents) !== CAPPY_VERSION) {

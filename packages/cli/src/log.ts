@@ -1,15 +1,16 @@
 import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
-import { boundDetails } from "@uppercut-labs/cappy-internal-core";
+import { boundDetails, errorCode } from "@uppercut-labs/cappy-internal-core";
 import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+import { z } from "zod";
 
-export interface LogEntry {
+export type LogEntry = {
   readonly at: string;
   readonly correlationId: string;
   readonly event: string;
   readonly details?: Readonly<Record<string, unknown>>;
-}
+};
 
 /**
  * Structured diagnostic log for one command, written to
@@ -39,16 +40,22 @@ export class CommandLog {
     if (this.entries.length === 0) {
       return;
     }
-    await workspace.writeManaged(this.path, `${this.entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`, { role: "log" });
+    await workspace.writeManaged(this.path, `${this.entries.map((entry: LogEntry): string => JSON.stringify(entry)).join("\n")}\n`, {
+      role: "log",
+    });
   }
 }
 
-interface RunLock {
+type RunLock = {
   readonly correlationId: string;
   readonly pid: number;
   readonly host: string;
   readonly startedAt: string;
-}
+};
+
+/** What reading a lock relies on; a lock from another version may hold more. */
+const storedLockSchema = z.object({ correlationId: z.string(), pid: z.number(), host: z.string() });
+type StoredLock = z.output<typeof storedLockSchema>;
 
 /** Directory of run locks: one file per in-flight command that may leave active state behind. */
 function lockDirectory(workspace: ManagedWorkspace): string {
@@ -61,41 +68,43 @@ function lockDirectory(workspace: ManagedWorkspace): string {
  * cache; each command removes its own.
  */
 export async function acquireRunLock(workspace: ManagedWorkspace, correlationId: string): Promise<() => Promise<void>> {
-  const directory = lockDirectory(workspace);
+  const directory: string = lockDirectory(workspace);
   await mkdir(directory, { recursive: true });
-  const file = path.join(directory, `${correlationId}.json`);
+  const file: string = path.join(directory, `${correlationId}.json`);
   const lock: RunLock = { correlationId, pid: process.pid, host: hostname(), startedAt: new Date().toISOString() };
   await writeFile(file, JSON.stringify(lock), { flag: "wx" });
-  return () => unlink(file).catch(() => undefined);
+  return (): Promise<void> => unlink(file).catch((): undefined => undefined);
 }
 
-function alive(pid: number): boolean {
+function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
   } catch (cause) {
-    return (cause as NodeJS.ErrnoException).code === "EPERM";
+    return errorCode(cause) === "EPERM";
   }
 }
+
+type LiveOptions = { readonly prune?: boolean };
 
 /**
  * Correlation IDs of commands that may still be running: live processes on
  * this host and every lock from another host. Dead local locks are removed
  * unless `prune` is false.
  */
-export async function liveCorrelationIds(workspace: ManagedWorkspace, options: { prune?: boolean } = {}): Promise<Set<string>> {
-  const directory = lockDirectory(workspace);
-  const live = new Set<string>();
-  const names = await readdir(directory).catch(() => [] as string[]);
-  for (const name of names.filter((entry) => entry.endsWith(".json"))) {
-    const file = path.join(directory, name);
+export async function liveCorrelationIds(workspace: ManagedWorkspace, options: LiveOptions = {}): Promise<Set<string>> {
+  const directory: string = lockDirectory(workspace);
+  const live: Set<string> = new Set<string>();
+  const names: string[] = await readdir(directory).catch((): string[] => []);
+  for (const name of names.filter((entry: string): boolean => entry.endsWith(".json"))) {
+    const file: string = path.join(directory, name);
     try {
-      const lock = JSON.parse(await readFile(file, "utf8")) as RunLock;
+      const lock: StoredLock = storedLockSchema.parse(JSON.parse(await readFile(file, "utf8")));
       // A lock from another host cannot be checked; treat it as live.
-      if (lock.host !== hostname() || alive(lock.pid)) {
+      if (lock.host !== hostname() || isAlive(lock.pid)) {
         live.add(lock.correlationId);
       } else if (options.prune !== false) {
-        await unlink(file).catch(() => undefined);
+        await unlink(file).catch((): undefined => undefined);
       }
     } catch {
       // Unreadable lock: leave it for inspection and do not reconcile against it.

@@ -12,16 +12,20 @@ import {
 } from "@uppercut-labs/cappy-internal-core";
 import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
 
+/** One verification of a capture, as its manifest lists it. */
+export type VerificationCheck = ArtifactManifest["result"]["checks"][number];
+
 /** JSON with object keys sorted, so equal values serialize identically. */
 export function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(canonicalJson).join(",")}]`;
   }
   if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, item]) => item !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(",")}}`;
+    const fields: [string, unknown][] = Object.entries(value);
+    const entries: [string, unknown][] = fields
+      .filter(([, item]: [string, unknown]): boolean => item !== undefined)
+      .sort(([a]: [string, unknown], [b]: [string, unknown]): number => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([key, item]: [string, unknown]): string => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(",")}}`;
   }
   return JSON.stringify(value);
 }
@@ -36,9 +40,12 @@ export function sourceKey(source: CaptureSource): string {
   return source.kind === "scenario" ? `scenario:${source.scenarioId}:${canonicalJson(source.parameters)}` : `replay:${source.sessionId}`;
 }
 
+type ParsedManifest = ReturnType<typeof manifestSchema.safeParse>;
+
 async function readManifest(file: ManagedFile): Promise<ArtifactManifest | undefined> {
   try {
-    const parsed = manifestSchema.safeParse(JSON.parse(await readFile(file.hostPath, "utf8")));
+    const raw: unknown = JSON.parse(await readFile(file.hostPath, "utf8"));
+    const parsed: ParsedManifest = manifestSchema.safeParse(raw);
     return parsed.success ? parsed.data : undefined;
   } catch {
     return undefined;
@@ -47,17 +54,19 @@ async function readManifest(file: ManagedFile): Promise<ArtifactManifest | undef
 
 /** Successful manifests in this workspace. Unreadable or invalid manifests are ignored. */
 export async function successfulManifests(workspace: ManagedWorkspace): Promise<ArtifactManifest[]> {
-  const files = workspace.listManaged("captures/").filter((file) => file.path.endsWith("/manifest.json"));
-  const manifests = await Promise.all(files.map(readManifest));
-  return manifests.filter((manifest): manifest is ArtifactManifest => manifest?.status === "succeeded");
+  const files: ManagedFile[] = workspace
+    .listManaged("captures/")
+    .filter((file: ManagedFile): boolean => file.path.endsWith("/manifest.json"));
+  const manifests: (ArtifactManifest | undefined)[] = await Promise.all(files.map(readManifest));
+  return manifests.filter((manifest: ArtifactManifest | undefined): manifest is ArtifactManifest => manifest?.status === "succeeded");
 }
 
 /** The next take number for a source: one past the highest successful or retired take. */
 export async function nextTake(workspace: ManagedWorkspace, source: CaptureSource): Promise<number> {
-  const key = sourceKey(source);
-  const takes = (await successfulManifests(workspace))
-    .filter((manifest) => sourceKey(manifest.identity.source) === key)
-    .map((manifest) => manifest.identity.take);
+  const key: string = sourceKey(source);
+  const takes: number[] = (await successfulManifests(workspace))
+    .filter((manifest: ArtifactManifest): boolean => sourceKey(manifest.identity.source) === key)
+    .map((manifest: ArtifactManifest): number => manifest.identity.take);
   return Math.max(0, ...takes, ...(await workspace.retiredTakes(key))) + 1;
 }
 
@@ -71,16 +80,16 @@ export async function writeManifest(
   manifest: ArtifactManifest,
   secrets: readonly string[],
 ): Promise<Result<ArtifactManifest>> {
-  const parsed = manifestSchema.safeParse(manifest);
+  const parsed: ParsedManifest = manifestSchema.safeParse(manifest);
   if (!parsed.success) {
     return err(
       cappyError("MANIFEST_INVALID", "capture manifest failed validation", "manifest", { details: { reason: parsed.error.message } }),
     );
   }
-  const text = `${JSON.stringify(parsed.data, null, 2)}\n`;
-  if (secrets.some((secret) => secret.length > 0 && text.includes(secret))) {
+  const text: string = `${JSON.stringify(parsed.data, null, 2)}\n`;
+  if (secrets.some((secret: string): boolean => secret.length > 0 && text.includes(secret))) {
     return err(cappyError("MANIFEST_INVALID", "refusing to write a manifest that contains a secret value", "manifest"));
   }
-  const written = await workspace.writeManaged(`${directory}/manifest.json`, text, { role: "manifest" });
+  const written: Result<ManagedFile> = await workspace.writeManaged(`${directory}/manifest.json`, text, { role: "manifest" });
   return written.ok ? ok(parsed.data) : written;
 }

@@ -8,8 +8,9 @@ import {
   ok,
 } from "@uppercut-labs/cappy-internal-core";
 import { type HelperCommand, WindowRecorder, ownCopy } from "@uppercut-labs/cappy-internal-window";
-import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
 import { mediaTypeFor } from "./capture.js";
+import { type PlacedTimeline, realTimeTimeline } from "./timeline-clock.js";
 
 /*
  * The window recorder (SPEC 12.5): the helper writes the recording into a
@@ -20,13 +21,19 @@ import { mediaTypeFor } from "./capture.js";
 /** Scratch directory, inside the capture, that the helper writes to. */
 export const WINDOW_SCRATCH = ".window" as const;
 
+type StartOptions = {
+  /** The game's process group, whose windows come before another copy's. */
+  readonly gameGroup: number | undefined;
+  readonly cancel: Promise<void>;
+};
+
 /** Start recording the preset's window. Returns once the first picture is in the file. */
 export async function startWindowRecording(
   helper: HelperCommand,
   config: WindowRecorderConfig,
   workspace: ManagedWorkspace,
   directory: string,
-  options: { readonly gameGroup: number | undefined; readonly cancel: Promise<void> },
+  options: StartOptions,
 ): Promise<Result<WindowRecorder>> {
   const scratch: Result<string> = await workspace.ensureDirectory(`${directory}/${WINDOW_SCRATCH}`);
   if (!scratch.ok) {
@@ -61,7 +68,10 @@ export async function collectWindowMaster(
   if (!stopped.ok) {
     return stopped;
   }
-  const published = await workspace.publishFile(stopped.value, `${directory}/master.mp4`, { move: true, role: "master" });
+  const published: Result<ManagedFile> = await workspace.publishFile(stopped.value, `${directory}/master.mp4`, {
+    move: true,
+    role: "master",
+  });
   if (!published.ok) {
     return published;
   }
@@ -91,26 +101,7 @@ export function windowTimeline(
   label: string,
   correlationId: string,
   newEventId: () => string,
-): { readonly timeline: TimelineEvent[]; readonly adapterOffsetMs: number } {
-  const offset: number = Math.max(0, times.operationStarted - times.firstFrameAt);
-  const lifecycle = (type: string, at: number): TimelineEvent => ({
-    id: newEventId(),
-    source: "cappy",
-    seq: 0,
-    t: round(Math.max(0, at - times.firstFrameAt)),
-    type,
-    correlationId,
-  });
-  const timeline: TimelineEvent[] = [
-    lifecycle("RECORDING_STARTED", times.firstFrameAt),
-    lifecycle(`${label}_STARTED`, times.operationStarted),
-    ...events.map((event: TimelineEvent): TimelineEvent => ({ ...event, t: round(offset + event.t) })),
-    lifecycle(`${label}_COMPLETED`, times.operationEnded),
-    lifecycle("RECORDING_STOPPED", times.recordingStopped),
-  ].map((event: TimelineEvent, seq: number): TimelineEvent => ({ ...event, seq }));
-  return { timeline, adapterOffsetMs: round(offset) };
-}
-
-function round(value: number): number {
-  return Math.round(value * 1000) / 1000;
+): PlacedTimeline {
+  const { firstFrameAt, ...moments }: WindowCaptureTimes = times;
+  return realTimeTimeline(events, { masterStarted: firstFrameAt, ...moments }, label, correlationId, newEventId);
 }

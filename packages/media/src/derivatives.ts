@@ -14,6 +14,8 @@ import {
   err,
   ok,
   runProcess,
+  isRecord,
+  assertNever,
 } from "@uppercut-labs/cappy-internal-core";
 import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
 import { z } from "zod";
@@ -26,7 +28,6 @@ import {
   findAnchorEvent,
   findAnchorEvents,
 } from "./anchors.js";
-import { isRecord } from "./guards.js";
 import { type MediaInfo, probeMedia } from "./probe.js";
 
 const encode = {
@@ -366,11 +367,6 @@ export function ffmpegArguments(
     default:
       return assertNever(derivative.kind);
   }
-}
-
-/** A derivative kind that no case handles. Adding a kind fails the type check at each call. */
-function assertNever(_value: never): never {
-  throw new Error("Unexpected union variant");
 }
 
 /** Timing for a derivative whose times are all given in seconds. */

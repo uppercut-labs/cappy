@@ -1,3 +1,5 @@
+import { parseArgs } from "node:util";
+
 /**
  * Every CLI flag with its whole-token shorthand (SPEC 11.1, ADR-016). A
  * multi-word flag's shorthand is its initials; a one-word flag's is its first
@@ -30,16 +32,18 @@ export const FLAGS = {
   "keep-going": { type: "boolean", short: "kg" },
 } as const satisfies Record<string, FlagSpec>;
 
-export interface FlagSpec {
+export type FlagSpec = {
   readonly type: "boolean" | "string";
   readonly short: string;
   readonly multiple?: boolean;
-}
+};
 
 /** Shorthands that predate the initials rule and are kept deliberately. */
 export const SHORTHAND_EXCEPTIONS: Readonly<Record<string, string>> = { project: "C" };
 
 export type FlagName = keyof typeof FLAGS;
+
+const FLAG_SPECS: readonly [string, FlagSpec][] = Object.entries(FLAGS);
 
 type ParseOptions = {
   [K in FlagName]: (typeof FLAGS)[K] extends { multiple: true }
@@ -47,17 +51,47 @@ type ParseOptions = {
     : { type: (typeof FLAGS)[K]["type"] };
 };
 
+type ParsedFlag = { readonly type: FlagSpec["type"]; readonly multiple?: true };
+
 /** `parseArgs` options for every flag. Shorthands are translated beforehand, so none are declared here. */
-export function parseOptions(): ParseOptions {
-  return Object.fromEntries(
-    Object.entries(FLAGS).map(([name, spec]) => [name, "multiple" in spec ? { type: spec.type, multiple: true } : { type: spec.type }]),
-  ) as ParseOptions;
+function parseOptions(): ParseOptions {
+  const options: Record<string, ParsedFlag> = Object.fromEntries(
+    FLAG_SPECS.map(([name, spec]: [string, FlagSpec]): [string, ParsedFlag] => [
+      name,
+      spec.multiple === true ? { type: spec.type, multiple: true } : { type: spec.type },
+    ]),
+  );
+  // `Object.fromEntries` forgets which key each value came from; every flag is here, with its own type.
+  return options as ParseOptions;
 }
 
-const BY_SHORT = new Map<string, string>(Object.entries(FLAGS).map(([name, spec]) => [spec.short, name]));
-const SHORTHAND = /^-[A-Za-z]+$/;
+const BY_SHORT: ReadonlyMap<string, string> = new Map<string, string>(
+  FLAG_SPECS.map(([name, spec]: [string, FlagSpec]): [string, string] => [spec.short, name]),
+);
+type FlagParsing = {
+  readonly args: string[];
+  readonly allowPositionals: true;
+  readonly strict: true;
+  readonly options: ParseOptions;
+};
 
-export type Translation = { ok: true; args: string[] } | { ok: false; token: string };
+export type ParsedFlags = ReturnType<typeof parseArgs<FlagParsing>>;
+
+/** Parse translated arguments; throws on a flag Cappy does not have, or one without its value. */
+export function parseFlags(args: string[]): ParsedFlags {
+  return parseArgs<FlagParsing>({ args, allowPositionals: true, strict: true, options: parseOptions() });
+}
+
+const SHORTHAND: RegExp = /^-[A-Za-z]+$/;
+
+type TranslatedArguments = { readonly ok: true; readonly args: string[] };
+type UnknownShorthand = { readonly ok: false; readonly token: string };
+export type Translation = TranslatedArguments | UnknownShorthand;
+
+/** The flags that take a value. */
+const TAKES_VALUE: ReadonlySet<string> = new Set<string>(
+  FLAG_SPECS.filter(([, spec]: [string, FlagSpec]): boolean => spec.type === "string").map(([name]: [string, FlagSpec]): string => name),
+);
 
 /**
  * Replace each shorthand token with its long flag. A shorthand is always one
@@ -67,8 +101,8 @@ export type Translation = { ok: true; args: string[] } | { ok: false; token: str
  */
 export function translateShorthands(argv: readonly string[]): Translation {
   const args: string[] = [];
-  for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index] ?? "";
+  for (let index: number = 0; index < argv.length; index += 1) {
+    const token: string = argv[index] ?? "";
     if (token === "--") {
       args.push(...argv.slice(index));
       break;
@@ -85,8 +119,8 @@ export function translateShorthands(argv: readonly string[]): Translation {
       args.push(token);
       continue;
     }
-    const value = argv[index + 1];
-    if ((FLAGS as Record<string, FlagSpec>)[long]?.type === "string" && value !== undefined) {
+    const value: string | undefined = argv[index + 1];
+    if (TAKES_VALUE.has(long) && value !== undefined) {
       args.push(value.startsWith("-") ? `--${long}=${value}` : `--${long}`, ...(value.startsWith("-") ? [] : [value]));
       index += 1;
     } else {

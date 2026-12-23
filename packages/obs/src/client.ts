@@ -1,8 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { type CappyError, type Result, cappyError, err, ok } from "@uppercut-labs/cappy-internal-core";
+import { type CappyError, type Result, cappyError, err, ok, isRecord } from "@uppercut-labs/cappy-internal-core";
 import WebSocket, { type RawData } from "ws";
 import { z } from "zod";
-import { isRecord } from "./guards.js";
 
 /*
  * Minimal OBS WebSocket v5 client. It sends whatever request it is given; the

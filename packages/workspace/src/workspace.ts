@@ -12,8 +12,8 @@ import {
   cappyError,
   err,
   ok,
+  errorCode,
 } from "@uppercut-labs/cappy-internal-core";
-import { errorCode } from "./error-code.js";
 import { type FileDigest, hashBytes, hashFile } from "./hash.js";
 import {
   PathRejectedError,
