@@ -19,7 +19,27 @@ export const timelineDiffEntrySchema = z.strictObject({
 });
 export type TimelineDiffEntry = z.output<typeof timelineDiffEntrySchema>;
 
-const round = (ms: number): number => Math.round(ms * 1000) / 1000;
+/** Milliseconds rounded to the microsecond. */
+function roundMs(ms: number): number {
+  return Math.round(ms * 1000) / 1000;
+}
+
+/** The times of each adapter event type, in order of occurrence, measured from `start`. */
+function adapterTimesByType(events: readonly TimelineEvent[], start: number): ReadonlyMap<string, readonly number[]> {
+  const grouped: Map<string, readonly number[]> = new Map<string, readonly number[]>();
+  const ordered: readonly TimelineEvent[] = events
+    .filter((entry: TimelineEvent): boolean => entry.source === "adapter")
+    .sort((x: TimelineEvent, y: TimelineEvent): number => x.t - y.t || x.seq - y.seq);
+  for (const event of ordered) {
+    grouped.set(event.type, [...(grouped.get(event.type) ?? []), roundMs(event.t - start)]);
+  }
+  return grouped;
+}
+
+/** Of two drifts, the one larger in magnitude; the first wins a tie. */
+function largerDrift(largest: number | null, drift: number): number {
+  return largest === null || Math.abs(drift) > Math.abs(largest) ? drift : largest;
+}
 
 /**
  * Compare the adapter events of two capture timelines, with times measured
@@ -32,21 +52,16 @@ export function diffTimelines(
   b: readonly TimelineEvent[],
   startB: number,
 ): TimelineDiffEntry[] {
-  const byType = (events: readonly TimelineEvent[], start: number): Map<string, number[]> => {
-    const grouped = new Map<string, number[]>();
-    for (const event of [...events].filter((entry) => entry.source === "adapter").sort((x, y) => x.t - y.t || x.seq - y.seq)) {
-      grouped.set(event.type, [...(grouped.get(event.type) ?? []), round(event.t - start)]);
-    }
-    return grouped;
-  };
-  const inA = byType(a, startA);
-  const inB = byType(b, startB);
-  return [...new Set([...inA.keys(), ...inB.keys()])].map((type) => {
-    const timesA = inA.get(type) ?? [];
-    const timesB = inB.get(type) ?? [];
-    const matched = Math.min(timesA.length, timesB.length);
-    const drifts = timesA.slice(0, matched).map((time, index) => round((timesB[index] ?? time) - time));
-    const largest = drifts.reduce<number | null>((max, drift) => (max === null || Math.abs(drift) > Math.abs(max) ? drift : max), null);
+  const inA: ReadonlyMap<string, readonly number[]> = adapterTimesByType(a, startA);
+  const inB: ReadonlyMap<string, readonly number[]> = adapterTimesByType(b, startB);
+  const types: ReadonlySet<string> = new Set<string>([...inA.keys(), ...inB.keys()]);
+  return [...types].map((type: string): TimelineDiffEntry => {
+    const timesA: readonly number[] = inA.get(type) ?? [];
+    const timesB: readonly number[] = inB.get(type) ?? [];
+    const matched: number = Math.min(timesA.length, timesB.length);
+    const drifts: readonly number[] = timesA
+      .slice(0, matched)
+      .map((time: number, index: number): number => roundMs((timesB[index] ?? time) - time));
     return {
       type,
       countA: timesA.length,
@@ -54,8 +69,8 @@ export function diffTimelines(
       matched,
       missingAtMs: timesA.slice(matched),
       extraAtMs: timesB.slice(matched),
-      meanDriftMs: matched === 0 ? null : round(drifts.reduce((total, drift) => total + drift, 0) / matched),
-      maxDriftMs: largest,
+      meanDriftMs: matched === 0 ? null : roundMs(drifts.reduce((total: number, drift: number): number => total + drift, 0) / matched),
+      maxDriftMs: drifts.reduce<number | null>(largerDrift, null),
     };
   });
 }

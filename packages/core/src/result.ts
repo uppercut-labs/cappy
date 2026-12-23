@@ -13,16 +13,16 @@ export function err<E>(error: E): Result<never, E> {
 }
 
 /** Cappy controller version, reported by the CLI and recorded in manifests. */
-export const CAPPY_VERSION = "1.3.0";
+export const CAPPY_VERSION = "1.3.0" as const;
 
-export const RESULT_SCHEMA_VERSION = 1;
+export const RESULT_SCHEMA_VERSION = 1 as const;
 
-interface CommandResultBase {
+type CommandResultBase = {
   readonly schemaVersion: typeof RESULT_SCHEMA_VERSION;
   readonly command: string;
   readonly correlationId: string;
   readonly warnings: readonly string[];
-}
+};
 
 /** The envelope every CLI command returns, rendered for humans or as JSON. */
 export type CommandResult<T> =
@@ -34,15 +34,18 @@ export type CommandResult<T> =
       readonly data?: T;
     });
 
+type CommandSuccessOptions = {
+  readonly correlationId?: string;
+  readonly warnings?: readonly string[];
+};
+
+type CommandFailureOptions<T> = CommandSuccessOptions & { readonly data?: T };
+
 export function newCorrelationId(): string {
   return `op_${randomUUID()}`;
 }
 
-export function commandSuccess<T>(
-  command: string,
-  data: T,
-  options: { correlationId?: string; warnings?: readonly string[] } = {},
-): CommandResult<T> {
+export function commandSuccess<T>(command: string, data: T, options: CommandSuccessOptions = {}): CommandResult<T> {
   return {
     schemaVersion: RESULT_SCHEMA_VERSION,
     command,
@@ -53,11 +56,7 @@ export function commandSuccess<T>(
   };
 }
 
-export function commandFailure<T = never>(
-  command: string,
-  error: CappyError,
-  options: { correlationId?: string; warnings?: readonly string[]; data?: T } = {},
-): CommandResult<T> {
+export function commandFailure<T = never>(command: string, error: CappyError, options: CommandFailureOptions<T> = {}): CommandResult<T> {
   return {
     schemaVersion: RESULT_SCHEMA_VERSION,
     command,
@@ -86,7 +85,7 @@ export function exitCodeFor(result: CommandResult<unknown>): number {
 
 // Matches CSI and OSC escape sequences.
 // eslint-disable-next-line no-control-regex
-const ANSI_PATTERN = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g;
+const ANSI_PATTERN: RegExp = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g;
 
 export function stripAnsi(text: string): string {
   return text.replace(ANSI_PATTERN, "");
@@ -94,5 +93,5 @@ export function stripAnsi(text: string): string {
 
 /** Serialize a result for `--json` mode: one parseable document, never ANSI. */
 export function serializeCommandResult(result: CommandResult<unknown>): string {
-  return JSON.stringify(result, (_key, value: unknown) => (typeof value === "string" ? stripAnsi(value) : value));
+  return JSON.stringify(result, (_key: string, value: unknown): unknown => (typeof value === "string" ? stripAnsi(value) : value));
 }
