@@ -3,10 +3,11 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
+import { errorCode } from "./error-code.js";
 import { REGISTRY_FILENAME } from "./paths.js";
 
-const isoTimestamp = z.iso.datetime({ offset: true });
-const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const isoTimestamp: z.ZodISODateTime = z.iso.datetime({ offset: true });
+const sha256: z.ZodString = z.string().regex(/^[a-f0-9]{64}$/);
 
 /** A file Cappy created inside the managed root and may later delete. */
 export const managedEntrySchema = z.strictObject({
@@ -28,25 +29,31 @@ export const referenceEntrySchema = z.strictObject({
 });
 export type ReferenceEntry = z.output<typeof referenceEntrySchema>;
 
-export const REGISTRY_SCHEMA_VERSION = 2;
+export const REGISTRY_SCHEMA_VERSION = 2 as const;
+
+/** A registry as it is stored, in either version. */
+const storedRegistrySchema = z.strictObject({
+  schemaVersion: z.union([z.literal(1), z.literal(REGISTRY_SCHEMA_VERSION)]),
+  workspaceId: z.string().min(1),
+  createdAt: isoTimestamp,
+  /** Keyed by normalized path relative to the managed root. */
+  managed: z.record(z.string(), managedEntrySchema),
+  /** Keyed by absolute host path. */
+  references: z.record(z.string(), referenceEntrySchema),
+  /** Take numbers retired by cleanup, keyed by take group; never reissued. */
+  retiredTakes: z.record(z.string(), z.array(z.int().positive())).default({}),
+});
+type StoredRegistry = z.output<typeof storedRegistrySchema>;
+type CurrentRegistry = Omit<StoredRegistry, "schemaVersion"> & { schemaVersion: number };
 
 /**
  * Version 2 adds `retiredTakes`. A version 1 registry reads as having none
  * and is written as version 2 on its next change.
  */
-export const registrySchema = z
-  .strictObject({
-    schemaVersion: z.union([z.literal(1), z.literal(REGISTRY_SCHEMA_VERSION)]),
-    workspaceId: z.string().min(1),
-    createdAt: isoTimestamp,
-    /** Keyed by normalized path relative to the managed root. */
-    managed: z.record(z.string(), managedEntrySchema),
-    /** Keyed by absolute host path. */
-    references: z.record(z.string(), referenceEntrySchema),
-    /** Take numbers retired by cleanup, keyed by take group; never reissued. */
-    retiredTakes: z.record(z.string(), z.array(z.int().positive())).default({}),
-  })
-  .transform((registry) => ({ ...registry, schemaVersion: REGISTRY_SCHEMA_VERSION }));
+export const registrySchema = storedRegistrySchema.transform((registry: StoredRegistry): CurrentRegistry => ({
+  ...registry,
+  schemaVersion: REGISTRY_SCHEMA_VERSION,
+}));
 export type Registry = z.output<typeof registrySchema>;
 
 export function emptyRegistry(now: string): Registry {
@@ -64,21 +71,24 @@ export function registryPath(root: string): string {
   return path.join(root, REGISTRY_FILENAME);
 }
 
-export type RegistryRead = { kind: "missing" } | { kind: "invalid"; reason: string } | { kind: "ok"; registry: Registry };
+type MissingRegistry = { kind: "missing" };
+type InvalidRegistry = { kind: "invalid"; reason: string };
+type FoundRegistry = { kind: "ok"; registry: Registry };
+export type RegistryRead = MissingRegistry | InvalidRegistry | FoundRegistry;
 
 /**
  * Windows reports a file that another process is replacing or reading as
  * EPERM, EACCES, or EBUSY for a moment; those are retried briefly before
  * being treated as real failures.
  */
-const TRANSIENT = new Set(["EPERM", "EACCES", "EBUSY"]);
+const TRANSIENT: ReadonlySet<string> = new Set<string>(["EPERM", "EACCES", "EBUSY"]);
 
-export async function retryTransient<T>(operation: () => Promise<T>, attempts = 40): Promise<T> {
-  for (let attempt = 1; ; attempt += 1) {
+export async function retryTransient<T>(operation: () => Promise<T>, attempts: number = 40): Promise<T> {
+  for (let attempt: number = 1; ; attempt += 1) {
     try {
       return await operation();
     } catch (cause) {
-      if (attempt >= attempts || !TRANSIENT.has((cause as NodeJS.ErrnoException).code ?? "")) {
+      if (attempt >= attempts || !TRANSIENT.has(errorCode(cause) ?? "")) {
         throw cause;
       }
       await delay(10 + Math.random() * 15);
@@ -89,9 +99,9 @@ export async function retryTransient<T>(operation: () => Promise<T>, attempts = 
 export async function readRegistry(root: string): Promise<RegistryRead> {
   let text: string;
   try {
-    text = await retryTransient(() => readFile(registryPath(root), "utf8"));
+    text = await retryTransient((): Promise<string> => readFile(registryPath(root), "utf8"));
   } catch (cause) {
-    if ((cause as NodeJS.ErrnoException).code === "ENOENT") {
+    if (errorCode(cause) === "ENOENT") {
       return { kind: "missing" };
     }
     throw cause;
@@ -100,16 +110,16 @@ export async function readRegistry(root: string): Promise<RegistryRead> {
   try {
     raw = JSON.parse(text);
   } catch (cause) {
-    return { kind: "invalid", reason: (cause as Error).message };
+    return { kind: "invalid", reason: cause instanceof Error ? cause.message : String(cause) };
   }
-  const parsed = registrySchema.safeParse(raw);
+  const parsed: z.ZodSafeParseResult<Registry> = registrySchema.safeParse(raw);
   return parsed.success ? { kind: "ok", registry: parsed.data } : { kind: "invalid", reason: parsed.error.message };
 }
 
 /** Replace the registry atomically: write a sibling temp file, then rename. */
 export async function writeRegistry(root: string, registry: Registry): Promise<void> {
-  const target = registryPath(root);
-  const temp = `${target}.${randomUUID()}.tmp`;
+  const target: string = registryPath(root);
+  const temp: string = `${target}.${randomUUID()}.tmp`;
   await writeFile(temp, `${JSON.stringify(registry, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
-  await retryTransient(() => rename(temp, target));
+  await retryTransient((): Promise<void> => rename(temp, target));
 }

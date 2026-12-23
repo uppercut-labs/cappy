@@ -1,14 +1,19 @@
-import { execFile } from "node:child_process";
+import { type ExecFileException, execFile } from "node:child_process";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { isWithin } from "./paths.js";
 
 export type GitIgnoreStatus = "ignored" | "not_ignored" | "outside_project" | "not_a_repository" | "git_unavailable";
 
-export interface GitIgnoreCheck {
+export type GitIgnoreCheck = {
   readonly status: GitIgnoreStatus;
   /** Present when the managed root should be ignored but is not. */
   readonly warning?: string;
+};
+
+/** The real location of a path, or its absolute form when it cannot be resolved. */
+function realOrResolved(target: string): Promise<string> {
+  return realpath(target).catch((): string => path.resolve(target));
 }
 
 /**
@@ -18,24 +23,28 @@ export interface GitIgnoreCheck {
 export async function checkGitIgnore(projectDir: string, root: string): Promise<GitIgnoreCheck> {
   // Compare real paths: a symlinked temp or home directory must not make the
   // default root look like it lives outside the project.
-  const real = (target: string): Promise<string> => realpath(target).catch(() => path.resolve(target));
-  const project = await real(projectDir);
-  const managedRoot = await real(root);
+  const project: string = await realOrResolved(projectDir);
+  const managedRoot: string = await realOrResolved(root);
   if (!isWithin(project, managedRoot) || managedRoot === project) {
     return { status: "outside_project" };
   }
-  const relative = `${path.relative(project, managedRoot).split(path.sep).join("/")}/`;
+  const relative: string = `${path.relative(project, managedRoot).split(path.sep).join("/")}/`;
 
-  const exitCode = await new Promise<number | "missing">((resolve) => {
-    execFile("git", ["check-ignore", "--quiet", "--", relative], { cwd: project, windowsHide: true }, (error) => {
-      if (error === null) {
-        resolve(0);
-      } else if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        resolve("missing");
-      } else {
-        resolve(typeof error.code === "number" ? error.code : 128);
-      }
-    });
+  const exitCode: number | "missing" = await new Promise<number | "missing">((resolve: (value: number | "missing") => void): void => {
+    execFile(
+      "git",
+      ["check-ignore", "--quiet", "--", relative],
+      { cwd: project, windowsHide: true },
+      (error: ExecFileException | null): void => {
+        if (error === null) {
+          resolve(0);
+        } else if (error.code === "ENOENT") {
+          resolve("missing");
+        } else {
+          resolve(typeof error.code === "number" ? error.code : 128);
+        }
+      },
+    );
   });
 
   switch (exitCode) {
