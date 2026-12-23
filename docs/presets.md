@@ -60,6 +60,8 @@ In a scene you made, the scene must have exactly one visible Window Capture or G
 
 While recording, Cappy takes a small screenshot of the live scene four times a second until it shows something. A picture that stays black for `blackAfterMs` fails the capture with `OBS_PICTURE_BLACK`. One flat colour, such as the white window many games show while they load, counts neither as black nor as the game: Cappy keeps looking. When the window is open before recording starts, Cappy gives it up to two seconds to show a picture first, so the master does not open on black.
 
+A window that was open before recording and is still black after that holds the scenario or replay back: Cappy tells the game to start only once OBS shows something, so the video has the whole start. If the window stays black for `blackAfterMs`, the capture fails and the scenario never starts. So a game whose window is open has to show something before it is told to start; a loading screen or one flat colour is enough. A window that opens later, while OBS records, does not hold anything back.
+
 A capture that fails with either code keeps its master in the capture's folder, so you can look at what was recorded.
 
 #### A managed scene
