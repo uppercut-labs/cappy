@@ -7,7 +7,7 @@ Write it with the npm package `@uppercut-labs/cappy-adapter`, which implements t
 ## Install
 
 ```bash
-npm install --save-dev @uppercut-labs/cappy @uppercut-labs/cappy-adapter@2.0.0
+npm install --save-dev @uppercut-labs/cappy @uppercut-labs/cappy-adapter
 ```
 
 The adapter package needs Node.js 22 or newer and has no dependencies of its own. Its README, in `node_modules/@uppercut-labs/cappy-adapter/`, is the full API reference.

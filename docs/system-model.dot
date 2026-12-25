@@ -27,7 +27,7 @@ digraph Cappy {
 
   developer -> cli [label="commands"];
   developer -> distribution [label="install globally or\nrun scoped with npx"];
-  distribution -> cli [label="bundled executable\n(not published yet)"];
+  distribution -> cli [label="bundled executable\n(npm package)"];
   cli -> core [label="commands"];
   config -> core [label="project + tool config"];
   secrets -> core [label="password by variable name"];
