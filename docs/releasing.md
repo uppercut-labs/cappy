@@ -2,8 +2,8 @@
 
 This runbook covers the npm CLI package `@uppercut-labs/cappy`. A release is
 prepared and checked on the maintainer's machine, then published as a GitHub
-release with the tarball attached. Releases now upload to npm from GitHub through
-trusted publishing. The release preparation workflow builds and tests one
+release with the tarball attached, which GitHub uploads to npm through trusted
+publishing. The release preparation workflow builds and tests one
 tarball, installs that exact tarball in isolated local and global prefixes,
 computes its SHA-256, and retains the tarball and a manifest with its version,
 expected tag, and source commit as a workflow artifact. It does not publish or
@@ -39,9 +39,23 @@ with SHA-256
 checksum and source manifest are in the
 [GitHub release](https://github.com/uppercut-labs/cappy/releases/tag/v1.0.3).
 
-`1.0.4` is the first release uploaded this way: the tarball is packed and
-checked locally, attached to the GitHub release, and uploaded to npm by
-`publish.yml` through trusted publishing, with no token and no approval step.
+The releases from `1.0.4` to `2.0.3` were published on 2026-12-25. They were
+uploaded with `npm publish`, because the package had no trusted publisher yet.
+Each registry tarball matches the tested one attached to its GitHub release byte
+for byte, and `npx @uppercut-labs/cappy@<version> --version` returned each
+version.
+
+| Version | Source commit | SHA-256 of the tarball |
+| --- | --- | --- |
+| [1.0.4](https://github.com/uppercut-labs/cappy/releases/tag/v1.0.4) | `0c39a24be0c0` | `b7e06579c4d0c37c635143a9b38f2d5d6aa8b503656be8d562555c5616923db7` |
+| [1.1.0](https://github.com/uppercut-labs/cappy/releases/tag/v1.1.0) | `4237b1bb8606` | `645ca7dfe7e89592c6c36c34cba58de1739089686561837052581de1064d175c` |
+| [1.2.0](https://github.com/uppercut-labs/cappy/releases/tag/v1.2.0) | `d4e36e939f31` | `32de151e546688c5cea2c1a35e5ec103336bbb6179ae2e4cb7da46cc03046df2` |
+| [1.3.0](https://github.com/uppercut-labs/cappy/releases/tag/v1.3.0) | `20991f142641` | `7a8d5e73fb9f6b743182c2349558c1dbf63d589cf92d336db34504346f235fae` |
+| [1.3.1](https://github.com/uppercut-labs/cappy/releases/tag/v1.3.1) | `bdd8a8633462` | `c11c629c6647ca783e64ff8636f4ab00eda6796a4460be51c1916882de2f8064` |
+| [2.0.0](https://github.com/uppercut-labs/cappy/releases/tag/v2.0.0) | `5fc799bc4423` | `b5a8b13aa0eb1ff838e4ac63fcb3d792348faf4916e65366df5cbf881022278a` |
+| [2.0.1](https://github.com/uppercut-labs/cappy/releases/tag/v2.0.1) | `abf94bdf5590` | `9d9a4607b7dd1798553ab6aa0656dcd9ca11a388cb24236c7cc3fe78ef8358bc` |
+| [2.0.2](https://github.com/uppercut-labs/cappy/releases/tag/v2.0.2) | `b28104a5f777` | `9999ec270c93717c5d2d765467821250b54aaa7f950181b8322507ffb2aad0c4` |
+| [2.0.3](https://github.com/uppercut-labs/cappy/releases/tag/v2.0.3) | `2b324b54427a` | `09264415c76ed179b3396ffddb10e8db09ef861ff1b3bf087898c8b9ce743410` |
 
 ## Before release preparation
 
@@ -123,8 +137,9 @@ the release first, and use a new version for any fix.
 
 ### Trusted publisher setup
 
-The package's trusted publisher on npmjs.com names GitHub repository
-`uppercut-labs/cappy`, workflow filename `publish.yml`, and no environment. The
+The package needs a trusted publisher on npmjs.com that names GitHub repository
+`uppercut-labs/cappy`, workflow filename `publish.yml`, and no environment.
+Check that it exists before the next release. The
 workflow holds `id-token: write` and nothing else, and needs npm CLI 11.5.1 or
 newer and Node.js 22.14 or newer (it uses Node.js 24). npm expires a new trust
 rule unless a publish succeeds through it within two days, so publish the
