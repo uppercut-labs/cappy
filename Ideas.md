@@ -6,7 +6,7 @@ Valuable work intentionally outside the currently agreed V1 unless explicitly pr
 
 Add a desktop GUI for browsing projects, scenarios, sessions, takes, timelines, manifests, and capture media. The V1 CLI and structured JSON contracts should make a later GUI a client of the same core operations rather than a second implementation.
 
-A first step was designed on 2026-09-25 and deferred by the owner: `cappy ui`, a read-only local viewer over the CLI's JSON. It would list items, play masters and triptychs with WebVTT event captions, and show manifests. It would bind to loopback with a per-launch token, and actions would stay in the CLI.
+A first step was designed on 2026-09-25 and deferred: `cappy ui`, a read-only local viewer over the CLI's JSON. It would list items, play masters and triptychs with WebVTT event captions, and show manifests. It would bind to loopback with a per-launch token, and actions would stay in the CLI.
 
 ## Additional engine adapters
 

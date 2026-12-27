@@ -118,7 +118,7 @@
 
 **Decision:** `cappy clean` deletes the managed items it selects when it runs. `--dry-run` previews the same selection without changing anything. Items are selected by ID (capture, session, comparison) or by the explicit bulk selectors `--failed`, `--older-than`, `--logs`, and `--all`; raw paths are not accepted. Cleaning a scenario capture also removes the scenario session it created. Cleaning a capture never removes a replayed session.
 
-**Rationale:** The owner chose conventional CLI behavior over a confirm-by-default flow. Destructive safety already lives in the workspace primitive: only registered, unmodified, managed files inside the root can be deleted, whatever the command asks. Explicit selectors satisfy the rule that bulk cleanup needs an explicit command or flag. Selecting by item ID matches how people and manifests refer to captures and sessions.
+**Rationale:** Conventional CLI behavior was preferred to a confirm-by-default flow. Destructive safety already lives in the workspace primitive: only registered, unmodified, managed files inside the root can be deleted, whatever the command asks. Explicit selectors satisfy the rule that bulk cleanup needs an explicit command or flag. Selecting by item ID matches how people and manifests refer to captures and sessions.
 
 **Consequences:** Agents and scripts should run `--dry-run` first when a selection is broad. Anything a live command owns is protected by the run locks. Refusals make the command exit 1 while still removing what it safely can.
 
@@ -158,7 +158,7 @@
 
 **Decision:** Every long flag has a single-dash shorthand. A multi-word flag uses its initials (`--dry-run` is `-dr`). A one-word flag uses its first letter, and on a collision the less-used flag takes two letters. Shorthands are whole tokens, so POSIX grouping is not supported. `-C` is kept for `--project`.
 
-**Rationale:** The owner prefers memorable initials-style shorthands (`--full-command` as `-fc`) across the whole CLI. Node's `parseArgs` supports only single-letter shorts, so an alias layer that translates whole tokens keeps parsing strict and predictable.
+**Rationale:** Initials-style shorthands (`--full-command` as `-fc`) are easy to remember and work across the whole CLI. Node's `parseArgs` supports only single-letter shorts, so an alias layer that translates whole tokens keeps parsing strict and predictable.
 
 **Consequences:** One alias table, checked by tests for collisions and for following the rule, is translated before argument parsing. Every new flag must fit the rule.
 
@@ -206,7 +206,7 @@
 
 **Status:** Accepted (2026-09-25, post-V1). Amends ADR-003.
 
-**Decision:** Linux is a supported Cappy host. Acceptance runs in a Debian bookworm (arm64) container on the owner's Mac (OrbStack), with Node.js 24, FFmpeg, and headless Godot 4.7.2, through `scripts/acceptance/linux-container.sh`. Real OBS capture on Linux is recorded as unverified.
+**Decision:** Linux is a supported Cappy host. Acceptance runs in a Debian bookworm (arm64) container on an Apple silicon Mac (OrbStack), with Node.js 24, FFmpeg, and headless Godot 4.7.2, through `scripts/acceptance/linux-container.sh`. Real OBS capture on Linux is recorded as unverified.
 
 **Rationale:** The shared core already avoids platform-specific semantics and uses POSIX process groups. A container gives repeatable evidence without a separate Linux machine. Linux hosts are also where CI and headless capture run.
 
@@ -275,7 +275,7 @@ from explicit deletion. Serve public documentation, skill retrieval and setup
 instructions through a stateless Streamable HTTP Worker at the product's `/mcp`.
 
 **Rationale:** A hosted Worker cannot directly control a visitor's game, OBS or
-filesystem. The owner explicitly selected hosted guidance plus local capture
+filesystem. Hosted guidance plus local capture was chosen
 instead of a relay or managed capture machines.
 
 **Consequences:** Documentation and tool descriptions distinguish guidance from
@@ -356,7 +356,7 @@ statement, since it does not build the tarball. The `release.yml` workflow keeps
 only the preparation job.
 
 **Rationale:** npm is ending token publishing, and trusted publishing works only
-from hosted CI runners. Publishing the release is already the owner's release
+from hosted CI runners. Publishing the release is already the release
 decision, so a second approval added delay without adding a check.
 
 **Consequences:** The tarball is the exact bytes that were tested. Releases carry no
