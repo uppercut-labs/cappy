@@ -56,7 +56,7 @@ The OBS run used a separate portable OBS (`--portable`, WebSocket port 4456) wit
 
 Found and fixed during the Windows run: npm on Windows does not create the `cappy` command shim when the bin target does not exist at install time, so `npx cappy` failed after `npm install` followed by `npm run build`. The bin is now a committed launcher (`packages/cli/bin/cappy.js`) that loads the build and explains when it is missing.
 
-## Post-V1 increments (CAP-011 to CAP-015)
+## Post-V1 increments
 
 These cover whole-token flag shorthands, `cappy clean` with retired takes, event-anchored derivatives, and `cappy compare`. Each host is accepted separately, as for V1. Both hosts ran the Godot demo with real Godot 4.7.2, real FFmpeg, and a real OBS whose `Capture` scene is a color test source. The masters therefore prove the capture, anchoring, comparison, and cleanup pipeline, not the game's pixels. Cappy never changes OBS scenes.
 
@@ -101,7 +101,7 @@ Host: macOS 27.0 (arm64), Node.js 24.18.0, Godot 4.7.2 (windowed), FFmpeg/ffprob
 
 Found and fixed during this run: an anchored still at `SETTLED` got no frame. The OBS master reported 2333 ms, but its last decodable frame was at 2267 ms, and seeking past it yields nothing. Stills, thumbnails, and comparison worst-frame stills now read the second of video that ends at the requested time and keep its last frame, the frame at or before that time. A real-FFmpeg regression test with a master whose audio outlasts its video covers this.
 
-Found and fixed after an independent review of CAP-011 to CAP-015, before the final runs on both hosts:
+Found and fixed after an independent review of these increments, before the final runs on both hosts:
 
 - `clean` could walk into an item directory, or a whole storage area, that was a link or junction, and remove empty directories outside the managed root. Such items are now refused as `symlink` and never walked. Only folders named like Cappy IDs count as items.
 - Registry updates from concurrent commands could overwrite each other. Every update now holds an exclusive lock file, and a stale lock is broken after 10 s. A test with four concurrent writers keeps all 40 entries and every retired take.
@@ -132,7 +132,7 @@ Found and fixed during the Windows runs:
 - Under the full parallel real-tool load, several V1 integration tests exceeded Vitest's 5 s default. The suite timeout is now 30 s.
 - The real OBS took more than 10 s to identify under that load, so the smoke test's own config now allows `obsMs` 30 s.
 
-## Second post-V1 batch (CAP-017 to CAP-022)
+## Second post-V1 batch
 
 This batch covers every-match derivatives, comparison gates, named builds and `compare-builds`, timeline export, and presentation for replays. Both hosts ran the Godot demo with a `bounces` preset (an `"every"` clip over `BOUNCE`), the demo's variant as build `b`, and `normal` and `slowmo` (`timeScale` 0.5, `close` camera) presets.
 
@@ -140,7 +140,7 @@ This batch covers every-match derivatives, comparison gates, named builds and `c
 
 Host: macOS 27.0 (arm64), Node.js 24.18.0, Godot 4.7.2 (windowed), FFmpeg 9.0.1, OBS Studio 32.2.2. Run 2026-09-25 (America/Chicago).
 
-The owner granted OBS Screen Recording permission and approved a separate OBS scene, "Cappy Game", so these captures show the game's own pixels. The existing "Capture" scene was not changed. Cappy switched scenes with `obs.switchScene`, and the program scene was set back to "Capture" afterwards.
+OBS had Screen Recording permission and a separate scene, "Cappy Game", so these captures show the game's own pixels. The existing "Capture" scene was not changed. Cappy switched scenes with `obs.switchScene`, and the program scene was set back to "Capture" afterwards.
 
 "Cappy Game" holds a macOS Screen Capture source of the main display, cropped to the demo window's content. The game is launched with `--position 240,240 --always-on-top`, so the window is always in the same place. Application capture of `org.godotengine.godot` produced no frames of the demo window on this host, which is why display capture is used.
 
@@ -170,7 +170,7 @@ Host: Windows 11 (NT 10.0.26200), Node.js 24.18.0, Godot 4.7.2 (headless), FFmpe
 
 Linux became a supported host post-V1 (ADR-021, amending ADR-003). It is accepted in a throwaway container, rerun with `scripts/acceptance/linux-container.sh`. The script copies the repository into the container, installs FFmpeg and Godot there, and runs the full validation, so it needs only Docker or OrbStack on the host.
 
-Host: Debian GNU/Linux 12 (bookworm), aarch64 (OrbStack on the owner's Mac, kernel 7.0.11), Node.js 24.21.0, npm 11.19.0, FFmpeg 5.1.9 (Debian), Godot 4.7.2 (official linux.arm64, headless). Run 2026-09-25 (America/Chicago) at CAP-021's code.
+Host: Debian GNU/Linux 12 (bookworm), aarch64 (OrbStack on an Apple silicon Mac, kernel 7.0.11), Node.js 24.21.0, npm 11.19.0, FFmpeg 5.1.9 (Debian), Godot 4.7.2 (official linux.arm64, headless). Run 2026-09-25 (America/Chicago) on the second batch's code.
 
 | Area                        | Result     | Evidence                                                                                                                                                                                                                                                                                                                                                                                                      |
 | --------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -224,7 +224,7 @@ retained the tested artifact and skipped publication. The first hosted Windows
 package check exposed GNU tar's drive-letter parsing under Git Bash; using the
 archive basename with its directory as the working directory fixed the check.
 
-## Frame-exact capture (2026-10-03, CAP-036 to CAP-041)
+## Frame-exact capture (2026-10-03)
 
 Windows 11 Pro (10.0.26200), x64, Node.js 25.0.0, npm 12.1.0, FFmpeg 6.0 (gyan.dev essentials), Godot 4.7.2.stable.official (Forward+ on Vulkan, NVIDIA GPU). No OBS was used or needed.
 
@@ -258,7 +258,7 @@ Ubuntu 24.04.5 LTS in a container (Linux 6.18, x64), Node.js 24.24.0, npm 11.21.
 
 The pixel hashes differ from the Windows record above, as expected from a different renderer: frames are identical from run to run on one host and renderer, not across them.
 
-### Node adapters (CAP-042 and CAP-043)
+### Node adapters
 
 Same host. The Node example adapter in `adapters/node/example/` ran through the built CLI against `@uppercut-labs/cappy-adapter` 1.0.0 from npm, with no OBS and no display.
 

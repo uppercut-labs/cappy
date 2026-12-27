@@ -10,8 +10,6 @@ export default tseslint.config(
       ".cappy/**",
       "artifacts/**",
       "site/worker-configuration.d.ts",
-      "marketing/video/assets/gsap.min.js",
-      "marketing/video/.hyperframes/**",
     ],
   },
   js.configs.recommended,

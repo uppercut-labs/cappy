@@ -2,34 +2,36 @@
 
 <img src="assets/brand/cappy.svg" width="260" alt="Cappy, a movie camera mascot wearing a purple cap beside a purple C">
 
-Cappy is a local developer system for reproducible game capture: authored scenarios, replayable freeform sessions, OBS recording, macOS window recording, or frame-exact offline rendering, FFmpeg derivatives, and verifiable capture manifests.
+Cappy lets your coding agent record the game you're building through OBS, and record the same scene again after every change. It starts the game, plays a scene or replays a session you played, records it, checks the video, and cuts the clips and stills you asked for.
 
-Maintained and published by Uppercut Labs. Created and maintained by Devin Thomas; licensed under MIT.
+[Website](https://cappy.uppercut-labs.com) · [Documentation](https://docs.uppercut-labs.com/cappy/) · [npm](https://www.npmjs.com/package/@uppercut-labs/cappy)
 
-[Website](https://cappy.uppercut-labs.com) · [Documentation](https://docs.uppercut-labs.com/cappy/) · [MCP setup](https://docs.uppercut-labs.com/cappy/mcp/)
+## Get started
 
-- Product and domain context: [Context.md](Context.md)
-- Implementation specification: [SPEC.md](SPEC.md)
-- Uppercut Labs migration plan: [docs/migration-plan.md](docs/migration-plan.md)
-- Release preparation and publishing: [docs/releasing.md](docs/releasing.md)
-- Architecture decisions: [ADR.md](ADR.md)
-- Deferred ideas: [Ideas.md](Ideas.md)
-- Living system model: [docs/system-model.dot](docs/system-model.dot)
-- Getting started (new project and Godot demo): [docs/getting-started.md](docs/getting-started.md)
-- CLI reference: [docs/cli.md](docs/cli.md)
-- Upgrading from 1.x: [docs/migrating-to-2.md](docs/migrating-to-2.md)
-- Managed storage and cleanup: [docs/storage.md](docs/storage.md)
-- Capture presets and event anchors: [docs/presets.md](docs/presets.md)
-- Host acceptance status: [docs/acceptance.md](docs/acceptance.md)
-- Configuration example: [cappy.config.example.json](cappy.config.example.json)
-- Adapters (Godot addon, Node adapters): [adapters/](adapters/README.md)
-- Adapter protocol reference: [docs/protocol.md](docs/protocol.md)
-- Tickets: [tickets/](tickets/)
-- Agent skill for using Cappy: [.agents/skills/cappy](.agents/skills/cappy/SKILL.md)
+Give your agent this prompt in your game's project:
 
-## Status
+> Read https://docs.uppercut-labs.com/cappy/guides/setup-cappy.md and set up Cappy in this game project, following its scope and verification steps.
 
-V1 is implemented. Historical acceptance covers macOS and Windows; Linux acceptance is recorded separately, with real OBS capture on Linux unverified. See [docs/acceptance.md](docs/acceptance.md). The CLI is published on npm as `@uppercut-labs/cappy`.
+Or install it yourself and follow [the first capture guide](https://docs.uppercut-labs.com/cappy/getting-started/):
+
+```bash
+npm install --save-dev @uppercut-labs/cappy
+npx cappy doctor
+```
+
+You need Node.js 24 or newer, FFmpeg 5.1 or newer, and OBS Studio 28 or newer. On Apple silicon Macs, Cappy can also [record a game window without OBS](docs/presets.md#window-one-macos-window-without-obs). Cappy runs on macOS, Windows and Linux; recording through OBS on Linux hasn't been tested. [Test results](docs/acceptance.md) lists what was run on each system.
+
+## Documentation
+
+- [CLI reference](docs/cli.md)
+- [Capture presets, clips and stills](docs/presets.md)
+- [Adapters: Godot, and Node for everything else](adapters/README.md)
+- [MCP server](https://docs.uppercut-labs.com/cappy/mcp/) and [agent skill](.agents/skills/cappy/SKILL.md)
+- [Example configuration](cappy.config.example.json)
+- [Storage and cleanup](docs/storage.md)
+- [Adapter protocol](docs/protocol.md)
+
+To work on Cappy itself, start with [the Godot demo](docs/getting-started.md), then [the specification](SPEC.md), [product context](Context.md), [architecture decisions](ADR.md), [system model](docs/system-model.dot) and [ideas](Ideas.md).
 
 ## Upgrading from 1.x
 
@@ -53,7 +55,7 @@ npm run lint
 npm test            # Vitest unit and integration suites
 ```
 
-Supported hosts: macOS and Windows (V1), and Linux (post-V1, with real OBS capture unverified; `scripts/acceptance/linux-container.sh` reruns the Linux acceptance in a container). See [docs/acceptance.md](docs/acceptance.md).
+`scripts/acceptance/linux-container.sh` reruns the Linux checks in a container.
 
 ## Using the CLI
 
@@ -161,17 +163,14 @@ the skill, and setup guidance without installation. It cannot access a user's
 game, OBS, or files. Full capture control runs locally. See the
 [MCP guide](https://docs.uppercut-labs.com/cappy/mcp/) for client configuration.
 
-## Website and film sources
+## Website
 
 `npm run site:check` builds and checks the landing page, source-backed docs, and
 hosted guidance server. `npm run site:dev` previews them locally. Production
 configuration is in [wrangler.jsonc](wrangler.jsonc); only Cappy's paths on the
 shared docs host are routed to this Worker.
 
-The [brand assets](assets/brand/README.md) preserve the supplied mascot and
-include a reproducible Blender purple-glass setup. The
-[12-second film source](marketing/video/README.md) uses actual, hash-verified
-Cappy footage. Generated Blender scenes and intermediate frames stay out of Git.
+The mascot and logo files are in [assets/brand](assets/brand/README.md).
 
 ## Packages
 
@@ -187,3 +186,7 @@ Cappy footage. Generated Blender scenes and intermediate frames stay out of Git.
 | `@uppercut-labs/cappy-internal-media` | Private FFmpeg/ffprobe discovery, derivatives, event anchors, and capture comparison. |
 | `@uppercut-labs/cappy-internal-cli` | Private CLI implementation used to build the public executable. |
 | `@uppercut-labs/cappy-fixture-fake-obs` (`fixtures/`) | Private fake OBS WebSocket v5 server for automated tests. |
+
+## License
+
+MIT. Created by Devin Thomas and maintained by [Uppercut Labs](https://uppercut-labs.com).

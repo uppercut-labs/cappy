@@ -12,7 +12,7 @@ are presentation treatments around that artwork, not a mascot redesign.
 | [cappy-glass-preview.png](cappy-glass-preview.png) | Blender preview of the unchanged mascot inside purple glass. |
 
 Use the SVG or transparent PNG in the README, docs and site; use the glass
-treatment in marketing imagery and film. Preserve aspect ratio and show the
+treatment in marketing images. Preserve aspect ratio and show the
 entire mascot. Do not invert or recolor this full-color artwork for dark mode.
 
 ## Blender glass scene
