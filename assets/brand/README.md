@@ -31,8 +31,8 @@ gentle turn and reflection sweep, ready to use as a film plate. No video export
 is claimed by this asset preparation. Generated scenes and frame sequences stay
 outside Git; the script and inputs are the durable source.
 
-The setup follows the glass-body, internal artwork, strip-light and controlled
-reflection approach of the owner's Lil Gohan trailer. It uses a violet metal
+The setup has a glass body with the artwork inside it, strip lights and
+controlled reflections. It uses a violet metal
 backing, polished glass shell, smooth bevels and a thin-film rim. The mascot
 texture is unmodified. Its lighting uses procedural studio lights, with no
 external HDRI or other third-party artwork.
