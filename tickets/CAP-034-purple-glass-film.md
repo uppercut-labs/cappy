@@ -4,7 +4,7 @@ Status: done (film rendered and verified; website playback belongs to the site r
 
 Use unchanged Cappy artwork inside the Blender purple-glass setup, real verified
 capture/output footage, and a twelve-second widescreen silent edit. Retain
-portable source and provenance. Do not reuse an existing soundtrack.
+portable source and provenance. Do not reuse another project's soundtrack.
 
 Acceptance: strict composition checks, legible stills, source hashes, user
 preview approval, then verified final encoded frames, duration, dimensions,
