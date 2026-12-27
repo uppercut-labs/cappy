@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { manifestSchema } from "@uppercut-labs/cappy-internal-core";
+import { manifestSchema } from "@uppercut-labs/cappy-core";
 import { repoRoot } from "../../packages/cli/test/support.js";
 
 /*

@@ -7,7 +7,7 @@ import {
   type StoredSession,
   parseStoredSession,
   sessionSchema,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 
 const now: string = "2026-12-22T12:00:00.000-06:00";
 const replay: ReplayEnvelope = {

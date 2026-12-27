@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, open, rename, rm, stat, writeFile } from "node:fs/promi
 import type { FileHandle } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import { type CappyError, type Result, type RunResult, cappyError, err, ok, runProcess } from "@uppercut-labs/cappy-internal-core";
+import { type CappyError, type Result, type RunResult, cappyError, err, ok, runProcess } from "@uppercut-labs/cappy-core";
 
 /*
  * Cappy's own portable OBS (ADR-036): one pinned official release, unpacked

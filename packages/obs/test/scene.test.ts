@@ -2,15 +2,15 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type FakeObsOptions, FakeObsServer } from "@uppercut-labs/cappy-fixture-fake-obs";
-import type { CappyError, ObsRecorderConfig } from "@uppercut-labs/cappy-internal-core";
+import { type FakeObsOptions, FakeObsServer } from "@uppercut-labs/cappy-fake-obs";
+import type { CappyError, ObsRecorderConfig } from "@uppercut-labs/cappy-core";
 import {
   ALLOWED_OBS_REQUESTS,
   MANAGED_OBS_REQUESTS,
   ObsRecorder,
   PICTURE_OBS_REQUESTS,
   WINDOW_OBS_REQUESTS,
-} from "@uppercut-labs/cappy-internal-obs";
+} from "@uppercut-labs/cappy-obs";
 
 const GAME: string = "Demo Game (DEBUG):Engine:demo.exe";
 const OTHER: string = "Editor:Editor:editor.exe";

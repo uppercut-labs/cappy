@@ -6,7 +6,7 @@ import {
   selectWorstFrames,
   summarizeScores,
   worstFrameArguments,
-} from "@uppercut-labs/cappy-internal-media";
+} from "@uppercut-labs/cappy-media";
 
 const frame = (n: number, ssim: number, fps = 10): FrameScore => ({ frame: n, tMs: ((n - 1) * 1000) / fps, ssim, psnr: 30 });
 

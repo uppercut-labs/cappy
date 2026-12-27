@@ -2,14 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  type Result,
-  type VideoCheck,
-  parseConfig,
-  resolveExecutable,
-  runProcess,
-  videoCheckSchema,
-} from "@uppercut-labs/cappy-internal-core";
+import { type Result, type VideoCheck, parseConfig, resolveExecutable, runProcess, videoCheckSchema } from "@uppercut-labs/cappy-core";
 import {
   type VideoJudgement,
   type VideoMeasurement,
@@ -18,7 +11,7 @@ import {
   judgeVideo,
   measureVideo,
   parseVideoLog,
-} from "@uppercut-labs/cappy-internal-media";
+} from "@uppercut-labs/cappy-media";
 
 /** A preset's `check` as configuration reads it. */
 function presetCheck(check: unknown) {

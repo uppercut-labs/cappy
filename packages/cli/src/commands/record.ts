@@ -16,10 +16,10 @@ import {
   ok,
   recorderOf,
   assertNever,
-} from "@uppercut-labs/cappy-internal-core";
-import type { ObsRecorder, RecordingStarted } from "@uppercut-labs/cappy-internal-obs";
-import type { AdapterOperation, NegotiatedAdapter, OperationOutcome, ReplayHandoff } from "@uppercut-labs/cappy-internal-protocol";
-import { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+} from "@uppercut-labs/cappy-core";
+import type { ObsRecorder, RecordingStarted } from "@uppercut-labs/cappy-obs";
+import type { AdapterOperation, NegotiatedAdapter, OperationOutcome, ReplayHandoff } from "@uppercut-labs/cappy-protocol";
+import { ManagedWorkspace } from "@uppercut-labs/cappy-workspace";
 import {
   type PartialMaster,
   type PreparedRecorder,

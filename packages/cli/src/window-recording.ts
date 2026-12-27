@@ -1,8 +1,8 @@
 import { performance } from "node:perf_hooks";
-import { type Artifact, type CappyError, type Result, err, newId, ok } from "@uppercut-labs/cappy-internal-core";
-import type { MediaInfo } from "@uppercut-labs/cappy-internal-media";
-import type { AdapterOperation, OperationOutcome } from "@uppercut-labs/cappy-internal-protocol";
-import type { WindowRecorder } from "@uppercut-labs/cappy-internal-window";
+import { type Artifact, type CappyError, type Result, err, newId, ok } from "@uppercut-labs/cappy-core";
+import type { MediaInfo } from "@uppercut-labs/cappy-media";
+import type { AdapterOperation, OperationOutcome } from "@uppercut-labs/cappy-protocol";
+import type { WindowRecorder } from "@uppercut-labs/cappy-window";
 import {
   type CaptureRecording,
   type CompletedOperation,

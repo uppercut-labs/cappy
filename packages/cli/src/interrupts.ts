@@ -1,4 +1,4 @@
-import { type CappyError, type ErrorCode, cappyError } from "@uppercut-labs/cappy-internal-core";
+import { type CappyError, type ErrorCode, cappyError } from "@uppercut-labs/cappy-core";
 import type { CommandContext, Interrupts, ListenOptions } from "./context.js";
 
 /** How long a failure waits for the interrupt that may have caused it. */

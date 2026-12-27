@@ -12,7 +12,7 @@ import {
   newId,
   ok,
   assertNever,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 import type { RawData, default as WebSocket } from "ws";
 import { type AdapterMessage, type ControllerMessage, type ParseResult, type ReplayHandoff, parseAdapterMessage } from "./messages.js";
 

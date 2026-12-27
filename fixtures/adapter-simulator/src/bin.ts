@@ -6,7 +6,7 @@
  */
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { ENDPOINT_ENV, TOKEN_ENV } from "@uppercut-labs/cappy-internal-protocol";
+import { ENDPOINT_ENV, TOKEN_ENV } from "@uppercut-labs/cappy-protocol";
 import type { MovieOptions } from "./movie.js";
 import { AdapterSimulator, type SimulatorProcessOptions } from "./simulator.js";
 import { parseProcessOptions } from "./validation.js";

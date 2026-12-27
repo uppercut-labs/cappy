@@ -11,7 +11,7 @@ import {
   ok,
   runProcess,
   stripAnsi,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 import { z } from "zod";
 import { PICTURE_AREA } from "./picture-area.js";
 

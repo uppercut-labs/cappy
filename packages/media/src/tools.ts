@@ -7,7 +7,7 @@ import {
   ok,
   resolveExecutable,
   runProcess,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 
 export type MediaTool = "ffmpeg" | "ffprobe";
 

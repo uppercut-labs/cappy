@@ -15,9 +15,9 @@ import {
   ok,
   parseStoredSession,
   sessionSchema,
-} from "@uppercut-labs/cappy-internal-core";
-import { MAX_INLINE_REPLAY_BYTES, type ReplayHandoff } from "@uppercut-labs/cappy-internal-protocol";
-import { type FileDigest, type ManagedFile, type ManagedWorkspace, hashBytes, hashFile } from "@uppercut-labs/cappy-internal-workspace";
+} from "@uppercut-labs/cappy-core";
+import { MAX_INLINE_REPLAY_BYTES, type ReplayHandoff } from "@uppercut-labs/cappy-protocol";
+import { type FileDigest, type ManagedFile, type ManagedWorkspace, hashBytes, hashFile } from "@uppercut-labs/cappy-workspace";
 
 const SESSION_ID: RegExp = /^ses_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const OPERATION = "sessions" as const;

@@ -2,8 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type RunResult, resolveExecutable, runProcess } from "@uppercut-labs/cappy-internal-core";
-import { checkFramesNotBlank } from "@uppercut-labs/cappy-internal-media";
+import { type RunResult, resolveExecutable, runProcess } from "@uppercut-labs/cappy-core";
+import { checkFramesNotBlank } from "@uppercut-labs/cappy-media";
 
 const ffmpeg = process.env["CAPPY_REAL_TOOLS"] === "1" ? await resolveExecutable("ffmpeg", { cwd: process.cwd() }) : undefined;
 

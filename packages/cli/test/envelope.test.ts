@@ -4,9 +4,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { HELP, main } from "@uppercut-labs/cappy-internal-cli";
-import { ok } from "@uppercut-labs/cappy-internal-core";
-import type * as Obs from "@uppercut-labs/cappy-internal-obs";
+import { HELP, main } from "@uppercut-labs/cappy-cli";
+import { ok } from "@uppercut-labs/cappy-core";
+import type * as Obs from "@uppercut-labs/cappy-obs";
 import { type LocalMcp, createLocalMcp } from "../src/mcp.js";
 import {
   type CommandEnvelope,
@@ -24,7 +24,7 @@ import {
  * succeeded and once failed. A new command or tool fails here until it has
  * its cases.
  */
-vi.mock("@uppercut-labs/cappy-internal-obs", async (original) => ({
+vi.mock("@uppercut-labs/cappy-obs", async (original) => ({
   ...(await original<typeof Obs>()),
   // `cappy obs install` downloads OBS; here it is already in place.
   installPortableObs: (host: Obs.PortableObsHost): ReturnType<typeof Obs.installPortableObs> =>

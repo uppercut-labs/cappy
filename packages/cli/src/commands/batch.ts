@@ -16,7 +16,7 @@ import {
   newCorrelationId,
   selectBuild,
   errorCode,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 import { z } from "zod";
 import type { CaptureReport } from "../capture-job.js";
 import { type SelectedPreset, selectPreset } from "../capture.js";

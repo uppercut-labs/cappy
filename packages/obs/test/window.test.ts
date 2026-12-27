@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fakeScreenshot } from "@uppercut-labs/cappy-fixture-fake-obs";
+import { fakeScreenshot } from "@uppercut-labs/cappy-fake-obs";
 import { classifyPicture } from "../src/picture.js";
 import { type ObsWindow, findWindow, matchesWindow, openWindows, parseWindowSpec, windowListSchema } from "../src/window.js";
 

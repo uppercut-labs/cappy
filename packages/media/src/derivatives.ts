@@ -16,8 +16,8 @@ import {
   runProcess,
   isRecord,
   assertNever,
-} from "@uppercut-labs/cappy-internal-core";
-import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+} from "@uppercut-labs/cappy-core";
+import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-workspace";
 import { z } from "zod";
 import {
   type DerivativeTime,

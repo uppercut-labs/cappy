@@ -1,14 +1,7 @@
 import path from "node:path";
-import {
-  type Artifact,
-  CAPPY_VERSION,
-  type Result,
-  type TimelineEvent,
-  type WindowRecorderConfig,
-  ok,
-} from "@uppercut-labs/cappy-internal-core";
-import { type HelperCommand, WindowRecorder, ownCopy } from "@uppercut-labs/cappy-internal-window";
-import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+import { type Artifact, CAPPY_VERSION, type Result, type TimelineEvent, type WindowRecorderConfig, ok } from "@uppercut-labs/cappy-core";
+import { type HelperCommand, WindowRecorder, ownCopy } from "@uppercut-labs/cappy-window";
+import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-workspace";
 import { mediaTypeFor } from "./capture.js";
 import { type PlacedTimeline, realTimeTimeline } from "./timeline-clock.js";
 

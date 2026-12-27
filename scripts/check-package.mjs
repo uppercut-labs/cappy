@@ -9,7 +9,7 @@ import path from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { runProcess } from "@uppercut-labs/cappy-internal-core";
+import { runProcess } from "@uppercut-labs/cappy-core";
 import { RECORDER_NAME, recorderProblem, sourceHash } from "./window-recorder.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -211,7 +211,11 @@ try {
   const dependencyTree = jsonResult((await checkedNpm(["ls", "--prefix", installRoot, "--omit=dev", "--all", "--json"])).stdout, "npm ls");
   function inspectDependencies(dependencies, isPackageRoot = false) {
     for (const [name, dependency] of Object.entries(dependencies ?? {})) {
-      assert(!name.includes("internal-") && !name.includes("fixture-"), `private workspace leaked into installation: ${name}`);
+      // The package bundles its source folders, so nothing else from this scope may be installed.
+      assert(
+        name === "@uppercut-labs/cappy" || !name.startsWith("@uppercut-labs/"),
+        `unpublished source package leaked into installation: ${name}`,
+      );
       assert(dependency.link !== true, `installed dependency is a workspace link: ${name}`);
       if (!(isPackageRoot && name === "@uppercut-labs/cappy")) {
         assert(

@@ -3,10 +3,10 @@ import { writeFileSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { comparisonManifestSchema } from "@uppercut-labs/cappy-internal-core";
-import { probeMedia } from "@uppercut-labs/cappy-internal-media";
-import { main } from "@uppercut-labs/cappy-internal-cli";
-import { hashFile } from "@uppercut-labs/cappy-internal-workspace";
+import { comparisonManifestSchema } from "@uppercut-labs/cappy-core";
+import { probeMedia } from "@uppercut-labs/cappy-media";
+import { main } from "@uppercut-labs/cappy-cli";
+import { hashFile } from "@uppercut-labs/cappy-workspace";
 import { type Harness, configure, createHarness, disposeHarness, repoRoot, runCli } from "./support.js";
 
 let harness: Harness;
@@ -384,7 +384,7 @@ describe("cappy compare", { timeout: 30_000 }, () => {
     const broken = (await compare([first["captureId"], third["captureId"]])).result["data"]["comparisonId"] as string;
     // A comparison written before gates existed (version 1) is still a cleanup item.
     const legacy = `cmp_${"3".repeat(8)}-0000-0000-0000-000000000000`;
-    const ws = await (await import("@uppercut-labs/cappy-internal-workspace")).ManagedWorkspace.open({ projectDir: harness.project });
+    const ws = await (await import("@uppercut-labs/cappy-workspace")).ManagedWorkspace.open({ projectDir: harness.project });
     if (ws.kind === "failed") throw new Error(ws.error.message);
     await ws.value.writeManaged(
       `comparisons/${legacy}/manifest.json`,

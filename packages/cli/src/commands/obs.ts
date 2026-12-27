@@ -6,7 +6,7 @@ import {
   commandFailure,
   commandSuccess,
   ok,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 import {
   type PortableInstallReport,
   type PortableObs,
@@ -14,7 +14,7 @@ import {
   installPortableObs,
   portableObsHost,
   startPortableObs,
-} from "@uppercut-labs/cappy-internal-obs";
+} from "@uppercut-labs/cappy-obs";
 import type { CommandContext } from "../context.js";
 import { interruptible } from "../interrupts.js";
 

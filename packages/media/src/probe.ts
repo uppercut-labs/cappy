@@ -1,4 +1,4 @@
-import { type Result, type RunResult, cappyError, err, ok, runProcess } from "@uppercut-labs/cappy-internal-core";
+import { type Result, type RunResult, cappyError, err, ok, runProcess } from "@uppercut-labs/cappy-core";
 import { type FfprobeReport, type FfprobeStream, parseFfprobeReport } from "./ffprobe.js";
 
 export type MediaInfo = {

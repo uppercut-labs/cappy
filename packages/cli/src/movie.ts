@@ -14,7 +14,7 @@ import {
   err,
   gameArguments,
   ok,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 import {
   type EncodedVideo,
   type FrameRange,
@@ -29,8 +29,8 @@ import {
   losslessArguments,
   masterArguments,
   probeEncodedVideo,
-} from "@uppercut-labs/cappy-internal-media";
-import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+} from "@uppercut-labs/cappy-media";
+import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-workspace";
 import type { VerificationCheck } from "./manifest.js";
 import { roundMs } from "./timeline-clock.js";
 

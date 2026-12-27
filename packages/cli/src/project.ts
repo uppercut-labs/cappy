@@ -1,4 +1,4 @@
-import { type CappyConfig, type LoadedConfig, type Result, loadConfig, ok, selectBuild } from "@uppercut-labs/cappy-internal-core";
+import { type CappyConfig, type LoadedConfig, type Result, loadConfig, ok, selectBuild } from "@uppercut-labs/cappy-core";
 import { type CommandContext, textFlag } from "./context.js";
 
 /** The build named with `--build`, if any. */

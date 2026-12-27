@@ -4,7 +4,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Result } from "@uppercut-labs/cappy-internal-core";
+import type { Result } from "@uppercut-labs/cappy-core";
 import {
   type HelperCommand,
   type HostPlatform,
@@ -13,7 +13,7 @@ import {
   ownCopy,
   prepareWindowHelper,
   unsupportedReason,
-} from "@uppercut-labs/cappy-internal-window";
+} from "@uppercut-labs/cappy-window";
 
 /*
  * The client of the macOS helper program, driven by a stand-in that speaks

@@ -1,5 +1,5 @@
 {
-  "name": "@uppercut-labs/cappy-internal-obs",
+  "name": "@uppercut-labs/cappy-obs",
   "version": "0.1.0",
   "private": true,
   "description": "OBS WebSocket v5 client: connection, authentication, requests, and recorder control.",
@@ -15,7 +15,7 @@
     "dist"
   ],
   "dependencies": {
-    "@uppercut-labs/cappy-internal-core": "0.1.0",
+    "@uppercut-labs/cappy-core": "0.1.0",
     "ws": "^8.23.4",
     "zod": "^4.6.7"
   },

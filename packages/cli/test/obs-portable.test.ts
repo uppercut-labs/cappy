@@ -2,8 +2,8 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ok } from "@uppercut-labs/cappy-internal-core";
-import type * as Obs from "@uppercut-labs/cappy-internal-obs";
+import { ok } from "@uppercut-labs/cappy-core";
+import type * as Obs from "@uppercut-labs/cappy-obs";
 import { RELEASE_FILES, writeFakeObsProgram } from "../../obs/test/portable-support.js";
 import { type Harness, cancelWhen, configure, createHarness, disposeHarness, runCli } from "./support.js";
 
@@ -12,7 +12,7 @@ import { type Harness, cancelWhen, configure, createHarness, disposeHarness, run
  * in place of obs64.exe. Only Windows x64 is supported, so the host's
  * platform is replaced; Windows itself cannot run a script under that name.
  */
-vi.mock("@uppercut-labs/cappy-internal-obs", async (original) => {
+vi.mock("@uppercut-labs/cappy-obs", async (original) => {
   const actual = await original<typeof Obs>();
   return {
     ...actual,

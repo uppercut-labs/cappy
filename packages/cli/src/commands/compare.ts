@@ -24,7 +24,7 @@ import {
   manifestSchema,
   newId,
   ok,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 import {
   type ComparisonOutput,
   type ComparisonScores,
@@ -35,8 +35,8 @@ import {
   locateTool,
   probeMedia,
   produceComparison,
-} from "@uppercut-labs/cappy-internal-media";
-import { type FileDigest, type ManagedFile, ManagedWorkspace, hashFile } from "@uppercut-labs/cappy-internal-workspace";
+} from "@uppercut-labs/cappy-media";
+import { type FileDigest, type ManagedFile, ManagedWorkspace, hashFile } from "@uppercut-labs/cappy-workspace";
 import type { z } from "zod";
 import type { CommandContext, CommandFlags } from "../context.js";
 import { CommandLog, acquireRunLock } from "../log.js";

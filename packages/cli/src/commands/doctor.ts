@@ -14,8 +14,8 @@ import {
   recorderOf,
   resolveExecutable,
   selectBuild,
-} from "@uppercut-labs/cappy-internal-core";
-import { OLDEST_FFMPEG, type ToolInfo, isFfmpegTooOld, locateTool } from "@uppercut-labs/cappy-internal-media";
+} from "@uppercut-labs/cappy-core";
+import { OLDEST_FFMPEG, type ToolInfo, isFfmpegTooOld, locateTool } from "@uppercut-labs/cappy-media";
 import {
   type ObsProbe,
   type PortableObsHost,
@@ -27,9 +27,9 @@ import {
   portableObsInUse,
   probeObs,
   unsupportedHost,
-} from "@uppercut-labs/cappy-internal-obs";
-import { type HelperCommand, prepareWindowHelper } from "@uppercut-labs/cappy-internal-window";
-import { ManagedWorkspace, checkGitIgnore, resolveWorkspaceRoot, unsafeRootReason } from "@uppercut-labs/cappy-internal-workspace";
+} from "@uppercut-labs/cappy-obs";
+import { type HelperCommand, prepareWindowHelper } from "@uppercut-labs/cappy-window";
+import { ManagedWorkspace, checkGitIgnore, resolveWorkspaceRoot, unsafeRootReason } from "@uppercut-labs/cappy-workspace";
 import { type AddonFinding, inspectAddon } from "../addon.js";
 import { gameWorkingDirectory } from "../game.js";
 import type { CommandContext } from "../context.js";

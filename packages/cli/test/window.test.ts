@@ -3,9 +3,9 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type Interrupts, type WindowCaptureTimes, windowTimeline } from "@uppercut-labs/cappy-internal-cli";
-import { type TimelineEvent, manifestSchema } from "@uppercut-labs/cappy-internal-core";
-import type { HelperCommand } from "@uppercut-labs/cappy-internal-window";
+import { type Interrupts, type WindowCaptureTimes, windowTimeline } from "@uppercut-labs/cappy-cli";
+import { type TimelineEvent, manifestSchema } from "@uppercut-labs/cappy-core";
+import type { HelperCommand } from "@uppercut-labs/cappy-window";
 import { type Harness, configure, cancelWhen, createHarness, disposeHarness, runCli } from "./support.js";
 
 /*

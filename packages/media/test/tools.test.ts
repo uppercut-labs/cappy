@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isFfmpegTooOld } from "@uppercut-labs/cappy-internal-media";
+import { isFfmpegTooOld } from "@uppercut-labs/cappy-media";
 
 describe("the oldest supported FFmpeg", () => {
   it.each([

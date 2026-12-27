@@ -1,4 +1,4 @@
-import type { WindowTarget } from "@uppercut-labs/cappy-internal-core";
+import type { WindowTarget } from "@uppercut-labs/cappy-core";
 import { z } from "zod";
 
 /*

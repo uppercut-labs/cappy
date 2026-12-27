@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Interrupts, main } from "@uppercut-labs/cappy-internal-cli";
-import { sessionSchema } from "@uppercut-labs/cappy-internal-core";
+import { type Interrupts, main } from "@uppercut-labs/cappy-cli";
+import { sessionSchema } from "@uppercut-labs/cappy-core";
 import { parseEnvelope } from "./support.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");

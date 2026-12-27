@@ -12,7 +12,7 @@ import {
   err,
   ok,
   runProcess,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 import { z } from "zod";
 import { ObsClient } from "./client.js";
 import {

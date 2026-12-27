@@ -3,7 +3,7 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { CAPPY_VERSION } from "@uppercut-labs/cappy-internal-core";
+import { CAPPY_VERSION } from "@uppercut-labs/cappy-core";
 import { staleAddonWarning } from "../src/addon.js";
 import { type Harness, configure, createHarness, disposeHarness, runCli } from "./support.js";
 

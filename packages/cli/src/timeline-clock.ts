@@ -1,4 +1,4 @@
-import type { TimelineEvent } from "@uppercut-labs/cappy-internal-core";
+import type { TimelineEvent } from "@uppercut-labs/cappy-core";
 
 /** Milliseconds as timelines hold them: to the microsecond, without float noise. */
 export function roundMs(value: number): number {

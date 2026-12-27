@@ -1,4 +1,4 @@
-import type { ComparisonScores } from "@uppercut-labs/cappy-internal-media";
+import type { ComparisonScores } from "@uppercut-labs/cappy-media";
 import {
   type Artifact,
   type CappyError,
@@ -7,7 +7,7 @@ import {
   type Session,
   type TimelineDiffEntry,
   isRecord,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 import type { BatchReport } from "./commands/batch.js";
 import type { CleanReport } from "./commands/clean.js";
 import type { CompareBuildsReport } from "./commands/compare-builds.js";

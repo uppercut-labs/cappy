@@ -13,7 +13,7 @@ import {
   err,
   ok,
   errorCode,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 import { type FileDigest, hashBytes, hashFile } from "./hash.js";
 import {
   PathRejectedError,

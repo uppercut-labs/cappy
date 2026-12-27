@@ -3,16 +3,7 @@ import { access, chmod, copyFile } from "node:fs/promises";
 import { release } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  type CappyError,
-  type ErrorCode,
-  type Result,
-  type RunResult,
-  cappyError,
-  err,
-  ok,
-  runProcess,
-} from "@uppercut-labs/cappy-internal-core";
+import { type CappyError, type ErrorCode, type Result, type RunResult, cappyError, err, ok, runProcess } from "@uppercut-labs/cappy-core";
 import type { ZodSafeParseResult } from "zod";
 import { type CheckMessage, checkSchema, parseLine } from "./messages.js";
 

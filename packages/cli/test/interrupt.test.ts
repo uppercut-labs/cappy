@@ -4,7 +4,7 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { manifestSchema } from "@uppercut-labs/cappy-internal-core";
+import { manifestSchema } from "@uppercut-labs/cappy-core";
 import { RELEASE_FILES, writeFakeObsProgram } from "../../obs/test/portable-support.js";
 import {
   type CommandEnvelope,

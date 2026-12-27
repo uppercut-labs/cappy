@@ -1,12 +1,4 @@
-import {
-  type Artifact,
-  type CappyError,
-  type DerivativeSpec,
-  type Result,
-  type TimelineEvent,
-  err,
-  ok,
-} from "@uppercut-labs/cappy-internal-core";
+import { type Artifact, type CappyError, type DerivativeSpec, type Result, type TimelineEvent, err, ok } from "@uppercut-labs/cappy-core";
 import {
   type DeriveOptions,
   type MediaInfo,
@@ -17,7 +9,7 @@ import {
   checkVideo,
   expandDerivative,
   produceDerivative,
-} from "@uppercut-labs/cappy-internal-media";
+} from "@uppercut-labs/cappy-media";
 import type { RecordedMaster } from "./capture-recording.js";
 import type { CaptureProgress, RunningCapture } from "./capture-report.js";
 import { type CaptureSetup, ffmpegOf } from "./capture-setup.js";

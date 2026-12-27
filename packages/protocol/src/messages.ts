@@ -1,4 +1,4 @@
-import { adapterIdentitySchema, capabilitySetSchema, scenarioParametersSchema, scenarioSchema } from "@uppercut-labs/cappy-internal-core";
+import { adapterIdentitySchema, capabilitySetSchema, scenarioParametersSchema, scenarioSchema } from "@uppercut-labs/cappy-core";
 import { z } from "zod";
 
 /*

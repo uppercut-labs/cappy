@@ -5,8 +5,8 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { crc32 } from "node:zlib";
-import { runProcess } from "@uppercut-labs/cappy-internal-core";
-import type { InstallOptions, ObsRelease, PortableObsHost } from "@uppercut-labs/cappy-internal-obs";
+import { runProcess } from "@uppercut-labs/cappy-core";
+import type { InstallOptions, ObsRelease, PortableObsHost } from "@uppercut-labs/cappy-obs";
 
 /** The files a real release has that Cappy checks for, with stand-in contents. */
 export const RELEASE_FILES: Readonly<Record<string, string>> = {

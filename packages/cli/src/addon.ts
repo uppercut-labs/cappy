@@ -4,7 +4,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFi
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { CAPPY_VERSION } from "@uppercut-labs/cappy-internal-core";
+import { CAPPY_VERSION } from "@uppercut-labs/cappy-core";
 
 const REPOSITORY: string = "https://github.com/uppercut-labs/cappy";
 const ADDON: string = "addons/cappy";

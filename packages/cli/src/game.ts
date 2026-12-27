@@ -13,7 +13,7 @@ import {
   livenessTimeout,
   ok,
   resolveExecutable,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 import { staleAddonWarning } from "./addon.js";
 import { failureOrCancel } from "./interrupts.js";
 import {
@@ -22,7 +22,7 @@ import {
   DEFAULT_HEARTBEAT,
   FRAME_RATE_ENV,
   type HeartbeatOptions,
-} from "@uppercut-labs/cappy-internal-protocol";
+} from "@uppercut-labs/cappy-protocol";
 
 /** A launched game with a negotiated adapter connection. */
 export interface GameSession {

@@ -9,7 +9,7 @@ import {
   err,
   missingCapabilities,
   ok,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 import WebSocket, { type RawData, WebSocketServer } from "ws";
 import { z } from "zod";
 import { AdapterConnection, DEFAULT_HEARTBEAT, type HeartbeatOptions } from "./connection.js";

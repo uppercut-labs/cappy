@@ -1,6 +1,6 @@
-import { type Artifact, type CappyError, type MovieLaunch, type Result, cappyError } from "@uppercut-labs/cappy-internal-core";
-import { type MediaInfo, probeMedia } from "@uppercut-labs/cappy-internal-media";
-import type { AdapterConnection, AdapterOperation, OperationOutcome } from "@uppercut-labs/cappy-internal-protocol";
+import { type Artifact, type CappyError, type MovieLaunch, type Result, cappyError } from "@uppercut-labs/cappy-core";
+import { type MediaInfo, probeMedia } from "@uppercut-labs/cappy-media";
+import type { AdapterConnection, AdapterOperation, OperationOutcome } from "@uppercut-labs/cappy-protocol";
 import type { CapturePlan, RunningCapture } from "./capture-report.js";
 import type { Interrupts } from "./context.js";
 import type { GameSession } from "./game.js";

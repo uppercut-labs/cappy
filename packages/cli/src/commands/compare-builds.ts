@@ -11,7 +11,7 @@ import {
   commandSuccess,
   newCorrelationId,
   selectBuild,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 import type { CommandContext, CommandFlags } from "../context.js";
 import { interruptible } from "../interrupts.js";
 import { loadProjectConfig, requestedBuild } from "../project.js";

@@ -12,7 +12,7 @@ import {
   hashFile,
   resolveWorkspaceRoot,
   unsafeRootReason,
-} from "@uppercut-labs/cappy-internal-workspace";
+} from "@uppercut-labs/cappy-workspace";
 
 let base: string;
 let project: string;

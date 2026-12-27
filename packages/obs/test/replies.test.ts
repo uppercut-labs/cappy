@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
-import { type ObsProbe, ObsClient, ObsRecorder, probeObs } from "@uppercut-labs/cappy-internal-obs";
-import type { Result } from "@uppercut-labs/cappy-internal-core";
+import { type ObsProbe, ObsClient, ObsRecorder, probeObs } from "@uppercut-labs/cappy-obs";
+import type { Result } from "@uppercut-labs/cappy-core";
 
 /** What this OBS says, however odd: the Hello message and the data of each reply. */
 type Script = {

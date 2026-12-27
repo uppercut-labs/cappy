@@ -6,7 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { manifestSchema } from "@uppercut-labs/cappy-internal-core";
+import { manifestSchema } from "@uppercut-labs/cappy-core";
 import { createLocalMcp } from "../src/mcp.js";
 import { type Harness, configure, createHarness, disposeHarness, runCli } from "./support.js";
 
