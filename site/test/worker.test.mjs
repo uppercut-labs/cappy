@@ -121,19 +121,19 @@ test("HTTP boundary enforces body limits, methods and document redirects", async
   assert.equal(denied.status, 405);
 });
 
-test("the film serves exact byte ranges, full HEAD metadata and bounded suffixes", async () => {
+test("a video serves exact byte ranges, full HEAD metadata and bounded suffixes", async () => {
   const bytes = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   const forwarded = [];
-  const filmAssets = {
+  const videoAssets = {
     fetch: async (request) => {
       forwarded.push(request);
       return new Response(bytes, {
-        headers: { "Content-Type": "video/mp4", ETag: '"film-v1"', "Last-Modified": "Tue, 20 Oct 2026 12:00:00 GMT" },
+        headers: { "Content-Type": "video/mp4", ETag: '"video-v1"', "Last-Modified": "Tue, 20 Oct 2026 12:00:00 GMT" },
       });
     },
   };
   const film = (headers = {}, method = "GET") =>
-    handleRequest(new Request("https://cappy.uppercut-labs.com/cappy/assets/cappy-film.mp4?rev=1", { method, headers }), filmAssets);
+    handleRequest(new Request("https://cappy.uppercut-labs.com/cappy/assets/capture/duel.mp4?rev=1", { method, headers }), videoAssets);
   const full = await film();
   assert.equal(full.status, 200);
   assert.equal(full.headers.get("Content-Type"), "video/mp4");
@@ -156,7 +156,7 @@ test("the film serves exact byte ranges, full HEAD metadata and bounded suffixes
     assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], expected);
     assert.equal(forwarded.at(-1).method, "GET");
     assert.equal(forwarded.at(-1).headers.get("Range"), null);
-    assert.equal(forwarded.at(-1).url, "https://cappy.uppercut-labs.com/cappy/assets/cappy-film.mp4?rev=1");
+    assert.equal(forwarded.at(-1).url, "https://cappy.uppercut-labs.com/cappy/assets/capture/duel.mp4?rev=1");
   }
   const head = await film({ Range: "bytes=2-5" }, "HEAD");
   assert.equal(head.status, 200);
@@ -166,12 +166,12 @@ test("the film serves exact byte ranges, full HEAD metadata and bounded suffixes
   assert.equal((await head.arrayBuffer()).byteLength, 0);
 });
 
-test("film range validation returns 416 or ignores unsupported syntax without changing bytes", async () => {
-  const filmAssets = { fetch: async () => new Response(new Uint8Array([10, 20, 30]), { headers: { "Content-Type": "video/mp4" } }) };
+test("video range validation returns 416 or ignores unsupported syntax without changing bytes", async () => {
+  const videoAssets = { fetch: async () => new Response(new Uint8Array([10, 20, 30]), { headers: { "Content-Type": "video/mp4" } }) };
   for (const range of ["bytes=3-", "bytes=20-30", "bytes=-0", "bytes=2-1"]) {
     const response = await handleRequest(
-      new Request("https://cappy.uppercut-labs.com/cappy/assets/cappy-film.mp4", { headers: { Range: range } }),
-      filmAssets,
+      new Request("https://cappy.uppercut-labs.com/cappy/assets/capture/duel.mp4", { headers: { Range: range } }),
+      videoAssets,
     );
     assert.equal(response.status, 416, range);
     assert.equal(response.headers.get("Content-Range"), "bytes */3");
@@ -180,8 +180,8 @@ test("film range validation returns 416 or ignores unsupported syntax without ch
   }
   for (const range of ["bytes=0-1,2-2", "items=0-1", "bytes=hello", "bytes=-", "bytes=0.5-2"]) {
     const response = await handleRequest(
-      new Request("https://cappy.uppercut-labs.com/cappy/assets/cappy-film.mp4", { headers: { Range: range } }),
-      filmAssets,
+      new Request("https://cappy.uppercut-labs.com/cappy/assets/capture/duel.mp4", { headers: { Range: range } }),
+      videoAssets,
     );
     assert.equal(response.status, 200, range);
     assert.equal(response.headers.get("Content-Range"), null);
@@ -189,35 +189,35 @@ test("film range validation returns 416 or ignores unsupported syntax without ch
   }
 });
 
-test("film If-Range requires the matching strong ETag or exact modification date", async () => {
+test("video If-Range requires the matching strong ETag or exact modification date", async () => {
   const modified = "Tue, 20 Oct 2026 12:00:00 GMT";
-  const filmAssets = {
+  const videoAssets = {
     fetch: async (request) => {
       assert.equal(request.headers.get("If-Range"), null);
-      return new Response(new Uint8Array([10, 20, 30]), { headers: { ETag: '"film-v1"', "Last-Modified": modified } });
+      return new Response(new Uint8Array([10, 20, 30]), { headers: { ETag: '"video-v1"', "Last-Modified": modified } });
     },
   };
   for (const [validator, status, expected] of [
-    ['"film-v1"', 206, [20]],
+    ['"video-v1"', 206, [20]],
     [modified, 206, [20]],
-    ['"film-v0"', 200, [10, 20, 30]],
-    ['W/"film-v1"', 200, [10, 20, 30]],
+    ['"video-v0"', 200, [10, 20, 30]],
+    ['W/"video-v1"', 200, [10, 20, 30]],
     ["Mon, 19 Oct 2026 12:00:00 GMT", 200, [10, 20, 30]],
     ["invalid", 200, [10, 20, 30]],
   ]) {
     const response = await handleRequest(
-      new Request("https://cappy.uppercut-labs.com/cappy/assets/cappy-film.mp4", {
+      new Request("https://cappy.uppercut-labs.com/cappy/assets/capture/duel.mp4", {
         headers: { Range: "bytes=1-1", "If-Range": validator },
       }),
-      filmAssets,
+      videoAssets,
     );
     assert.equal(response.status, status, validator);
     assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], expected);
   }
 });
 
-test("film adapter is exact, preserves missing assets and rejects oversized owned files", async () => {
-  const request = new Request("https://cappy.uppercut-labs.com/cappy/assets/cappy-film.mp4", { headers: { Range: "bytes=0-1" } });
+test("video adapter is exact, preserves missing assets and rejects oversized owned files", async () => {
+  const request = new Request("https://cappy.uppercut-labs.com/cappy/assets/capture/duel.mp4", { headers: { Range: "bytes=0-1" } });
   const missing = await handleRequest(request, { fetch: async () => new Response("Missing", { status: 404 }) });
   assert.equal(missing.status, 404);
   assert.equal(await missing.text(), "Missing");

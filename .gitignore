@@ -7,7 +7,6 @@ coverage/
 /site/worker-configuration.d.ts
 /.wrangler/
 /artifacts/qa/
-/site/public/cappy-film.mp4
 .cappy/
 .env
 .env.*

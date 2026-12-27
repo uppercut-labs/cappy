@@ -36,8 +36,10 @@ DARK_READER_PATH=/path/to/unpacked/darkreader node site/qa.mjs
 
 Optional `CAPPY_QA_ORIGIN` selects another preview URL. `CAPPY_DOCS_QA_ORIGIN` checks documentation on a separate origin, and `CAPPY_QA_OUTPUT` selects an output folder outside Git. Playwright Chromium must be installed. QA checks both home pages at phone, tablet, and desktop sizes; clipboard parity and denied-clipboard recovery; focus return; reduced motion; and computed page transformation by the actual extension. Screenshots and browser profiles are generated outside the repository.
 
-## Film
+## Example capture
 
-Place an approved 12-second film at `site/public/cappy-film.mp4` before building to replace the glass still with a video player. The player never autoplays. The supplied mascot remains unchanged in both the site and glass treatment. Large generated media should use the project's approved artifact storage rather than being committed accidentally.
+The landing page shows one real Cappy capture from `site/public/capture/`: the recording, a clip and a still that the preset cut from it, and the thumbnail. They are web-sized copies without sound, about 3 MB together, and are committed so that every deploy includes them. The build fails if one that the page uses is missing. To replace them, capture a scene and scale its outputs down with FFmpeg.
+
+The glass logo is a brand asset in `assets/brand/`. The site uses it only as the link preview image.
 
 Artwork provenance and retained notices are in `site/THIRD_PARTY_NOTICES.md`, `site/public/brands/`, and `site/public/fonts/`.

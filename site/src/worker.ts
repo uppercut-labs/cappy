@@ -224,8 +224,8 @@ async function readAsset(assets: AssetFetcher, origin: string, assetPath: string
   return text;
 }
 
-/** Static Assets can omit range handling; this one bounded film must remain seekable. */
-async function serveFilm(request: Request, assets: AssetFetcher): Promise<Response> {
+/** Static Assets can omit range handling; the page's videos must remain seekable. */
+async function serveVideo(request: Request, assets: AssetFetcher): Promise<Response> {
   const assetHeaders = new Headers(request.headers);
   assetHeaders.delete("Range");
   assetHeaders.delete("If-Range");
@@ -235,11 +235,11 @@ async function serveFilm(request: Request, assets: AssetFetcher): Promise<Respon
   const maxBytes = 25 * 1024 * 1024;
   if (Number(asset.headers.get("Content-Length")) > maxBytes) {
     await asset.body?.cancel();
-    return headers(new Response(request.method === "HEAD" ? null : "Cappy film exceeds the supported size.", { status: 502 }));
+    return headers(new Response(request.method === "HEAD" ? null : "Cappy video exceeds the supported size.", { status: 502 }));
   }
   const bytes = await asset.arrayBuffer();
   if (bytes.byteLength > maxBytes)
-    return headers(new Response(request.method === "HEAD" ? null : "Cappy film exceeds the supported size.", { status: 502 }));
+    return headers(new Response(request.method === "HEAD" ? null : "Cappy video exceeds the supported size.", { status: 502 }));
   const length = bytes.byteLength;
   // Add security headers before constructing the fixed-length response body.
   const responseHeaders = headers(new Response(null, { headers: asset.headers })).headers;
@@ -301,7 +301,7 @@ export async function handleRequest(request: Request, assets: AssetFetcher): Pro
   }
   if (request.method !== "GET" && request.method !== "HEAD")
     return headers(new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } }));
-  if (url.pathname === "/cappy/assets/cappy-film.mp4") return serveFilm(request, assets);
+  if (/^\/cappy\/assets\/capture\/[\w-]+\.mp4$/.test(url.pathname)) return serveVideo(request, assets);
   if (url.pathname === "/cappy") return headers(Response.redirect(`${url.origin}/cappy/${url.search}`, 308));
   if (url.pathname === "/llms.txt") url.pathname = "/cappy/llms.txt";
   return headers(await assets.fetch(new Request(url, request)));
