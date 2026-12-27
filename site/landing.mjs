@@ -12,7 +12,7 @@ export const landing = (handoff) => `<main id="main">
 <section class="example" aria-labelledby="example-title">
   <h2 id="example-title">Example capture</h2>
   <p>One command started this Godot game, played the fight and recorded it through OBS.</p>
-  <pre><code>npx cappy run hero_duel --param rival=strider --param stairs=true --preset duel</code></pre>
+  <pre><code><span>npx cappy run hero_duel</span> <span>--param rival=strider</span> <span>--param stairs=true</span> <span>--preset duel</span></code></pre>
   <video controls muted playsinline preload="metadata" width="1280" height="720" poster="/cappy/assets/capture/duel-poster.jpg" aria-label="A swordfighter knocks down a yellow robot in a stone hall, then climbs the stairs"><source src="/cappy/assets/capture/duel.mp4" type="video/mp4"></video>
   <p>The game tells Cappy when a hit lands or a fighter falls. Cappy used those moments to cut a clip and a still from the same recording.</p>
   <div class="cuts">
