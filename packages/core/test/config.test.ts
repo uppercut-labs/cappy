@@ -11,7 +11,7 @@ import {
   parseConfig,
   recorderOf,
   selectBuild,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 
 const minimal = {
   schemaVersion: 1,

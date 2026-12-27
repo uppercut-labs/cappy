@@ -14,8 +14,8 @@ import {
   newCorrelationId,
   serializeCommandResult,
   errorCode,
-} from "@uppercut-labs/cappy-internal-core";
-import { type ManagedFile, ManagedWorkspace, resolveWorkspaceRoot } from "@uppercut-labs/cappy-internal-workspace";
+} from "@uppercut-labs/cappy-core";
+import { type ManagedFile, ManagedWorkspace, resolveWorkspaceRoot } from "@uppercut-labs/cappy-workspace";
 import { z } from "zod";
 import { addon } from "./commands/addon.js";
 import { clean } from "./commands/clean.js";

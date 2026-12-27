@@ -1,4 +1,4 @@
-import { type CappyError, type Result, type WindowTarget, cappyError, err, ok } from "@uppercut-labs/cappy-internal-core";
+import { type CappyError, type Result, type WindowTarget, cappyError, err, ok } from "@uppercut-labs/cappy-core";
 import { z } from "zod";
 import { type ObsWindow, findWindow, matchesWindow, openWindows, parseWindowSpec, windowListSchema } from "./window.js";
 

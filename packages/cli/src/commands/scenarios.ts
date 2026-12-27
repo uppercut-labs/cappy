@@ -5,8 +5,8 @@ import {
   type Scenario,
   commandFailure,
   commandSuccess,
-} from "@uppercut-labs/cappy-internal-core";
-import type { NegotiatedAdapter } from "@uppercut-labs/cappy-internal-protocol";
+} from "@uppercut-labs/cappy-core";
+import type { NegotiatedAdapter } from "@uppercut-labs/cappy-protocol";
 import type { CommandContext } from "../context.js";
 import { type GameSession, launchGame } from "../game.js";
 import { failureOrCancel, interruptible } from "../interrupts.js";

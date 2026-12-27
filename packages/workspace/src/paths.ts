@@ -1,4 +1,4 @@
-import { errorCode } from "@uppercut-labs/cappy-internal-core";
+import { errorCode } from "@uppercut-labs/cappy-core";
 import type { Stats } from "node:fs";
 import { lstat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";

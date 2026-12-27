@@ -172,20 +172,22 @@ shared docs host are routed to this Worker.
 
 The mascot and logo files are in [assets/brand](assets/brand/README.md).
 
-## Packages
+## Source folders
 
-| Package | Purpose |
+People install one npm package, `@uppercut-labs/cappy`. It is built from these folders:
+
+| Folder | What it does |
 | --- | --- |
-| `@uppercut-labs/cappy` | Public npm distribution package for the `cappy` CLI. |
-| `@uppercut-labs/cappy-internal-core` | Private engine-neutral contracts, config schema and loader, structured errors, and CLI result envelope. |
-| `@uppercut-labs/cappy-internal-workspace` | Private managed `.cappy/` workspace, ownership registry, atomic writes, hashing, and safe cleanup. |
-| `@uppercut-labs/cappy-internal-protocol` | Private versioned loopback WebSocket protocol, schemas, negotiation, operation state, and heartbeats. |
-| `@uppercut-labs/cappy-fixture-adapter-simulator` (`fixtures/`) | Private deterministic protocol-speaking acceptance fixture. |
-| `@uppercut-labs/cappy-internal-obs` | Private OBS WebSocket v5 client and recorder. |
-| `@uppercut-labs/cappy-internal-window` | Private macOS window recorder: the Swift program in `native/` and the client that drives it. |
-| `@uppercut-labs/cappy-internal-media` | Private FFmpeg/ffprobe discovery, derivatives, event anchors, and capture comparison. |
-| `@uppercut-labs/cappy-internal-cli` | Private CLI implementation used to build the public executable. |
-| `@uppercut-labs/cappy-fixture-fake-obs` (`fixtures/`) | Private fake OBS WebSocket v5 server for automated tests. |
+| `packages/cappy` | The npm package: the `cappy` command with everything below bundled in. |
+| `packages/cli` | The commands and the local MCP server. |
+| `packages/core` | Configuration, errors and the shape of every result. |
+| `packages/protocol` | The messages between Cappy and a game. |
+| `packages/obs` | Recording through OBS. |
+| `packages/window` | Recording one window on macOS. |
+| `packages/media` | Clips, stills, video checks and comparisons, made with FFmpeg. |
+| `packages/workspace` | The `.cappy/` folder: saving captures and cleaning up safely. |
+| `adapters` | The Godot addon and the guide for other engines. |
+| `fixtures` | A stand-in game and a stand-in OBS for the tests. |
 
 ## License
 

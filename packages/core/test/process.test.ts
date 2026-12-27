@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type ChildExit, ManagedProcess, runProcess } from "@uppercut-labs/cappy-internal-core";
+import { type ChildExit, ManagedProcess, runProcess } from "@uppercut-labs/cappy-core";
 
 let directory: string;
 

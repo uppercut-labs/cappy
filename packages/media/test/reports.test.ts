@@ -2,8 +2,8 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { DerivativeSpec, Result } from "@uppercut-labs/cappy-internal-core";
-import { type EncodedVideo, type MediaInfo, expandDerivative, probeEncodedVideo, probeMedia } from "@uppercut-labs/cappy-internal-media";
+import type { DerivativeSpec, Result } from "@uppercut-labs/cappy-core";
+import { type EncodedVideo, type MediaInfo, expandDerivative, probeEncodedVideo, probeMedia } from "@uppercut-labs/cappy-media";
 
 let dir: string;
 

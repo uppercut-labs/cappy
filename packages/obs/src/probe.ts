@@ -8,7 +8,7 @@ import {
   err,
   ok,
   recorderOf,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 import type { z } from "zod";
 import { ObsClient } from "./client.js";
 import { sceneListReplySchema, sceneNames, versionReplySchema } from "./replies.js";

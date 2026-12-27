@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import WebSocket from "ws";
 import { afterEach, describe, expect, it } from "vitest";
-import { AdapterSimulator, type SimulatorOptions, SimulatorRejectedError } from "@uppercut-labs/cappy-fixture-adapter-simulator";
+import { AdapterSimulator, type SimulatorOptions, SimulatorRejectedError } from "@uppercut-labs/cappy-adapter-simulator";
 import {
   type AdapterConnection,
   AdapterServer,
@@ -12,7 +12,7 @@ import {
   TOKEN_ENV,
   negotiateVersion,
   parseAdapterMessage,
-} from "@uppercut-labs/cappy-internal-protocol";
+} from "@uppercut-labs/cappy-protocol";
 
 const servers: AdapterServer[] = [];
 const simulators: AdapterSimulator[] = [];

@@ -19,9 +19,9 @@ import {
   presentationCapabilities,
   ok,
   resolveScenarioParameters,
-} from "@uppercut-labs/cappy-internal-core";
-import type { AdapterConnection, AdapterOperation, NegotiatedAdapter, OperationOutcome } from "@uppercut-labs/cappy-internal-protocol";
-import { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+} from "@uppercut-labs/cappy-core";
+import type { AdapterConnection, AdapterOperation, NegotiatedAdapter, OperationOutcome } from "@uppercut-labs/cappy-protocol";
+import { ManagedWorkspace } from "@uppercut-labs/cappy-workspace";
 import {
   type CapturePlan,
   type CaptureReport,

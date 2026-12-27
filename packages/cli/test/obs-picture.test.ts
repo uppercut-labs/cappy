@@ -2,9 +2,9 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { FakeObsOptions } from "@uppercut-labs/cappy-fixture-fake-obs";
-import { manifestSchema } from "@uppercut-labs/cappy-internal-core";
-import { PORTABLE_OBS_RELEASE } from "@uppercut-labs/cappy-internal-obs";
+import type { FakeObsOptions } from "@uppercut-labs/cappy-fake-obs";
+import { manifestSchema } from "@uppercut-labs/cappy-core";
+import { PORTABLE_OBS_RELEASE } from "@uppercut-labs/cappy-obs";
 import { RELEASE_FILES } from "../../obs/test/portable-support.js";
 import { type Harness, cancelWhen, configure, createHarness, disposeHarness, runCli } from "./support.js";
 

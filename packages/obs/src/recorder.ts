@@ -13,7 +13,7 @@ import {
   err,
   errorCode,
   ok,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 import { z } from "zod";
 import { OBS_EVENTS_OUTPUTS, ObsClient, type ObsEvent } from "./client.js";
 import { type PictureKind, SAMPLE_FORMAT, SAMPLE_SIZE, classifyPicture } from "./picture.js";

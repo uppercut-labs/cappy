@@ -1,8 +1,8 @@
 import type { Dirent, Stats } from "node:fs";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
-import { type CaptureSource, captureSourceSchema } from "@uppercut-labs/cappy-internal-core";
-import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+import { type CaptureSource, captureSourceSchema } from "@uppercut-labs/cappy-core";
+import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-workspace";
 import { z } from "zod";
 
 /** The units `cappy clean` selects (SPEC 11.7). */

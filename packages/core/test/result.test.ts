@@ -8,7 +8,7 @@ import {
   exitCodeFor,
   serializeCommandResult,
   stripAnsi,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 
 describe("command result envelope", () => {
   it("wraps successful data with a correlation ID and exit code 0", () => {

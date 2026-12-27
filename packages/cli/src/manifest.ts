@@ -9,8 +9,8 @@ import {
   err,
   manifestSchema,
   ok,
-} from "@uppercut-labs/cappy-internal-core";
-import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+} from "@uppercut-labs/cappy-core";
+import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-workspace";
 
 /** One verification of a capture, as its manifest lists it. */
 export type VerificationCheck = ArtifactManifest["result"]["checks"][number];

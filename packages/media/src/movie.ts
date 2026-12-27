@@ -1,16 +1,7 @@
 import type { Stats } from "node:fs";
 import { type FileHandle, open, readFile, stat, unlink } from "node:fs/promises";
 import path from "node:path";
-import {
-  type CappyError,
-  type ErrorCode,
-  type Result,
-  type RunResult,
-  cappyError,
-  err,
-  ok,
-  runProcess,
-} from "@uppercut-labs/cappy-internal-core";
+import { type CappyError, type ErrorCode, type Result, type RunResult, cappyError, err, ok, runProcess } from "@uppercut-labs/cappy-core";
 import { type FfprobeReport, type FfprobeStream, parseFfprobeReport } from "./ffprobe.js";
 import { PICTURE_AREA } from "./picture-area.js";
 

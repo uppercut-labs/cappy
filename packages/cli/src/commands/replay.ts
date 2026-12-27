@@ -14,15 +14,15 @@ import {
   missingCapabilities,
   presentationCapabilities,
   ok,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 import type {
   AdapterConnection,
   AdapterOperation,
   NegotiatedAdapter,
   OperationOutcome,
   ReplayHandoff,
-} from "@uppercut-labs/cappy-internal-protocol";
-import { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+} from "@uppercut-labs/cappy-protocol";
+import { ManagedWorkspace } from "@uppercut-labs/cappy-workspace";
 import {
   type CapturePlan,
   type CapturePrecheck,

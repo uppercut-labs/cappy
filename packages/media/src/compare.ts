@@ -2,17 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { Stats } from "node:fs";
 import { readFile, stat, unlink } from "node:fs/promises";
 import path from "node:path";
-import {
-  type Artifact,
-  type CappyError,
-  type Result,
-  type RunResult,
-  cappyError,
-  err,
-  ok,
-  runProcess,
-} from "@uppercut-labs/cappy-internal-core";
-import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+import { type Artifact, type CappyError, type Result, type RunResult, cappyError, err, ok, runProcess } from "@uppercut-labs/cappy-core";
+import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-workspace";
 import { frameAtOrBefore } from "./derivatives.js";
 import { type MediaInfo, probeMedia } from "./probe.js";
 

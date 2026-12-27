@@ -12,9 +12,9 @@ import {
   type VideoCheck,
   newId,
   assertNever,
-} from "@uppercut-labs/cappy-internal-core";
-import type { AdapterOperation, NegotiatedAdapter } from "@uppercut-labs/cappy-internal-protocol";
-import type { RecordedWindow } from "@uppercut-labs/cappy-internal-window";
+} from "@uppercut-labs/cappy-core";
+import type { AdapterOperation, NegotiatedAdapter } from "@uppercut-labs/cappy-protocol";
+import type { RecordedWindow } from "@uppercut-labs/cappy-window";
 import type { CaptureRecorder, CaptureSetup, JobState } from "./capture-setup.js";
 import type { CommandContext } from "./context.js";
 import { type VerificationCheck, presetFingerprint } from "./manifest.js";

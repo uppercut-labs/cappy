@@ -2,8 +2,8 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { acquireRunLock, liveCorrelationIds } from "@uppercut-labs/cappy-internal-cli";
-import { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+import { acquireRunLock, liveCorrelationIds } from "@uppercut-labs/cappy-cli";
+import { ManagedWorkspace } from "@uppercut-labs/cappy-workspace";
 
 describe("run locks", () => {
   let project: string;

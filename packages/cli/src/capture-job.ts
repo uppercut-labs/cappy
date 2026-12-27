@@ -13,9 +13,9 @@ import {
   err,
   ok,
   assertNever,
-} from "@uppercut-labs/cappy-internal-core";
-import type { AdapterConnection, AdapterOperation, OperationOutcome } from "@uppercut-labs/cappy-internal-protocol";
-import type { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+} from "@uppercut-labs/cappy-core";
+import type { AdapterConnection, AdapterOperation, OperationOutcome } from "@uppercut-labs/cappy-protocol";
+import type { ManagedWorkspace } from "@uppercut-labs/cappy-workspace";
 import { checkFinishedVideo, produceDerivatives } from "./capture-outputs.js";
 import type { CaptureRecording, CompletedOperation, RecordedMaster, RecordingFailed } from "./capture-recording.js";
 import {

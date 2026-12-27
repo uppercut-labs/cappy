@@ -1,4 +1,4 @@
-import { type CommandResult, cappyError, commandFailure, commandSuccess } from "@uppercut-labs/cappy-internal-core";
+import { type CommandResult, cappyError, commandFailure, commandSuccess } from "@uppercut-labs/cappy-core";
 import { type AddonReport, addonProject, installGodotAddon } from "../addon.js";
 import type { CommandContext } from "../context.js";
 

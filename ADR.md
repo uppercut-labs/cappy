@@ -226,7 +226,7 @@
 
 **Status:** Accepted (2026-09-28).
 
-**Decision:** Maintain and publish the project as `uppercut-labs/cappy`, crediting Devin Thomas as author and maintainer. Use the MIT license. Prepare one public npm package, `@uppercut-labs/cappy`, exposing the existing `cappy` CLI, and keep implementation and fixture workspaces private under their `@uppercut-labs/cappy-internal-*` and `@uppercut-labs/cappy-fixture-*` names. The npm package is not published as part of this work. The Godot addon remains available from versioned GitHub source; until a release tag exists, documentation must describe the current checkout accurately rather than imply a released addon.
+**Decision:** Maintain and publish the project as `uppercut-labs/cappy`, crediting Devin Thomas as author and maintainer. Use the MIT license. Prepare one public npm package, `@uppercut-labs/cappy`, exposing the existing `cappy` CLI, and build it from source folders that are not published on their own. The npm package is not published as part of this work. The Godot addon remains available from versioned GitHub source; until a release tag exists, documentation must describe the current checkout accurately rather than imply a released addon.
 
 **Approved scope:** Transfer the existing GitHub repository and prepare its public contents and npm package for review. Do not publish to npm and do not add or change product features. Preserve existing acceptance limits: macOS and Windows acceptance remains historical evidence, and real OBS capture on Linux remains unverified.
 

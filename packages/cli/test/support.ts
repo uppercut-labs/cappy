@@ -2,9 +2,9 @@ import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { type Interrupts, main } from "@uppercut-labs/cappy-internal-cli";
-import { FakeObsServer, type FakeObsOptions } from "@uppercut-labs/cappy-fixture-fake-obs";
-import type { HelperCommand } from "@uppercut-labs/cappy-internal-window";
+import { type Interrupts, main } from "@uppercut-labs/cappy-cli";
+import { FakeObsServer, type FakeObsOptions } from "@uppercut-labs/cappy-fake-obs";
+import type { HelperCommand } from "@uppercut-labs/cappy-window";
 import { z } from "zod";
 
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");

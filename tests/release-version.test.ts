@@ -2,7 +2,7 @@ import { readFile as readRaw } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { CAPPY_VERSION } from "@uppercut-labs/cappy-internal-core";
+import { CAPPY_VERSION } from "@uppercut-labs/cappy-core";
 
 /*
  * Every version label a release ships or is tagged with must agree with the

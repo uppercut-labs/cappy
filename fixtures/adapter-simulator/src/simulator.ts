@@ -9,7 +9,7 @@ import {
   type ReplayHandoff,
   SUPPORTED_PROTOCOL,
   parseControllerMessage,
-} from "@uppercut-labs/cappy-internal-protocol";
+} from "@uppercut-labs/cappy-protocol";
 import WebSocket, { type RawData } from "ws";
 import { assertNever } from "./assert-never.js";
 import { MovieClock, type MovieOptions } from "./movie.js";

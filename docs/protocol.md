@@ -1,6 +1,6 @@
 # Cappy Adapter Protocol
 
-Version 1. This is the contract a game adapter implements to be driven by Cappy. The schemas in `packages/protocol/src/messages.ts` (private workspace `@uppercut-labs/cappy-internal-protocol`) are authoritative; this page explains them.
+Version 1. This is the contract a game adapter implements to be driven by Cappy. The schemas in `packages/protocol/src/messages.ts` are authoritative; this page explains them.
 
 Two implementations exist, so most games never write these messages by hand: the [Godot addon](../adapters/godot/README.md), and the npm package `@uppercut-labs/cappy-adapter` for [Node adapters](../adapters/node/README.md), which covers anything that is not a Godot game.
 

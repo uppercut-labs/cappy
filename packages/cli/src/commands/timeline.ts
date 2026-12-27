@@ -18,8 +18,8 @@ import {
   timelineExportSchema,
   assertNever,
   errorCode,
-} from "@uppercut-labs/cappy-internal-core";
-import { type ManagedFile, ManagedWorkspace, resolveWorkspaceRoot } from "@uppercut-labs/cappy-internal-workspace";
+} from "@uppercut-labs/cappy-core";
+import { type ManagedFile, ManagedWorkspace, resolveWorkspaceRoot } from "@uppercut-labs/cappy-workspace";
 import { z } from "zod";
 import { type CommandContext, type CommandFlags, textFlag } from "../context.js";
 import { loadProjectConfig } from "../project.js";

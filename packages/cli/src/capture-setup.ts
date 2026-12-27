@@ -11,11 +11,11 @@ import {
   ok,
   recorderOf,
   assertNever,
-} from "@uppercut-labs/cappy-internal-core";
-import { type ToolInfo, isVideoCheckOn, locateTool, validateDerivatives } from "@uppercut-labs/cappy-internal-media";
-import type { ObsRecorder } from "@uppercut-labs/cappy-internal-obs";
-import { type HelperCommand, prepareWindowHelper } from "@uppercut-labs/cappy-internal-window";
-import { ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+} from "@uppercut-labs/cappy-core";
+import { type ToolInfo, isVideoCheckOn, locateTool, validateDerivatives } from "@uppercut-labs/cappy-media";
+import type { ObsRecorder } from "@uppercut-labs/cappy-obs";
+import { type HelperCommand, prepareWindowHelper } from "@uppercut-labs/cappy-window";
+import { ManagedWorkspace } from "@uppercut-labs/cappy-workspace";
 import { type PreparedRecorder, type SelectedPreset, prepareRecorder, selectPreset } from "./capture.js";
 import { type CommandContext, textFlag } from "./context.js";
 import { CommandLog, acquireRunLock, liveCorrelationIds } from "./log.js";

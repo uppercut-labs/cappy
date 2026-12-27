@@ -1,4 +1,4 @@
-import type { HelperCommand } from "@uppercut-labs/cappy-internal-window";
+import type { HelperCommand } from "@uppercut-labs/cappy-window";
 
 /** Operator requests that end a long-running command. */
 export interface Interrupts {

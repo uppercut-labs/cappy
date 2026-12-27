@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Result } from "@uppercut-labs/cappy-internal-core";
+import type { Result } from "@uppercut-labs/cappy-core";
 import {
   ObsRecorder,
   PORTABLE_OBS_RELEASE,
@@ -13,7 +13,7 @@ import {
   portableObsHome,
   portableObsInUse,
   startPortableObs,
-} from "@uppercut-labs/cappy-internal-obs";
+} from "@uppercut-labs/cappy-obs";
 import { type Download, RELEASE_FILES, hostOf, installOptions, releaseOf, serve, writeFakeObsProgram, zipOf } from "./portable-support.js";
 
 let home: string;

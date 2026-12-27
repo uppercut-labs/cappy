@@ -9,8 +9,8 @@ import {
   missingCapabilities,
   newId,
   ok,
-} from "@uppercut-labs/cappy-internal-core";
-import type { AdapterConnection, OperationOutcome } from "@uppercut-labs/cappy-internal-protocol";
+} from "@uppercut-labs/cappy-core";
+import type { AdapterConnection, OperationOutcome } from "@uppercut-labs/cappy-protocol";
 import {
   type CaptureRecording,
   type CompletedOperation,

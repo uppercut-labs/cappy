@@ -12,7 +12,7 @@ import {
   err,
   ok,
   recorderOf,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 import {
   type AbandonedRecording,
   ObsRecorder,
@@ -23,8 +23,8 @@ import {
   startPortableObs,
   unansweredRequest,
   verifyMaster,
-} from "@uppercut-labs/cappy-internal-obs";
-import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-internal-workspace";
+} from "@uppercut-labs/cappy-obs";
+import type { ManagedFile, ManagedWorkspace } from "@uppercut-labs/cappy-workspace";
 
 const MEDIA_TYPES: Readonly<Record<string, string>> = {
   ".mkv": "video/x-matroska",

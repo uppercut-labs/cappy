@@ -8,7 +8,7 @@ import {
   exitCodeFor,
   newCorrelationId,
   serializeCommandResult,
-} from "@uppercut-labs/cappy-internal-core";
+} from "@uppercut-labs/cappy-core";
 import { addon, renderAddon } from "./commands/addon.js";
 import { batch } from "./commands/batch.js";
 import { clean } from "./commands/clean.js";

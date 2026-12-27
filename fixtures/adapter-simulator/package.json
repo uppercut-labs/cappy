@@ -1,5 +1,5 @@
 {
-  "name": "@uppercut-labs/cappy-fixture-adapter-simulator",
+  "name": "@uppercut-labs/cappy-adapter-simulator",
   "version": "0.1.0",
   "private": true,
   "description": "Deterministic game adapter simulator used as an acceptance fixture for the Cappy protocol.",
@@ -13,7 +13,7 @@
   },
   "files": ["dist"],
   "dependencies": {
-    "@uppercut-labs/cappy-internal-protocol": "0.1.0",
+    "@uppercut-labs/cappy-protocol": "0.1.0",
     "ws": "^8.23.4"
   },
   "devDependencies": {
